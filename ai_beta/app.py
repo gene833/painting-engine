@@ -1,0 +1,239 @@
+"""Private beta: server-side segmentation and optional generative photo cleanup."""
+import base64, binascii, hmac, io, os, threading, datetime, warnings
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urlparse
+import numpy as np
+import requests
+from PIL import Image, ImageOps, ImageEnhance, ImageFilter
+from flask import Flask, request, jsonify, send_file
+
+ROOT = Path(__file__).resolve().parent.parent
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+Image.MAX_IMAGE_PIXELS = 16_000_000
+warnings.simplefilter("error", Image.DecompressionBombWarning)
+ORIGIN = "https://gene833.github.io"
+LOCK = threading.Lock()
+SLOT = threading.BoundedSemaphore(1)
+COUNTER = {"day": "", "calls": 0}
+FAL_ENDPOINT = "https://fal.run/fal-ai/sam-3-1/image"
+EDIT_ENDPOINT = "https://api.openai.com/v1/images/edits"
+PROMPTS = {
+    "wall": "interior painted wall surfaces, excluding ceiling and openings",
+    "ceiling": "interior ceiling",
+    "trim": "baseboards and door casing and window casing and crown molding",
+    "door": "interior door slab",
+    "window": "windows and window blinds and glass",
+    "furniture": "furniture, bed, dresser, mirror, chair, nightstand, curtains, rugs and people",
+    "fixtures": "electrical outlets, light switches, thermostat, wall decor, ceiling light fixtures, vents and recessed lights",
+}
+
+@app.after_request
+def headers(resp):
+    if request.headers.get("Origin") == ORIGIN:
+        resp.headers["Access-Control-Allow-Origin"] = ORIGIN
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        resp.headers["Vary"] = "Origin"
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["X-Frame-Options"] = "DENY"
+    return resp
+
+@app.get("/")
+def index():
+    return send_file(ROOT / "index.html")
+
+@app.get("/healthz")
+def health():
+    return jsonify(status="ok", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+
+def authorized():
+    secret = os.getenv("BETA_ACCESS_TOKEN", "")
+    value = request.headers.get("Authorization", "")
+    return len(secret) >= 24 and hmac.compare_digest(value.encode(), ("Bearer " + secret).encode())
+
+def reserve(units):
+    with LOCK:
+        day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        if COUNTER["day"] != day:
+            COUNTER.update(day=day, calls=0)
+        limit = max(1, min(500, int(os.getenv("BETA_DAILY_CALLS", "100"))))
+        if COUNTER["calls"] + units > limit:
+            return False
+        COUNTER["calls"] += units
+        return True
+
+def clean_input():
+    j = request.get_json(silent=True)
+    if not isinstance(j, dict) or j.get("consent") is not True:
+        raise ValueError("Explicit processing consent required")
+    s = j.get("photo", "")
+    if not isinstance(s, str) or not s.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")):
+        raise ValueError("Upload a JPEG or PNG image")
+    raw = base64.b64decode(s.split(",", 1)[1], validate=True)
+    if len(raw) > 3_500_000:
+        raise ValueError("Image too large")
+    with Image.open(io.BytesIO(raw)) as src:
+        src = ImageOps.exif_transpose(src).convert("RGB")
+        src.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+        if min(src.size) < 128:
+            raise ValueError("Image too small")
+        # Rebuild from pixels: do not pass EXIF, GPS, or image metadata.
+        return Image.fromarray(np.array(src, dtype=np.uint8))
+
+def data_uri(im, fmt="PNG"):
+    out = io.BytesIO()
+    im.save(out, format=fmt, **({"quality": 92} if fmt == "JPEG" else {}))
+    return "data:image/" + fmt.lower() + ";base64," + base64.b64encode(out.getvalue()).decode()
+
+def gentle_cleanup(im):
+    # Preserve exact geometry; do not generate or remove objects.
+    gray = np.asarray(im.convert("L"), dtype=np.float32)
+    factor = min(1.20, max(1.0, 120 / max(1, np.median(gray))))
+    adjusted = ImageEnhance.Brightness(im).enhance(factor)
+    contrast = ImageOps.autocontrast(adjusted, cutoff=0.5, preserve_tone=True)
+    return Image.blend(adjusted, contrast, 0.20)
+
+def parse_mask(src, size):
+    # In sync_mode the documented result should be an inline data URI.
+    # Fail closed rather than fetching untrusted remote URLs.
+    if not isinstance(src, str) or not src.startswith("data:image/png;base64,"):
+        raise ValueError("Provider did not return an inline PNG mask")
+    raw = base64.b64decode(src.split(",", 1)[1], validate=True)
+    if len(raw) > 12_000_000:
+        raise ValueError("Mask too large")
+    with Image.open(io.BytesIO(raw)) as mask:
+        if mask.size != size:
+            if abs(mask.width / mask.height - size[0] / size[1]) > .015:
+                raise ValueError("Mask shape mismatch")
+            mask = mask.resize(size, Image.Resampling.NEAREST)
+        rgba = np.asarray(mask.convert("RGBA"))
+        alpha = rgba[:, :, 3]
+        if alpha.min() == 0 and alpha.max() == 255:
+            return alpha >= 128
+        rgb = rgba[:, :, :3].astype(np.int16)
+        if np.max(np.abs(rgb[:, :, 0] - rgb[:, :, 1])) > 8 or np.max(np.abs(rgb[:, :, 0] - rgb[:, :, 2])) > 8:
+            raise ValueError("Unexpected non-binary mask")
+        return rgba[:, :, 0] >= 128
+
+def segment(kind, image, size):
+    response = requests.post(FAL_ENDPOINT, headers={"Authorization": "Key " + os.environ["FAL_KEY"], "X-Fal-Store-IO": "0", "X-Fal-Request-Start-Timeout": "30"}, json={"image_url": image, "prompt": PROMPTS[kind], "apply_mask": False, "sync_mode": True, "output_format": "png", "return_multiple_masks": True, "max_masks": 6 if kind in ("wall", "ceiling") else 20, "include_scores": True}, timeout=(10, 85), allow_redirects=False)
+    response.raise_for_status()
+    j = response.json()
+    masks = j.get("masks")
+    if not isinstance(masks, list):
+        raise ValueError("Missing segmentation masks")
+    results = []
+    scores = j.get("scores") or []
+    metadata = j.get("metadata") or []
+    for i, item in enumerate(masks[:20]):
+        score = scores[i] if i < len(scores) else (metadata[i].get("score") if i < len(metadata) else None)
+        if score is not None and float(score) < .4:
+            continue
+        mask = parse_mask(item.get("url"), size)
+        if mask.sum() >= 6:
+            results.append(mask)
+    return results
+
+def union(masks, shape):
+    out = np.zeros(shape, dtype=bool)
+    for mask in masks:
+        out |= mask
+    return out
+
+def compose_masks(parts, size):
+    w, h = size
+    shape = (h, w)
+    wall = union(parts["wall"], shape)
+    ceiling = union(parts["ceiling"], shape)
+    trim = union(parts["trim"], shape)
+    doors = union(parts["door"], shape)
+    protected = union(parts["window"] + parts["furniture"] + parts["fixtures"], shape)
+    # Do not color pixels on boundaries or in detected protected objects.
+    block = np.asarray(Image.fromarray((protected * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 0
+    labels = np.zeros(shape, dtype=np.uint8)
+    walls = sorted(parts["wall"], key=lambda m: np.where(m)[1].mean())[:6]
+    for i, mask in enumerate(walls, 1):
+        labels[mask & ~ceiling & ~trim & ~doors & ~block] = i
+    labels[ceiling & ~wall & ~trim & ~doors & ~block] = 7
+    labels[trim & ~block] = 8
+    labels[doors & ~trim & ~block] = 9
+    labels[block] = 0
+    # Remove one pixel of uncertain boundary from broad wall/ceiling regions.
+    for k in range(1, 8):
+        inside = labels == k
+        inner = np.asarray(Image.fromarray((inside * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3))) > 0
+        labels[inside & ~inner] = 0
+    cover = np.count_nonzero((labels >= 1) & (labels <= 6)) / (w*h)
+    if not .015 <= cover <= .85:
+        raise ValueError("Wall coverage failed basic plausibility check")
+    out = np.zeros((h, w, 3), dtype=np.uint8)
+    out[:,:,0] = labels
+    return Image.fromarray(out), {"wall_coverage": round(cover, 3), "detected_wall_instances": len(walls), "ceiling_detected": bool(np.any(labels == 7)), "trim_detected": bool(np.any(labels == 8)), "door_detected": bool(np.any(labels == 9)), "quality": "unverified; inspect boundaries"}
+
+def error(message, code):
+    return jsonify(error=message), code
+
+@app.route("/api/segment", methods=["POST", "OPTIONS"])
+def segmentation():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not authorized():
+        return error("Private beta access token required", 401)
+    if not os.getenv("FAL_KEY"):
+        return error("Segmentation provider is not configured", 503)
+    if not SLOT.acquire(blocking=False):
+        return error("Another beta request is active", 429)
+    try:
+        im = clean_input()
+        if not reserve(len(PROMPTS)):
+            return error("Beta daily usage limit reached", 429)
+        encoded = data_uri(im, "JPEG")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = {k: pool.submit(segment, k, encoded, im.size) for k in PROMPTS}
+            parts = {k: f.result() for k, f in futures.items()}
+        mask, quality = compose_masks(parts, im.size)
+        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), quality=quality, model="fal-ai/sam-3-1/image", note="Review boundaries before using. Wall identities apply to this photograph only.")
+    except (ValueError, binascii.Error, OSError, Image.DecompressionBombWarning):
+        return error("Image or masks failed validation. Use manual outlines or try a clearer photo.", 422)
+    except requests.RequestException:
+        return error("AI provider request failed. Check provider configuration, credits and status.", 502)
+    except Exception:
+        return error("AI processing failed. No automatic preview released.", 502)
+    finally:
+        SLOT.release()
+
+@app.route("/api/retouch", methods=["POST", "OPTIONS"])
+def retouch():
+    if request.method == "OPTIONS":
+        return "", 204
+    if not authorized():
+        return error("Private beta access token required", 401)
+    if not os.getenv("OPENAI_API_KEY"):
+        return error("Image editing provider is not configured", 503)
+    if not SLOT.acquire(blocking=False):
+        return error("Another beta request is active", 429)
+    try:
+        im = clean_input()
+        if not reserve(7):
+            return error("Beta daily usage limit reached", 429)
+        prompt = ("Polish this exact room photograph like a real estate photographer: improve exposure, neutral white balance and subtle contrast. Remove minor loose clutter only. Preserve the camera viewpoint, room layout, wall boundaries, windows, door openings, molding, fixtures, large furniture and all architectural details. Do not recolor the walls or redesign the room.")
+        r = requests.post(EDIT_ENDPOINT, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]}, json={"model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare"), "images": [{"image_url": data_uri(im, "JPEG")}], "prompt": prompt, "store": False, "quality": "medium", "output_format": "jpeg", "n": 1}, timeout=(10, 150), allow_redirects=False)
+        r.raise_for_status()
+        image = r.json()["data"][0]["b64_json"]
+        with Image.open(io.BytesIO(base64.b64decode(image, validate=True))) as result:
+            result = result.convert("RGB")
+            result.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+            output = data_uri(Image.fromarray(np.asarray(result)), "JPEG")
+        return jsonify(preview=output, note="Generative AI edit. Compare with the original; not validated for geometry and never used for measurement or recoloring.")
+    except (ValueError, OSError, binascii.Error, Image.DecompressionBombWarning):
+        return error("Image edit failed validation", 422)
+    except requests.RequestException:
+        return error("Image provider request failed. Check model access and API credits.", 502)
+    except Exception:
+        return error("Image editing failed", 502)
+    finally:
+        SLOT.release()
