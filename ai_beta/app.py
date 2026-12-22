@@ -48,7 +48,7 @@ def index():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="7.2", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def authorized():
     secret = os.getenv("BETA_ACCESS_TOKEN", "")
@@ -177,6 +177,28 @@ def compose_masks(parts, size):
 def error(message, code):
     return jsonify(error=message), code
 
+def provider_failure(provider, exc):
+    response = getattr(exc, "response", None)
+    if response is not None:
+        status = response.status_code
+        # Never log raw provider bodies, images, or authentication headers.
+        code = ""
+        try:
+            info = response.json().get("error", {})
+            if isinstance(info, dict):
+                value = info.get("code")
+                if value in ("insufficient_quota", "billing_hard_limit_reached", "invalid_api_key", "model_not_found", "rate_limit_exceeded", "invalid_request_error", "organization_not_verified", "content_policy_violation", "unsupported_parameter"):
+                    code = value
+        except Exception:
+            pass
+        hints = {400: "Provider rejected the request parameters or image.", 401: "Check the provider API key in Railway.", 402: "Check provider billing and credits.", 403: "Check model permissions and organization verification.", 404: "Check model availability for this API project.", 422: "Provider could not process the image or parameters.", 429: "Check credits, quota and rate limits."}
+        app.logger.warning("%s provider HTTP %s code=%s", provider, status, code or "unspecified")
+        return error(f"{provider} HTTP {status}" + (f" ({code})" if code else "") + ": " + hints.get(status, "Provider returned an unexpected error."), 502)
+    if isinstance(exc, requests.Timeout):
+        return error(f"{provider} request timed out. Check provider usage before retrying.", 504)
+    app.logger.warning("%s connection error: %s", provider, type(exc).__name__)
+    return error(f"{provider} connection failed or response was not valid JSON.", 502)
+
 @app.route("/api/segment", methods=["POST", "OPTIONS"])
 def segmentation():
     if request.method == "OPTIONS":
@@ -197,10 +219,11 @@ def segmentation():
             parts = {k: f.result() for k, f in futures.items()}
         mask, quality = compose_masks(parts, im.size)
         return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), quality=quality, model="fal-ai/sam-3-1/image", note="Review boundaries before using. Wall identities apply to this photograph only.")
-    except (ValueError, binascii.Error, OSError, Image.DecompressionBombWarning):
+    except requests.RequestException as exc:
+        return provider_failure("Fal.ai", exc)
+    except (ValueError, binascii.Error, OSError, Image.DecompressionBombWarning) as exc:
+        app.logger.warning("Segmentation validation: %s", type(exc).__name__)
         return error("Image or masks failed validation. Use manual outlines or try a clearer photo.", 422)
-    except requests.RequestException:
-        return error("AI provider request failed. Check provider configuration, credits and status.", 502)
     except Exception:
         return error("AI processing failed. No automatic preview released.", 502)
     finally:
@@ -216,24 +239,29 @@ def retouch():
         return error("Image editing provider is not configured", 503)
     if not SLOT.acquire(blocking=False):
         return error("Another beta request is active", 429)
+    stage = "input"
     try:
         im = clean_input()
         if not reserve(7):
             return error("Beta daily usage limit reached", 429)
         prompt = ("Polish this exact room photograph like a real estate photographer: improve exposure, neutral white balance and subtle contrast. Remove minor loose clutter only. Preserve the camera viewpoint, room layout, wall boundaries, windows, door openings, molding, fixtures, large furniture and all architectural details. Do not recolor the walls or redesign the room.")
+        stage = "OpenAI request"
         r = requests.post(EDIT_ENDPOINT, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]}, json={"model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-flare"), "images": [{"image_url": data_uri(im, "JPEG")}], "prompt": prompt, "store": False, "quality": "medium", "output_format": "jpeg", "n": 1}, timeout=(10, 150), allow_redirects=False)
         r.raise_for_status()
+        stage = "OpenAI output"
         image = r.json()["data"][0]["b64_json"]
         with Image.open(io.BytesIO(base64.b64decode(image, validate=True))) as result:
             result = result.convert("RGB")
             result.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
             output = data_uri(Image.fromarray(np.asarray(result)), "JPEG")
         return jsonify(preview=output, note="Generative AI edit. Compare with the original; not validated for geometry and never used for measurement or recoloring.")
-    except (ValueError, OSError, binascii.Error, Image.DecompressionBombWarning):
-        return error("Image edit failed validation", 422)
-    except requests.RequestException:
-        return error("Image provider request failed. Check model access and API credits.", 502)
-    except Exception:
-        return error("Image editing failed", 502)
+    except requests.RequestException as exc:
+        return provider_failure("OpenAI", exc)
+    except (ValueError, OSError, binascii.Error, Image.DecompressionBombWarning) as exc:
+        app.logger.warning("Image edit validation stage=%s type=%s", stage, type(exc).__name__)
+        return error(f"Image validation failed at {stage}.", 422 if stage == "input" else 502)
+    except Exception as exc:
+        app.logger.warning("Image edit failed stage=%s type=%s", stage, type(exc).__name__)
+        return error(f"Image edit failed at {stage}.", 502)
     finally:
         SLOT.release()
