@@ -48,7 +48,7 @@ def index():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="7.2", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="7.3", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def authorized():
     secret = os.getenv("BETA_ACCESS_TOKEN", "")
@@ -97,27 +97,51 @@ def gentle_cleanup(im):
     contrast = ImageOps.autocontrast(adjusted, cutoff=0.5, preserve_tone=True)
     return Image.blend(adjusted, contrast, 0.20)
 
+class MaskValidationError(ValueError):
+    pass
+
 def parse_mask(src, size):
-    # In sync_mode the documented result should be an inline data URI.
-    # Fail closed rather than fetching untrusted remote URLs.
-    if not isinstance(src, str) or not src.startswith("data:image/png;base64,"):
-        raise ValueError("Provider did not return an inline PNG mask")
-    raw = base64.b64decode(src.split(",", 1)[1], validate=True)
+    if not isinstance(src, str):
+        raise MaskValidationError("Missing mask image URL")
+    # Accept inline PNGs and only documented fal CDN HTTPS hosts.
+    # No redirects, credentials, or arbitrary URLs; do not send API keys.
+    if src.startswith("data:image/png;base64,"):
+        if len(src) > 16_000_100:
+            raise MaskValidationError("Inline mask too large")
+        raw = base64.b64decode(src.split(",", 1)[1], validate=True)
+    else:
+        url = urlparse(src)
+        if (url.scheme != "https" or url.netloc not in ("v3.fal.media", "v3b.fal.media", "v3a.fal.media", "v3c.fal.media", "fal.media") or not url.path.startswith("/files/") or url.fragment):
+            raise MaskValidationError("Unsupported mask URL format")
+        with requests.get(src, stream=True, timeout=(8, 20), allow_redirects=False) as response:
+            if response.status_code != 200:
+                raise MaskValidationError("Mask download failed")
+            chunks = bytearray()
+            for chunk in response.iter_content(65536):
+                chunks.extend(chunk)
+                if len(chunks) > 12_000_000:
+                    raise MaskValidationError("Downloaded mask too large")
+            raw = bytes(chunks)
     if len(raw) > 12_000_000:
-        raise ValueError("Mask too large")
+        raise MaskValidationError("Mask too large")
     with Image.open(io.BytesIO(raw)) as mask:
+        if mask.format != "PNG":
+            raise MaskValidationError("Expected PNG mask")
         if mask.size != size:
             if abs(mask.width / mask.height - size[0] / size[1]) > .015:
-                raise ValueError("Mask shape mismatch")
+                raise MaskValidationError("Mask dimensions do not match source")
             mask = mask.resize(size, Image.Resampling.NEAREST)
         rgba = np.asarray(mask.convert("RGBA"))
         alpha = rgba[:, :, 3]
-        if alpha.min() == 0 and alpha.max() == 255:
+        if alpha.min() < 128 and alpha.max() >= 128:
             return alpha >= 128
+        if alpha.max() == 0:
+            return np.zeros((size[1], size[0]), dtype=bool)
         rgb = rgba[:, :, :3].astype(np.int16)
         if np.max(np.abs(rgb[:, :, 0] - rgb[:, :, 1])) > 8 or np.max(np.abs(rgb[:, :, 0] - rgb[:, :, 2])) > 8:
-            raise ValueError("Unexpected non-binary mask")
-        return rgba[:, :, 0] >= 128
+            raise MaskValidationError("Expected binary grayscale or alpha mask")
+        gray = rgb[:, :, 0]
+        return gray >= (1 if gray.max() <= 1 else 128)
 
 def segment(kind, image, size):
     response = requests.post(FAL_ENDPOINT, headers={"Authorization": "Key " + os.environ["FAL_KEY"], "X-Fal-Store-IO": "0", "X-Fal-Request-Start-Timeout": "30"}, json={"image_url": image, "prompt": PROMPTS[kind], "apply_mask": False, "sync_mode": True, "output_format": "png", "return_multiple_masks": True, "max_masks": 6 if kind in ("wall", "ceiling") else 20, "include_scores": True}, timeout=(10, 85), allow_redirects=False)
@@ -133,7 +157,12 @@ def segment(kind, image, size):
         score = scores[i] if i < len(scores) else (metadata[i].get("score") if i < len(metadata) else None)
         if score is not None and float(score) < .4:
             continue
-        mask = parse_mask(item.get("url"), size)
+        try:
+            mask = parse_mask(item.get("url"), size)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, MaskValidationError):
+                raise MaskValidationError(f"{kind}: {exc}") from None
+            raise MaskValidationError(f"{kind}: mask could not be decoded") from None
         if mask.sum() >= 6:
             results.append(mask)
     return results
@@ -169,7 +198,7 @@ def compose_masks(parts, size):
         labels[inside & ~inner] = 0
     cover = np.count_nonzero((labels >= 1) & (labels <= 6)) / (w*h)
     if not .015 <= cover <= .85:
-        raise ValueError("Wall coverage failed basic plausibility check")
+        raise MaskValidationError(f"Wall coverage {cover:.1%} outside expected range; wall instances {len(walls)}")
     out = np.zeros((h, w, 3), dtype=np.uint8)
     out[:,:,0] = labels
     return Image.fromarray(out), {"wall_coverage": round(cover, 3), "detected_wall_instances": len(walls), "ceiling_detected": bool(np.any(labels == 7)), "trim_detected": bool(np.any(labels == 8)), "door_detected": bool(np.any(labels == 9)), "quality": "unverified; inspect boundaries"}
@@ -187,7 +216,7 @@ def provider_failure(provider, exc):
             info = response.json().get("error", {})
             if isinstance(info, dict):
                 value = info.get("code")
-                if value in ("insufficient_quota", "billing_hard_limit_reached", "invalid_api_key", "model_not_found", "rate_limit_exceeded", "invalid_request_error", "organization_not_verified", "content_policy_violation", "unsupported_parameter"):
+                if value in ("insufficient_quota", "organization_usage_limit_exceeded", "api_key_spend_limit_exceeded", "project_budget_exceeded", "billing_hard_limit_reached", "invalid_api_key", "model_not_found", "rate_limit_exceeded", "invalid_request_error", "organization_not_verified", "content_policy_violation", "unsupported_parameter"):
                     code = value
         except Exception:
             pass
@@ -221,6 +250,8 @@ def segmentation():
         return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), quality=quality, model="fal-ai/sam-3-1/image", note="Review boundaries before using. Wall identities apply to this photograph only.")
     except requests.RequestException as exc:
         return provider_failure("Fal.ai", exc)
+    except MaskValidationError as exc:
+        return error(f"Mask validation: {exc}. Original retained.", 422)
     except (ValueError, binascii.Error, OSError, Image.DecompressionBombWarning) as exc:
         app.logger.warning("Segmentation validation: %s", type(exc).__name__)
         return error("Image or masks failed validation. Use manual outlines or try a clearer photo.", 422)
