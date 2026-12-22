@@ -1,6 +1,6 @@
 {
-  "name": "paint-studio-beta",
-  "compatibility_date": "2026-12-22",
+  "name": "painting-engine",
+  "compatibility_date": "2025-11-01",
   "assets": {
     "directory": "./dist"
   }
