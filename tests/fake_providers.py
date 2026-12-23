@@ -45,12 +45,14 @@ def _marked_region(markup_uri, size):
     return region > 0
 
 
-def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None, after_removal=None, removed_image=None, refuse_markup=False):
+def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None, after_removal=None, removed_image=None, refuse_markup=False, shade=None):
     """parts_by_prompt: prompt text -> list of boolean masks. edit_image: PIL image the 'edit' returns.
 
     after_removal: the prompt -> masks answers to give once an object has been removed.
     removed_image: PIL image of the room without the object; the fake edit copies the marked
     area from it (or smears the area if none is given).
+    shade: how the fake edit gets the tone wrong, the way a real one can: the filled area
+    comes back this much darker (0.85 = 15% darker), strongest where the object stood.
     """
     state = {"edits": 0, "removed": False}
 
@@ -77,6 +79,9 @@ def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None,
                     arr = np.array(given)
                     if removed_image is not None:
                         arr[region] = np.array(removed_image.resize(given.size))[region]
+                        if shade:
+                            soft = cv2.GaussianBlur(region.astype(np.float32), (0, 0), 9)[:, :, None]
+                            arr = np.clip(arr * (1 - (1 - shade) * soft), 0, 255).astype(np.uint8)
                     else:
                         arr = cv2.inpaint(arr, region.astype(np.uint8), 5, cv2.INPAINT_TELEA)
                     # like a real edit, the rest of the picture comes back slightly different

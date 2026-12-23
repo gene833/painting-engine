@@ -564,3 +564,175 @@ def reclean_region(rgb, labels, protected, region):
     core = cv2.erode(prot, np.ones((4 * r + 1, 4 * r + 1), np.uint8)) > 0
     final[core] = 0
     return final, encode(final, core)
+
+
+def _smooth_fit(xs, ys, values, zone_x, zone_y):
+    """Smooth surface through log-colour samples of the untouched part of a surface.
+
+    How much shape it is allowed depends on where the samples lie around the zone that has to
+    be filled in (zone_x, zone_y = its extent): a slope along an axis needs samples spread
+    along it, a curve needs samples on both sides of the zone. One pass drops outliers (sun
+    patches, other shadows). Returns a function (x, y) -> value that never runs far outside
+    what the samples show.
+    """
+    xs, ys = xs.astype(np.float64), ys.astype(np.float64)
+    n = len(xs)
+    x_lo, x_hi, y_lo, y_hi = xs.min(), xs.max(), ys.min(), ys.max()
+    cx, cy, sx, sy = xs.mean(), ys.mean(), xs.std() + 1.0, ys.std() + 1.0
+    lin_x = (x_hi - x_lo) >= 0.5 * (zone_x[1] - zone_x[0])
+    lin_y = (y_hi - y_lo) >= 0.5 * (zone_y[1] - zone_y[0])
+    both_x = n >= 4000 and (xs < zone_x[0]).mean() >= 0.1 and (xs > zone_x[1]).mean() >= 0.1
+    both_y = n >= 4000 and (ys < zone_y[0]).mean() >= 0.1 and (ys > zone_y[1]).mean() >= 0.1
+    if n < 1200:
+        lin_x = lin_y = False
+
+    def design(x, y):
+        # beyond the samples the surface carries on a little way, then stays level
+        u = (np.clip(x, x_lo - 0.25 * (x_hi - x_lo), x_hi + 0.25 * (x_hi - x_lo)) - cx) / sx
+        v = (np.clip(y, y_lo - 0.25 * (y_hi - y_lo), y_hi + 0.25 * (y_hi - y_lo)) - cy) / sy
+        cols = [np.ones_like(u)]
+        if lin_x: cols.append(u)
+        if lin_y: cols.append(v)
+        if both_x: cols.append(u * u)
+        if both_y: cols.append(v * v)
+        if both_x and both_y: cols.append(u * v)
+        return np.stack(cols, axis=-1)
+
+    a = design(xs, ys)
+    coef = np.linalg.lstsq(a, values, rcond=None)[0]
+    resid = np.abs(values - a @ coef).max(axis=1)
+    for _ in range(2):
+        keep = resid <= max(0.02, 2.5 * 1.4826 * float(np.median(resid)))
+        if keep.all() or keep.sum() < 6 * a.shape[1]:
+            break
+        a, values = a[keep], values[keep]
+        coef = np.linalg.lstsq(a, values, rcond=None)[0]
+        resid = np.abs(values - a @ coef).max(axis=1)
+    lo, hi = np.percentile(values, 1, axis=0) - 0.04, np.percentile(values, 99, axis=0) + 0.04
+    return lambda x, y: np.clip(design(x.astype(np.float64), y.astype(np.float64)) @ coef, lo, hi)
+
+
+def even_wall_light(rgb, labels, region):
+    """Even out the light on the walls where something was taken out of the photo.
+
+    After a removal two things are left on the wall: the shadow the object cast just outside
+    the redrawn area, and a redrawn area whose tone is a little off. Both show through any
+    paint colour as a patch. For each wall (and the ceiling, and trim such as the baseboard)
+    this works out how the light falls across the untouched part of that surface, as a smooth
+    surface, and brings the patch and its surroundings onto it. The fine grain of the wall is
+    kept, up to the amount of grain the rest of that wall has; stronger marks near the
+    removed object, such as the edge of its shadow, are taken out.
+
+    Close to the object everything is evened. Further out, only what is darker than the wall
+    should be there and joins up with the patch is evened (a long shadow), and nothing at all
+    beyond about a fifth of the photo's width. The rest of the photo is untouched.
+
+    rgb: photo after the removal (uint8). labels: surface ids after the removal.
+    region: the redrawn area (bool). Returns the corrected photo (uint8).
+    """
+    h, w = labels.shape
+    s = _scale(labels.shape)
+    margin = max(12, int(round(90 * s)))                    # everything this close to the object is evened
+    reach = int(round(2.5 * margin))                        # a long shadow is followed this far
+    sigma = max(1.5, 5 * s)                                 # tone broader than this is evened
+    dist = cv2.distanceTransform((~region).astype(np.uint8), cv2.DIST_L2, 3)
+    if not region.any() or region.all():
+        return rgb
+    close = np.clip((margin - dist) / (0.45 * margin), 0, 1)    # full strength near the object, fading out at the margin
+    ys0, xs0 = np.nonzero(dist <= reach)
+    pad = int(3 * sigma) + 2
+    y0, y1, x0, x1 = max(0, ys0.min() - pad), min(h, ys0.max() + pad + 1), max(0, xs0.min() - pad), min(w, xs0.max() + pad + 1)
+    out = rgb.astype(np.float32)
+    logv = np.log(out + 6.0)
+    for k in WALLS + (CEILING, TRIM):
+        surface = labels == k
+        if np.count_nonzero(surface & (dist <= margin)) < 40:
+            continue
+        inner = cv2.erode(surface.astype(np.uint8), K3, iterations=1 if k == TRIM else 2) > 0
+        if k == TRIM:
+            ref = inner & (dist > margin) & (dist <= 4 * margin)   # trim is lit piece by piece: go by the stretch next to the patch
+            limit = margin
+        else:
+            ref, limit = inner & (dist > margin), reach      # go by the nearest untouched wall; a shadow tail in it is dropped as an outlier
+        n = np.count_nonzero(ref)
+        if n < 300:
+            continue                                        # too little untouched surface to go by
+        ry, rx = np.nonzero(ref)
+        if n > 24000:
+            pick = np.random.default_rng(0).choice(n, 24000, replace=False)
+            ry, rx = ry[pick], rx[pick]
+        zone = surface & (dist <= limit)
+        zy, zx = np.nonzero(zone)
+        fit = _smooth_fit(rx, ry, logv[ry, rx].astype(np.float64), (zx.min(), zx.max()), (zy.min(), zy.max()))
+        # broad tone of this surface around the patch, ignoring whatever is not this surface
+        m = surface[y0:y1, x0:x1].astype(np.float32)
+        den = np.maximum(cv2.GaussianBlur(m, (0, 0), sigma), 1e-3)
+        low = cv2.GaussianBlur(logv[y0:y1, x0:x1] * m[:, :, None], (0, 0), sigma) / den[:, :, None]
+        grain = logv[y0:y1, x0:x1] - low
+        near_ref = ref[y0:y1, x0:x1]
+        if np.count_nonzero(near_ref) >= 200:               # how much grain this surface normally has
+            g = grain[near_ref]
+            allow = float(np.clip(3.0 * 1.4826 * np.median(np.abs(g - np.median(g, axis=0))), 0.012, 0.05))
+        else:
+            allow = 0.03
+        want = fit(zx, zy).astype(np.float32)
+        strength = close[zy, zx]
+        if limit > margin:
+            # past the margin: only a shadow that joins up with the patch
+            darker = (want - low[zy - y0, zx - x0]).mean(axis=1)
+            extra = np.clip((darker - 0.015) / 0.03, 0, 1) * np.clip((reach - dist[zy, zx]) / (0.4 * margin), 0, 1)
+            lit = np.zeros((h, w), np.uint8)
+            lit[zy, zx] = (np.maximum(strength, extra) > 0.05).astype(np.uint8)
+            _, comp = cv2.connectedComponents(lit, connectivity=8)
+            joined = np.isin(comp, np.unique(comp[region & (lit > 0)]))[zy, zx] & (lit[zy, zx] > 0)
+            strength = np.maximum(strength, extra * joined)
+        new = want + allow * np.tanh(grain[zy - y0, zx - x0] / allow)
+        change = np.clip(new - logv[zy, zx], np.log(0.65), np.log(1.60)) * strength[:, None]
+        out[zy, zx] = (out[zy, zx] + 6.0) * np.exp(change) - 6.0
+    return np.clip(out, 0, 255).round().astype(np.uint8)
+
+
+def fill_wall_holes(labels, rgb, region, blocked):
+    """Label small gaps left in a wall where an object was removed.
+
+    The wall detection on the edited photo can leave a gap where the redrawn wall is a
+    little off in tone. A gap is filled only if it lies in the redrawn area, is not blocked
+    (something still there, or baseboard), is almost entirely surrounded by one wall, and
+    looks like that wall: the same colour within a tenth and no busier than the wall around
+    it. Floor and trim fail those tests, so they stay unpainted.
+    """
+    out = labels.copy()
+    h, w = labels.shape
+    s = _scale(labels.shape)
+    gaps = region & (labels == 0) & ~blocked
+    if not gaps.any():
+        return out
+    count, comp, stats, _ = cv2.connectedComponentsWithStats(gaps.astype(np.uint8), connectivity=8)
+    logv = np.log(rgb.astype(np.float32) + 6.0)
+    ring_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(3, int(round(10 * s))) + 1,) * 2)
+    for c in range(1, count):
+        x, y, cw, ch, area = (int(v) for v in stats[c])
+        if area < 12 or area > .03 * h * w:
+            continue
+        pad = ring_k.shape[0]
+        y0, y1, x0, x1 = max(0, y - pad), min(h, y + ch + pad), max(0, x - pad), min(w, x + cw + pad)
+        piece = comp[y0:y1, x0:x1] == c
+        local = out[y0:y1, x0:x1]
+        rim = (cv2.dilate(piece.astype(np.uint8), K3, iterations=2) > 0) & ~piece
+        at_edge = x == 0 or y == 0 or x + cw == w or y + ch == h
+        around = np.bincount(local[rim], minlength=10)
+        k = int(np.argmax(around[1:7])) + 1
+        if at_edge or around[k] < .7 * max(1, rim.sum()):
+            continue                                        # not enclosed by one wall: floor, or a gap at a boundary
+        ring = (cv2.dilate(piece.astype(np.uint8), ring_k) > 0) & ~piece & (local == k)
+        if ring.sum() < 30:
+            continue
+        inside, outside = logv[y0:y1, x0:x1][piece], logv[y0:y1, x0:x1][ring]
+        if np.abs(np.median(inside, axis=0) - np.median(outside, axis=0)).max() > 0.10:
+            continue                                        # a different colour: something is there
+        busy_in = np.median(np.abs(inside - np.median(inside, axis=0)), axis=0).max()
+        busy_out = np.median(np.abs(outside - np.median(outside, axis=0)), axis=0).max()
+        if busy_in > max(0.03, 2.5 * busy_out):
+            continue                                        # busier than plain wall
+        local[piece] = k
+    return out
