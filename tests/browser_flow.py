@@ -87,6 +87,21 @@ async def main():
         await pg.press("#askText", "Enter")
         assert (await shown()).startswith("Try:")                             # only remove and keep are understood
 
+        # several things at once: tapping adds to the selection, one Remove takes them all
+        bar = lambda: pg.evaluate("document.getElementById('pop').hidden ? '' : document.getElementById('popName').textContent")
+        await pg.mouse.click(box["x"] + box["width"] * 0.48, box["y"] + box["height"] * 0.74)    # the dresser
+        await pg.mouse.click(box["x"] + box["width"] * 0.925, box["y"] + box["height"] * 0.43)   # the picture
+        assert await bar() == "2 selected"
+        await pg.mouse.click(box["x"] + box["width"] * 0.925, box["y"] + box["height"] * 0.43)   # tapping it again drops it
+        assert await bar() == "Furniture"
+        await pg.mouse.click(box["x"] + box["width"] * 0.45, box["y"] + box["height"] * 0.30)    # a tap on the wall does not lose the selection
+        assert await bar() == "Furniture"
+        await pg.mouse.click(box["x"] + box["width"] * 0.925, box["y"] + box["height"] * 0.43)
+        await pg.click("#popRemove")
+        await settled()
+        assert await shown() == "2 things removed"
+        assert await pg.evaluate("state.views[0].objects.length") == 0 and await pg.evaluate("state.views[0].changes") == 3
+
         await pg.click("#s-studio > .btn")
         await hash_is("#questions")
         await pg.click("#qScope button:has-text('Ceiling')")

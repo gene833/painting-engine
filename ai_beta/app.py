@@ -98,7 +98,7 @@ def classic():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="11.2", daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="12.0", daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -366,7 +366,9 @@ def attach_riders(ids, kinds, parts, other, labels):
     stick out far past its sides and does not reach the top of the photo. Windows, pictures,
     curtains and doors never ride, however close they are.
 
-    ids, other and kinds are changed in place.
+    ids, other and kinds are changed in place. Returns the pixels that were attached without
+    being named (the third sort above): they belong to the piece only loosely, and go with
+    whatever is removed right next to them.
     """
     h, w = ids.shape
     s = max(h, w) / 1280
@@ -378,6 +380,7 @@ def attach_riders(ids, kinds, parts, other, labels):
     spare = cv2.morphologyEx(spare.astype(np.uint8), cv2.MORPH_OPEN, tidy) > 0     # thin slivers between outlines are not things
     ceiling_near = cv2.dilate((labels == 7).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1,) * 2)) > 0
     lights = [m & (ids == 0) for m in parts.get("fixtures", [])]
+    unnamed = np.zeros(ids.shape, bool)
     for n in sorted((n for n, k in kinds.items() if k == "furniture"), key=lambda n: -np.count_nonzero(ids == n)):
         own = ids == n
         size = np.count_nonzero(own)
@@ -391,6 +394,7 @@ def attach_riders(ids, kinds, parts, other, labels):
         for _ in range(2):                                  # second look: things sitting on the things just added
             near = cv2.distanceTransform((ids != n).astype(np.uint8), cv2.DIST_L2, 3) <= reach
             riders = np.zeros_like(own)
+            loose_now = np.zeros_like(own)
             things = [(m, None) for m in lights] + [(ids == t, t) for t, k in list(kinds.items()) if k == "tv"]
             for m, tv in things:
                 my, mx = np.nonzero(m)
@@ -417,21 +421,25 @@ def attach_riders(ids, kinds, parts, other, labels):
                 piece = comp == c
                 if (near & piece).any():
                     riders |= piece
+                    loose_now |= piece
             riders &= ids != n
             if not riders.any():
                 break
             ids[riders] = n
             other &= ~riders
             spare &= ~riders
+            unnamed |= loose_now & riders
             lights = [m & ~riders for m in lights]
+    return unnamed
 
 
 def object_layers(parts, guards, shape, labels=None):
     """What can be tapped in the photo. Returns (map image, list of objects).
 
     Map: red = id of a removable object (1..60), green = 255 on anything else that is
-    protected (windows, light fixtures, outlets, unsure trim). With `labels` (the surface
-    map), things sitting on furniture are made part of that furniture.
+    protected (windows, light fixtures, outlets, unsure trim), blue = 255 where a pixel was
+    attached to an object without being named. With `labels` (the surface map), things
+    sitting on furniture are made part of that furniture.
     """
     h, w = shape
     found = [(float(m.mean()), kind, m) for kind in REMOVABLE for m in parts.get(kind, [])]
@@ -450,9 +458,10 @@ def object_layers(parts, guards, shape, labels=None):
     for n, kind in kinds.items():
         if kind == "tv":                      # a dark screen is sometimes also read as a window; it is a TV
             other &= ids != n
+    unnamed = np.zeros(shape, bool)
     if labels is not None:
         try:
-            attach_riders(ids, kinds, parts, other, np.asarray(labels))
+            unnamed = attach_riders(ids, kinds, parts, other, np.asarray(labels))
         except Exception as exc:              # a nicety: the photo still works without it
             app.logger.warning("things-on-furniture step failed: %s", type(exc).__name__)
     objects = []
@@ -464,6 +473,7 @@ def object_layers(parts, guards, shape, labels=None):
     out = np.zeros((h, w, 3), np.uint8)
     out[:, :, 0] = ids
     out[:, :, 1] = np.where(other, 255, 0)
+    out[:, :, 2] = np.where(unnamed & (ids > 0), 255, 0)
     return Image.fromarray(out), objects
 
 
@@ -494,7 +504,7 @@ def erase_with_ai(im, region, what):
     layer[edge] = (255, 0, 0, 255)
     model, quality = os.getenv("OPENAI_EDIT_MODEL", FALLBACK_EDIT_MODEL), os.getenv("OPENAI_EDIT_QUALITY", "high")
     # First show the model where with an outline layer; if that is refused, describe where in words.
-    tries = [({"markup": {"image_url": data_uri(Image.fromarray(layer, "RGBA"), "PNG")}}, ERASE), ({}, ERASE_PLAIN.format(what="furniture and everything sitting on it" if what == "furniture" else what, where=where_in_photo(region)))]
+    tries = [({"markup": {"image_url": data_uri(Image.fromarray(layer, "RGBA"), "PNG")}}, ERASE), ({}, ERASE_PLAIN.format(what=what, where=where_in_photo(region)))]
     r = None
     for n, (extra, prompt) in enumerate(tries):
         body = {"model": model, "images": [{"image_url": data_uri(im, "JPEG")}], "prompt": prompt, "store": False, "quality": quality, "output_format": "jpeg", "n": 1, **extra}
@@ -681,7 +691,7 @@ def edit():
         plain = png_layer(j.get("labels"), size, "Outline")[:, :, 0]
         layers = png_layer(j.get("object_map"), size, "Object map")
         labels = np.where(plain <= 9, plain, 0).astype(np.uint8)
-        obj_ids, other = layers[:, :, 0].copy(), layers[:, :, 1] > 0
+        obj_ids, other, unnamed = layers[:, :, 0].copy(), layers[:, :, 1] > 0, layers[:, :, 2] > 0
         encoded = data_uri(im, "JPEG")
         remove, find = j.get("remove"), j.get("find")
         kinds = j.get("kinds") if isinstance(j.get("kinds"), dict) else {}
@@ -701,33 +711,59 @@ def edit():
                 raise MaskValidationError("That is part of the room itself, so it cannot be removed")
             # objects we already knew about that this covers are gone too
             removed_ids = [int(i) for i in np.unique(obj_ids[target]) if i and np.count_nonzero((obj_ids == i) & target) >= .6 * np.count_nonzero(obj_ids == i)]
-            what, window_behind = noun, False
+            what, window_behind, described = noun, np.zeros(shape, bool), noun
         elif isinstance(remove, list) and remove and all(isinstance(i, int) and 1 <= i <= 60 for i in remove):
             removed_ids = sorted(set(remove))
             target = np.isin(obj_ids, removed_ids)
             if not target.any():
                 raise MaskValidationError("That object is no longer in the photo")
             names = {str(kinds.get(str(i), "")) for i in removed_ids}
-            what = "blinds" if names == {"blinds"} else "curtains" if names == {"curtain"} else "picture" if names == {"art"} else "television" if names == {"tv"} else "furniture"
-            window_behind = bool(names & set(WINDOW_COVERS))
+            what = "blinds" if names == {"blinds"} else "curtains" if names == {"curtain"} else "picture" if names == {"art"} else "television" if names == {"tv"} else "furniture" if names <= {"furniture", ""} else "things"
+            # what is behind blinds and curtains is a window, which stays unpainted
+            window_behind = np.isin(obj_ids, [i for i in removed_ids if str(kinds.get(str(i), "")) in WINDOW_COVERS])
+            words = {"furniture": "furniture and everything sitting on it", "art": "picture on the wall", "curtain": "curtains", "blinds": "window blinds", "tv": "television"}
+            described = " and the ".join(sorted(words[n] for n in names if n in words)) or words["furniture"]
         else:
             raise MaskValidationError("Nothing to remove was named")
         s = max(size) / 1280
-        grow = max(4, int(round((28 if what not in ("blinds", "curtains", "picture", "television") else 10) * s)))
-        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))
-        region = cv2.dilate(target.astype(np.uint8), k) > 0          # the object plus a margin for its edge and contact shadow
+
+        def margin_around(mask):
+            """The thing plus room for its edge and the shadow where it touches the wall or floor."""
+            out = np.zeros(shape, bool)
+            flat = np.isin(obj_ids, [i for i in removed_ids if str(kinds.get(str(i), "")) in ("blinds", "curtain", "art", "tv")]) & mask
+            for part, px in ((flat, 10), (mask & ~flat, 28)):
+                if part.any():
+                    grow = max(4, int(round(px * s)))
+                    out |= cv2.dilate(part.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))) > 0
+            return out
+
+        region = margin_around(target)
+        # Bits nobody could name that were counted with a neighbouring piece: if most of such a bit
+        # lies in the area being redrawn, it goes too, rather than staying behind as a blank patch.
+        neighbours = unnamed & (obj_ids > 0) & ~target
+        if (neighbours & region).any():
+            count, comp, stats, _ = cv2.connectedComponentsWithStats(neighbours.astype(np.uint8), connectivity=8)
+            inside = np.bincount(comp[region], minlength=count)
+            taken = [c for c in range(1, count) if inside[c] >= .5 * stats[c, cv2.CC_STAT_AREA]]
+            if taken:
+                target = target | np.isin(comp, taken)
+                region = margin_around(target)
+        # Everything else that is to stay keeps its own pixels, even inside the redrawn area.
+        staying = ((obj_ids > 0) | other) & ~target
+        grow = max(4, int(round(28 * s)))
         if region.mean() > .6:
             raise MaskValidationError("That would replace most of the photo")
         if not reserve(9):
             return error("Beta daily usage limit reached", 429)
         stage = "OpenAI request"
-        redrawn = erase_with_ai(im, region, what)
+        redrawn = erase_with_ai(im, region, described)
         # Blend the redrawn area in softly; beyond the blend zone the photo is untouched.
         blend = max(3.0, min(grow, 12 * s) / 2.5)
         edge = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(3 * blend) + 1, 2 * int(3 * blend) + 1))
         outer = cv2.dilate(region.astype(np.uint8), edge) > 0
         alpha = cv2.GaussianBlur(region.astype(np.float32), (0, 0), blend)
         alpha[~outer] = 0
+        alpha *= 1 - cv2.GaussianBlur(staying.astype(np.float32), (0, 0), 1.2)
         before = np.asarray(im, dtype=np.float32)
         patch = redrawn.astype(np.float32)
         ring = outer & ~region
@@ -745,14 +781,22 @@ def edit():
             base, weak_base, _ = base_job.result()
         obj_ids[np.isin(obj_ids, removed_ids) | target] = 0      # also a named thing that was counted as part of a bigger piece
         filled = refine.fill_removed(labels, region, walls or weak_walls, union(base + weak_base, shape))
-        if window_behind:
-            other = other | (region & target & (filled == 0))     # the window that was behind the blinds or curtains
+        other = other | (window_behind & (filled == 0))           # the window that was behind the blinds or curtains
         protected = (obj_ids > 0) | other
         filled[region & protected & (labels == 0)] = 0           # never fill onto something that is still there
+        filled = refine.fill_wall_holes(filled, after, region, protected | union(base + weak_base, shape))
+        # Even out the wall light where the object stood (its leftover shadow, an off-tone fill),
+        # before the edge clean-up looks at colours. A nicety: the edit still stands without it.
+        try:
+            after = refine.even_wall_light(after, filled, region)
+            photo = Image.fromarray(after)
+        except Exception as exc:
+            app.logger.warning("wall evening failed: %s", type(exc).__name__)
         final, packed_out = refine.reclean_region(after, filled, protected, region) if cleanup_enabled() else (filled, refine.encode(filled, protected))
         layers_out = np.zeros(shape + (3,), np.uint8)
         layers_out[:, :, 0] = obj_ids
         layers_out[:, :, 1] = np.where(other, 255, 0)
+        layers_out[:, :, 2] = np.where(unnamed & (obj_ids > 0), 255, 0)
         warnings_out = ["The wall behind it could not be checked, so it may not take paint yet."] if wall_missed else []
         return jsonify(photo=data_uri(photo, "JPEG"), mask=data_uri(Image.fromarray(packed_out)), mask_format=2, labels=data_uri(Image.fromarray(final)), object_map=data_uri(Image.fromarray(layers_out)), removed=removed_ids, what=what, newly_paintable=round(float(((final > 0) & (labels == 0)).mean()), 4), warnings=warnings_out, note="AI redrew the area behind the removed object. Treat it as a sketch.")
     except requests.RequestException as exc:

@@ -469,6 +469,148 @@ def test_a_tv_on_the_wall_is_its_own_thing(loaded, monkeypatch):
     assert r.status_code == 200 and r.get_json()["what"] == "television"
 
 
+def png_uri(arr):
+    out = io.BytesIO()
+    Image.fromarray(arr).save(out, "PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def test_wall_is_even_after_furniture_is_removed(loaded, monkeypatch):
+    """The dresser's shadow on the wall and an off-tone fill must not be left as a shade."""
+    import cv2
+    (img, truth, prot), (bare_img, bare_truth, bare_prot), _ = loaded
+    monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False), after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img), shade=0.85))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    e = c.post("/api/edit", json={"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "remove": [piece["id"]], "kinds": {str(piece["id"]): "furniture"}, "consent": True}, headers=AUTH).get_json()
+    after, before = decode(e["photo"]).astype(np.float32), decode(d["photo"]).astype(np.float32)
+    tone = lambda a: cv2.GaussianBlur(a.mean(axis=2), (0, 0), 6)
+    ratio = tone(after) / tone(bare_img.astype(np.float32))                    # 1.0 = exactly the true empty room
+    was = np.isin(prot, (2, 8, 9))
+    inner = cv2.erode((bare_truth == 1).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    near = (cv2.dilate(was.astype(np.uint8), np.ones((181, 181), np.uint8)) > 0) & inner
+    assert ratio[near].min() > 0.93 and ratio[near].max() < 1.05               # it was 0.66 at the shadow before this step
+    assert np.percentile(ratio[near], 1) > 0.96 and np.percentile(ratio[near], 99) < 1.03
+    far = ~(cv2.dilate(was.astype(np.uint8), np.ones((321, 321), np.uint8)) > 0)
+    assert np.abs(after - before)[far].mean() < 1.0                            # the rest of the photo is untouched
+    assert (hard(decode(e["labels"]))[was & (bare_truth == 1)] == 1).mean() > 0.97
+
+
+def test_even_wall_light_keeps_the_room_light_and_the_grain():
+    import cv2
+    rng = np.random.default_rng(3)
+    h, w = 480, 720
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    true = (205 - 45 * xx / w + 12 * yy / h)[:, :, None] * np.array([1.0, 0.97, 0.9], np.float32)   # brighter by the window on the left
+    grain = rng.normal(0, 2.0, (h, w, 1)).astype(np.float32)
+    labels = np.ones((h, w), np.uint8)
+    labels[400:, :] = 0                                                        # floor
+    floor = np.array([120, 90, 60], np.float32)
+    region = np.zeros((h, w), bool); region[200:400, 280:440] = True
+    shadow = cv2.GaussianBlur(np.pad(region[:, :-40], ((0, 0), (40, 0))).astype(np.float32), (0, 0), 14)    # falls to the right of the object
+    left = np.where(region, 0.86, 1 - 0.3 * shadow)[:, :, None]               # off-tone fill inside, shadow outside
+    photo = np.where((labels == 1)[:, :, None], true * left + grain, floor + grain * 3)
+    photo = np.clip(photo, 0, 255).astype(np.uint8)
+    out = R.even_wall_light(photo, labels, region)
+    tone = lambda a: cv2.GaussianBlur(a.astype(np.float32).mean(axis=2), (0, 0), 5)
+    zone = cv2.dilate(region.astype(np.uint8), np.ones((121, 121), np.uint8)) > 0
+    wall_zone = zone & (labels == 1) & (yy < 392)
+    ratio = tone(out) / tone(true + 0 * grain)
+    assert ratio[wall_zone].min() > 0.96 and ratio[wall_zone].max() < 1.04     # was 0.70 to 0.86 in places
+    assert tone(out)[300, 250] > tone(out)[300, 470] + 8                       # still brighter toward the window
+    resid = out.astype(np.float32).mean(axis=2) - tone(out)
+    assert 1.2 < resid[210:380, 290:430].std() < 3.5                           # the wall's grain is still there
+    far = ~(cv2.dilate(region.astype(np.uint8), np.ones((281, 281), np.uint8)) > 0)
+    assert np.array_equal(out[far], photo[far]) and np.array_equal(out[labels == 0], photo[labels == 0])
+    # a wall that is all patch has nothing to go by, so it is left alone
+    assert np.array_equal(R.even_wall_light(photo, labels, np.ones((h, w), bool)), photo)
+
+
+def test_gaps_in_a_wall_are_filled_only_when_they_are_plain_wall():
+    h, w = 300, 400
+    rng = np.random.default_rng(5)
+    photo = np.clip(np.full((h, w, 3), (200, 196, 185), np.float32) + rng.normal(0, 2, (h, w, 3)), 0, 255).astype(np.uint8)
+    labels = np.ones((h, w), np.uint8)
+    labels[240:, :] = 0; photo[240:, :] = (120, 90, 60)                        # floor
+    region = np.zeros((h, w), bool); region[60:280, 100:300] = True
+    def gap(y0, y1, x0, x1, color=None):
+        labels[y0:y1, x0:x1] = 0
+        if color is not None: photo[y0:y1, x0:x1] = color
+        return (slice(y0, y1), slice(x0, x1))
+    plain = gap(100, 130, 130, 170)                                            # wall the detector skipped
+    thing = gap(100, 130, 200, 240, (90, 60, 50))                              # something is there
+    held = gap(160, 190, 130, 170)                                             # plain wall, but marked as still occupied
+    blocked = np.zeros((h, w), bool); blocked[held] = True
+    out = R.fill_wall_holes(labels, photo, region, blocked)
+    assert (out[plain] == 1).all()
+    assert (out[thing] == 0).all() and (out[held] == 0).all()
+    assert (out[240:, :] == 0).all()                                           # the floor in the redrawn area stays unpainted
+
+
+def test_what_stays_keeps_its_pixels_and_loose_bits_go(monkeypatch):
+    """Hand-made photo: remove a cabinet; the stool beside it must come back untouched even though
+    it is inside the redrawn area, and a bit that was only loosely counted with the stool goes."""
+    h, w = 480, 640
+    rng = np.random.default_rng(9)
+    wall_c, floor_c = np.array([196, 192, 180], np.float32), np.array([120, 92, 64], np.float32)
+    bare = np.zeros((h, w, 3), np.float32); bare[:380] = wall_c; bare[380:] = floor_c
+    bare = np.clip(bare + rng.normal(0, 1.5, bare.shape), 0, 255).astype(np.uint8)
+    photo = bare.copy()
+    def box(y0, y1, x0, x1, color):
+        photo[y0:y1, x0:x1] = color
+        m = np.zeros((h, w), bool); m[y0:y1, x0:x1] = True; return m
+    cabinet = box(200, 400, 200, 360, (70, 50, 40))
+    stool = box(300, 400, 372, 440, (160, 100, 40))                            # 12 px from the cabinet
+    bit = box(270, 300, 362, 378, (230, 230, 235))                             # unnamed, counted with the stool, mostly inside the redrawn area
+    vent = box(170, 190, 250, 300, (240, 240, 240))                            # protected, not removable, just above the cabinet
+    labels = np.zeros((h, w), np.uint8); labels[:380] = 1
+    labels[cabinet | stool | bit | vent] = 0
+    layers = np.zeros((h, w, 3), np.uint8)
+    layers[cabinet, 0] = 1; layers[stool | bit, 0] = 2; layers[vent, 1] = 255; layers[bit, 2] = 255
+    wall_after = np.zeros((h, w), bool); wall_after[:380] = True; wall_after[stool | vent] = False
+    monkeypatch.setattr(A.requests, "post", F.make({}, after_removal={"wall": [wall_after], "baseboard": []}, removed_image=Image.fromarray(bare)))
+    sent = jpeg_uri(photo)
+    r = A.app.test_client().post("/api/edit", json={"photo": sent, "labels": png_uri(labels), "object_map": png_uri(layers), "remove": [1], "kinds": {"1": "furniture"}, "consent": True}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    e = r.get_json()
+    after, before = decode(e["photo"]).astype(int), decode(sent).astype(int)
+    core = lambda m: __import__("cv2").erode(m.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+    assert np.abs(after - before)[core(stool)].mean() < 2.0                    # the stool is exactly as it was
+    assert np.abs(after - before)[core(vent)].mean() < 2.0                     # so is the vent
+    assert np.abs(after[core(cabinet) & (labels == 0)[...]] - bare[core(cabinet)].astype(int)).mean() < 8      # the cabinet is gone
+    assert np.abs(after[core(bit)] - bare[core(bit)].astype(int)).mean() < 8   # and the loose bit with it
+    ids = decode(e["object_map"])[:, :, 0]
+    assert (ids[stool] == 2).all() and (ids[bit] == 0).all() and (ids[cabinet] == 0).all()
+    final = hard(decode(e["labels"]))
+    assert (final[core(bit)] == 1).mean() > 0.9 and (final[core(cabinet) & wall_after] == 1).mean() > 0.9   # wall there now takes paint
+    assert (final[core(stool)] == 0).all()
+
+
+def test_several_kinds_of_thing_go_in_one_edit(monkeypatch):
+    img, truth, prot = scene.build(blinds=True)
+    bare_img, bare_truth, bare_prot = scene.build(blinds=True, skip=("dresser", "picture", "blinds"))
+    monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False), after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img)))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    ids = [o["id"] for o in d["objects"]]
+    used = A.COUNTER["calls"]
+    F.CALLS.clear()
+    r = c.post("/api/edit", json={"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "remove": ids, "kinds": {str(o["id"]): o["kind"] for o in d["objects"]}, "consent": True}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    e = r.get_json()
+    assert len([1 for u, _ in F.CALLS if "openai" in u]) == 1 and A.COUNTER["calls"] - used == 9      # one edit, one charge
+    assert e["what"] == "things" and sorted(e["removed"]) == sorted(ids)
+    layers = decode(e["object_map"])
+    assert not layers[:, :, 0].any()
+    final = hard(decode(e["labels"]))
+    glass = prot == 7                                                          # the window behind the blinds
+    assert (final[glass] == 0).mean() > 0.98 and (layers[:, :, 1][glass] == 255).mean() > 0.9
+    for code, wall in ((2, 1), (4, 2)):                                        # wall behind the dresser and behind the picture
+        behind = (prot == code) & (bare_truth == wall)
+        assert (final[behind] == wall).mean() > 0.93, code
+
+
 def test_edit_guards(furnished, monkeypatch):
     img, truth, prot = furnished[:3]
     d = analyzed(img, truth, prot, monkeypatch)
@@ -488,6 +630,6 @@ def test_edit_guards(furnished, monkeypatch):
 
 def test_health(monkeypatch):
     d = A.app.test_client().get("/healthz").get_json()
-    assert d["version"] == "11.2" and d["mask_cleanup"] is True
+    assert d["version"] == "12.0" and d["mask_cleanup"] is True
     monkeypatch.delenv("BETA_DAILY_CALLS", raising=False)
     assert A.app.test_client().get("/healthz").get_json()["daily_limit"] == 300

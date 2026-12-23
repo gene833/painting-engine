@@ -161,7 +161,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V11.2</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V12</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -348,7 +348,7 @@ const state = {
   before: false,
   wallColorName: '',
   busy: false,
-  sel: null,           // object whose Remove / Keep choice is open
+  sel: [],             // things tapped in the photo; Remove or Keep applies to all of them
   marked: false,       // true while the picked wall (or ceiling, trim, doors) is outlined on the photo
   toast: null,         // { text, undo } shown over the photo
   editing: null,       // what the AI is doing to the photo right now, or null
@@ -526,7 +526,7 @@ async function analyze() {
   if (denied) { workEnd('That access code was not accepted', 'Check the code and try again. Nothing was sent for processing.', [], ['workBack'], true); $('workBack').textContent = 'Back to start'; $('workBack').onclick = () => go('start'); return; }
   $('workBack').textContent = 'Back to photos'; $('workBack').onclick = () => go('photos');
   if (!views.length) { workEnd('We could not prepare that room', 'Nothing was changed. You can try again or pick different photos.', failures, ['workRetry', 'workBack'], true); return; }
-  state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = ''; state.sel = null; state.marked = false; state.toast = null;
+  state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = ''; state.sel = []; state.marked = false; state.toast = null;
   const all = notes.concat(failures);
   if (!all.length) { go('studio', false, true); return; }
   workEnd(views.length === total ? 'Your room is ready' : views.length + ' of ' + total + ' photos are ready', 'A few things to know before you look:', all, ['workNext']);
@@ -664,13 +664,13 @@ function renderStudio() {
   if (state.views.length > 1) state.views.forEach((a, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'thumb'; b.setAttribute('aria-pressed', String(i === state.view)); b.setAttribute('aria-label', 'Photo ' + (i + 1));
     const im = document.createElement('img'); im.src = a.original; im.alt = ''; b.append(im);
-    b.onclick = () => { if (state.editing) return; state.view = i; state.before = false; state.sel = null; state.marked = false; state.toast = null; renderStudio(); };
+    b.onclick = () => { if (state.editing) return; state.view = i; state.before = false; state.sel = []; state.marked = false; state.toast = null; renderStudio(); };
     thumbs.append(b);
   });
   const surfaces = $('surfaces'); surfaces.replaceChildren();
   for (const [key, label] of list) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', String(key === state.surface));
-    b.onclick = () => { state.surface = key; state.marked = true; state.sel = null; state.before = false; renderStudio(); };
+    b.onclick = () => { state.surface = key; state.marked = true; state.sel = []; state.before = false; renderStudio(); };
     surfaces.append(b);
   }
   const active = currentColor(v), sw = $('swatches'); sw.replaceChildren();
@@ -687,11 +687,11 @@ function renderStudio() {
   custom.append(plus, 'Custom', pick); sw.append(custom);
   const painted = state.views.some((a) => a.applied.size);
   const picked = (list.find((s) => s[0] === state.surface) || list[0])[1], label = picked.toLowerCase();
-  $('studioHint').textContent = state.before ? 'This is your original photo.' : state.marked && !state.sel ? picked + ' selected. Now pick a color.' : painted ? 'Painting: ' + label + '. Pick another color any time.' : 'Pick a color to see it on your walls.';
+  $('studioHint').textContent = state.before ? 'This is your original photo.' : state.marked && !state.sel.length ? picked + ' selected. Now pick a color.' : painted ? 'Painting: ' + label + '. Pick another color any time.' : 'Pick a color to see it on your walls.';
   renderChanges(v);
   draw();
 }
-$('beforeBtn').onclick = () => { if (state.editing) return; state.before = !state.before; state.sel = null; renderStudio(); };
+$('beforeBtn').onclick = () => { if (state.editing) return; state.before = !state.before; state.sel = []; renderStudio(); };
 canvas.addEventListener('click', (e) => {
   const v = state.views[state.view]; if (!v || state.before) return;
   const box = canvas.getBoundingClientRect();
@@ -699,10 +699,15 @@ canvas.addEventListener('click', (e) => {
   if (x < 0 || y < 0 || x >= v.w || y >= v.h) return;
   if (state.editing) return;
   const thing = v.objIds ? v.objIds[y * v.w + x] : 0;
-  if (thing && canChange(v) && v.objects.some((o) => o.id === thing)) { state.sel = state.sel === thing ? null : thing; state.marked = false; state.toast = null; renderStudio(); return; }
+  if (thing && canChange(v) && v.objects.some((o) => o.id === thing)) {
+    // Tapping a thing adds it to the selection; tapping it again takes it back out.
+    const at = state.sel.indexOf(thing);
+    if (at >= 0) state.sel.splice(at, 1); else state.sel.push(thing);
+    state.marked = false; state.toast = null; renderStudio(); return;
+  }
+  if (state.sel.length) return;               // a stray tap must not lose the selection; the X on the bar clears it
   const id = v.ids[y * v.w + x];
-  if (!id) { if (state.sel) { state.sel = null; renderStudio(); } return; }
-  state.sel = null;
+  if (!id) return;
   const key = KEYS[id];
   // With a single wall there is no "just that one" to pick, so it stays on All walls.
   state.surface = /^wall/.test(key) && wallNames(v).length < 2 ? 'all' : key;
@@ -735,7 +740,7 @@ async function applyEdit(extra, busyText, doneText) {
   const i = state.view, v = state.views[i];
   if (!canChange(v) || state.editing) return false;
   if (!changesLeft(v)) { say('No changes left on this photo.'); renderStudio(); return false; }
-  state.editing = busyText; state.sel = null; state.before = false; say(''); renderStudio();
+  state.editing = busyText; state.sel = []; state.before = false; say(''); renderStudio();
   try {
     const e = await api('edit', v.photo, Object.assign({ labels: v.labelsData, object_map: v.objectMapData }, extra));
     const gone = new Set(e.removed || []);
@@ -761,10 +766,17 @@ function removeOne(id) {
   // Furniture comes out together with whatever is sitting on it; the highlight shows both.
   return applyEdit({ remove: [id], kinds: { [id]: o.kind } }, 'Removing the ' + name, o.name + ' removed');
 }
+// Everything selected goes in one AI edit, so it costs one change however many things it is.
+function removeSelected() {
+  const v = state.views[state.view], picked = v.objects.filter((o) => state.sel.includes(o.id));
+  if (!picked.length) return;
+  if (picked.length === 1) return removeOne(picked[0].id);
+  return applyEdit({ remove: picked.map((o) => o.id), kinds: Object.fromEntries(picked.map((o) => [o.id, o.kind])) }, 'Removing ' + picked.length + ' things', picked.length + ' things removed');
+}
 function undoChange() {
   const i = state.view, v = state.views[i]; if (!v || !v.undo || state.editing) return;
   const back = v.undo; back.changes = v.changes;        // the AI edit was still used, so it still counts
-  state.views[i] = back; state.sel = null; say('Put back.'); renderStudio();
+  state.views[i] = back; state.sel = []; say('Put back.'); renderStudio();
 }
 function parseAsk(text) {
   const t = (' ' + text.toLowerCase() + ' ').replace(/[^a-z ,.;'\-]/g, ' ').replace(/\b(from|in|on|off|of) (the|this|my|that) (photo|picture|image|room|wall|window)s?\b/g, ' ');
@@ -805,13 +817,15 @@ async function ask(text) {
   renderStudio();
 }
 let hlShown = null;                            // what the layer over the photo shows now, so it is only redrawn on a change
-function highlight(v, id) {
-  const hl = $('hl'); hl.hidden = !id; if (!id) { hlShown = null; return; }
-  if (hlShown && hlShown.v === v && hlShown.what === 'thing' + id) return;
-  hlShown = { v, what: 'thing' + id };
+function highlight(v, ids) {
+  const hl = $('hl'); hl.hidden = !ids.length; if (!ids.length) { hlShown = null; return; }
+  const what = 'things' + ids.slice().sort((a, b) => a - b).join(',');
+  if (hlShown && hlShown.v === v && hlShown.what === what) return;
+  hlShown = { v, what };
   hl.width = v.w; hl.height = v.h;
+  const on = new Uint8Array(256); ids.forEach((id) => { on[id] = 1; });
   const im = new ImageData(v.w, v.h), d = im.data;
-  for (let p = 0, n = v.w * v.h; p < n; p++) if (v.objIds[p] === id) { const k = p * 4; d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 95; }
+  for (let p = 0, n = v.w * v.h; p < n; p++) if (on[v.objIds[p]]) { const k = p * 4; d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 95; }
   hl.getContext('2d').putImageData(im, 0, 0);
 }
 // Groups of touching pixels with the given value that are smaller than `limit` are flipped,
@@ -886,7 +900,8 @@ function outlineSurface(v) {
 function renderChanges(v) {
   const ok = canChange(v), busy = !!state.editing;
   $('ask').hidden = !ok;
-  $('tapNote').textContent = ok ? 'Tap a wall to paint it, or a thing to remove it.' : 'Tap a wall in the photo to paint just that one.';
+  const picked = ok && !busy && !state.before ? v.objects.filter((o) => state.sel.includes(o.id)) : [];
+  $('tapNote').textContent = picked.length ? 'Tap more things to remove them together.' : ok ? 'Tap a wall to paint it, or a thing to remove it.' : 'Tap a wall in the photo to paint just that one.';
   if (ok) {
     const ideas = $('ideas'); ideas.replaceChildren();
     for (const kind of Object.keys(KIND_TEXT)) {
@@ -901,21 +916,26 @@ function renderChanges(v) {
     $('askText').disabled = busy; $('askForm').querySelector('button').disabled = busy;
   }
   $('veil').hidden = !busy; $('veilText').textContent = busy ? state.editing + '…' : '';
-  const sel = ok && !busy && !state.before ? v.objects.find((o) => o.id === state.sel) : null;
-  $('pop').hidden = !sel;
-  if (sel) { $('popName').textContent = sel.name; $('popRemove').disabled = !changesLeft(v); $('popKeep').setAttribute('aria-pressed', String(v.kept.has(sel.id))); $('popKeep').textContent = v.kept.has(sel.id) ? 'Kept' : 'Keep'; }
-  if (!sel && state.marked && !busy && !state.before) outlineSurface(v); else highlight(v, sel ? sel.id : 0);
+  $('pop').hidden = !picked.length;
+  if (picked.length) {
+    const allKept = picked.every((o) => v.kept.has(o.id));
+    $('popName').textContent = picked.length === 1 ? picked[0].name : picked.length + ' selected';
+    $('popRemove').disabled = !changesLeft(v);
+    $('popKeep').setAttribute('aria-pressed', String(allKept)); $('popKeep').textContent = allKept ? 'Kept' : 'Keep';
+  }
+  if (!picked.length && state.marked && !busy && !state.before) outlineSurface(v); else highlight(v, picked.map((o) => o.id));
   const t = state.toast;
-  $('toast').hidden = !t || !!sel || busy || state.before;
+  $('toast').hidden = !t || !!picked.length || busy || state.before;
   if (t) { $('toastText').textContent = t.text; $('toastUndo').hidden = !(t.undo && v.undo); }
 }
-$('popRemove').onclick = () => { if (state.sel) removeOne(state.sel); };
+$('popRemove').onclick = removeSelected;
 $('popKeep').onclick = () => {
-  const v = state.views[state.view], o = v && v.objects.find((x) => x.id === state.sel); if (!o) return;
-  if (v.kept.has(o.id)) { v.kept.delete(o.id); say(''); } else { v.kept.add(o.id); say(o.name + ' stays as it is.'); }
-  state.sel = null; renderStudio();
+  const v = state.views[state.view], picked = v ? v.objects.filter((o) => state.sel.includes(o.id)) : []; if (!picked.length) return;
+  if (picked.every((o) => v.kept.has(o.id))) { picked.forEach((o) => v.kept.delete(o.id)); say(''); }
+  else { picked.forEach((o) => v.kept.add(o.id)); say(picked.length === 1 ? picked[0].name + ' stays as it is.' : picked.length + ' things stay as they are.'); }
+  state.sel = []; renderStudio();
 };
-$('popClose').onclick = () => { state.sel = null; renderStudio(); };
+$('popClose').onclick = () => { state.sel = []; renderStudio(); };
 $('toastUndo').onclick = undoChange;
 $('askForm').onsubmit = (e) => { e.preventDefault(); const text = $('askText').value.trim(); if (!text) return; $('askText').value = ''; $('askText').blur(); ask(text); };
 

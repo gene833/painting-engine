@@ -6,8 +6,9 @@ Python backend (`ai_beta/`) that talks to two AI services.
 ## Pages
 
 - `index.html` is the customer flow, one screen at a time: start, photos, AI at work, colors,
-  questions, price. On the colors screen a customer can tap a thing in the photo to remove or keep
-  it, use a suggestion button, or type a request such as "remove the blinds". A tapped wall (or
+  questions, price. On the colors screen a customer can tap things in the photo to remove or keep
+  them (tapping adds to a selection, and one Remove takes them all in a single edit), use a
+  suggestion button, or type a request such as "remove the blinds". A tapped wall (or
   ceiling, trim, doors) is outlined on the photo until another one is picked or a color is chosen. The contractor view is its own screen at `#contractor`, out of the customer's
   path. Contractor rates are saved in the browser and drive the customer's price on that device.
 - `classic.html` is the earlier single-page tester layout, kept as it was: manual outlines, the
@@ -36,8 +37,10 @@ classic page's calculator.
 4. **Recolor in the browser.** Colors switch instantly with no further AI calls.
 5. **Remove an object on request** (`/api/edit`). The image model redraws only the area around
    the object, shown to it with an outline layer. The server blends that area back into the photo,
-   so the rest of the photo is the customer's own pixels. It then looks for the wall and baseboard
-   that became visible and adds them to the outline. Typed requests are read on the page; only the
+   so the rest of the photo is the customer's own pixels. Anything that is to stay keeps its own
+   pixels even inside that area. It then looks for the wall and baseboard that became visible and
+   adds them to the outline, and evens out the light on the wall where the object stood, so its
+   shadow and any off-tone fill do not show through the paint as a patch. Typed requests are read on the page; only the
    name of the thing ("rug") is sent, and it is used to find the thing, not to instruct the image
    model.
 
@@ -60,7 +63,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 27 checks against a test room with known outlines
+python -m pytest tests -q          # 32 checks against a test room with known outlines
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 ```
@@ -79,8 +82,10 @@ real photo.
 - The price comes from the customer's answers. Nothing is measured from the photos yet.
 - Sending a job to a painter is not connected. The price screen saves a job file instead.
 - Removals are capped at three per photo by the page only; the server's limit is the daily budget.
-- A removed piece of furniture can leave part of its shadow behind when the shadow reaches past
-  the area that is redrawn.
+- After a removal the wall is evened out, but the floor is not: a shadow or an off-tone patch can
+  stay on the floor where a piece stood.
+- Wall evening goes by the untouched part of the same wall. A wall that was almost entirely
+  hidden by the removed piece has nothing to go by and is left as the AI drew it.
 - Things on furniture are found by where they are, not by what they are. A thing that does not
   touch the piece, or a picture standing on it, stays; so does anything the service read as a
   window. Type its name ("remove the tv") to take one thing by itself.
