@@ -20,14 +20,17 @@ COUNTER = {"day": "", "calls": 0}
 FAL_ENDPOINT = "https://fal.run/fal-ai/sam-3-1/image"
 EDIT_ENDPOINT = "https://api.openai.com/v1/images/edits"
 PROMPTS = {
-    "wall": "interior painted wall surfaces, excluding ceiling and openings",
-    "ceiling": "interior ceiling",
-    "trim": "baseboards and door casing and window casing and crown molding",
-    "door": "interior door slab",
-    "window": "windows and window blinds and glass",
-    "furniture": "furniture, bed, dresser, mirror, chair, nightstand, curtains, rugs and people",
-    "fixtures": "electrical outlets, light switches, thermostat, wall decor, ceiling light fixtures, vents and recessed lights",
+    "wall": "wall",
+    "ceiling": "ceiling",
+    "trim": "baseboard",
+    "door_trim": "door frame",
+    "window_trim": "window frame",
+    "door": "door",
+    "window": "window",
+    "furniture": "furniture",
+    "fixtures": "light fixture",
 }
+
 
 @app.after_request
 def headers(resp):
@@ -48,7 +51,7 @@ def index():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="7.3", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="7.4", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def authorized():
     secret = os.getenv("BETA_ACCESS_TOKEN", "")
@@ -143,19 +146,29 @@ def parse_mask(src, size):
         gray = rgb[:, :, 0]
         return gray >= (1 if gray.max() <= 1 else 128)
 
-def segment(kind, image, size):
-    response = requests.post(FAL_ENDPOINT, headers={"Authorization": "Key " + os.environ["FAL_KEY"], "X-Fal-Store-IO": "0", "X-Fal-Request-Start-Timeout": "30"}, json={"image_url": image, "prompt": PROMPTS[kind], "apply_mask": False, "sync_mode": True, "output_format": "png", "return_multiple_masks": True, "max_masks": 6 if kind in ("wall", "ceiling") else 20, "include_scores": True}, timeout=(10, 85), allow_redirects=False)
+def segment(kind, image, size, prompt=None, endpoint=FAL_ENDPOINT):
+    if not reserve(1):
+        raise MaskValidationError("Private beta daily usage limit reached")
+    prompt = prompt or PROMPTS[kind]
+    response = requests.post(endpoint, headers={"Authorization": "Key " + os.environ["FAL_KEY"], "X-Fal-Store-IO": "0", "X-Fal-Request-Start-Timeout": "20"}, json={"image_url": image, "prompt": prompt, "apply_mask": False, "sync_mode": True, "output_format": "png", "return_multiple_masks": True, "max_masks": 12 if kind == "wall" else 20, "include_scores": True}, timeout=(8, 40), allow_redirects=False)
     response.raise_for_status()
     j = response.json()
     masks = j.get("masks")
     if not isinstance(masks, list):
-        raise ValueError("Missing segmentation masks")
-    results = []
+        raise MaskValidationError(f"{kind}: missing segmentation masks")
+    results, weak = [], []
     scores = j.get("scores") or []
     metadata = j.get("metadata") or []
+    areas = []
     for i, item in enumerate(masks[:20]):
-        score = scores[i] if i < len(scores) else (metadata[i].get("score") if i < len(metadata) else None)
-        if score is not None and float(score) < .4:
+        score = scores[i] if i < len(scores) else (metadata[i].get("score") if i < len(metadata) and isinstance(metadata[i], dict) else None)
+        try:
+            score = float(score) if score is not None else None
+        except (ValueError, TypeError):
+            score = None
+        # Decode even low-score wall candidates. The old cutoff discarded all
+        # detections without telling us whether any actual masks existed.
+        if kind != "wall" and score is not None and score < .25:
             continue
         try:
             mask = parse_mask(item.get("url"), size)
@@ -163,9 +176,27 @@ def segment(kind, image, size):
             if isinstance(exc, MaskValidationError):
                 raise MaskValidationError(f"{kind}: {exc}") from None
             raise MaskValidationError(f"{kind}: mask could not be decoded") from None
-        if mask.sum() >= 6:
-            results.append(mask)
-    return results
+        area = float(mask.mean())
+        areas.append(round(area, 4))
+        if mask.sum() < 6 or (kind == "wall" and not .005 <= area <= .85):
+            continue
+        if kind == "wall" and score is not None and score < .25:
+            if score >= .10:
+                weak.append(mask)
+            continue
+        results.append(mask)
+    if kind == "wall" and not results:
+        results = weak
+    # Deduplicate nearly identical wall candidates. Retain distinct surfaces.
+    if kind == "wall":
+        unique = []
+        for mask in results:
+            if not any(np.count_nonzero(mask & other) / max(1, np.count_nonzero(mask | other)) > .85 for other in unique):
+                unique.append(mask)
+        results = unique
+    app.logger.info("segmentation category=%s prompt=%s returned=%d retained=%d areas=%s", kind, prompt, len(masks), len(results), areas)
+    return results, {"prompt": prompt, "returned": len(masks), "retained": len(results), "areas": areas}
+
 
 def union(masks, shape):
     out = np.zeros(shape, dtype=bool)
@@ -184,7 +215,9 @@ def compose_masks(parts, size):
     # Do not color pixels on boundaries or in detected protected objects.
     block = np.asarray(Image.fromarray((protected * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 0
     labels = np.zeros(shape, dtype=np.uint8)
-    walls = sorted(parts["wall"], key=lambda m: np.where(m)[1].mean())[:6]
+    walls = sorted(parts["wall"], key=lambda m: np.where(m)[1].mean())
+    if len(walls) > 6:
+        walls = [union(walls, shape)]
     for i, mask in enumerate(walls, 1):
         labels[mask & ~ceiling & ~trim & ~doors & ~block] = i
     labels[ceiling & ~wall & ~trim & ~doors & ~block] = 7
@@ -197,6 +230,15 @@ def compose_masks(parts, size):
         inner = np.asarray(Image.fromarray((inside * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3))) > 0
         labels[inside & ~inner] = 0
     cover = np.count_nonzero((labels >= 1) & (labels <= 6)) / (w*h)
+    if cover < .015 and len(walls) > 1:
+        # A single combined wall region avoids removing thin seams between instances.
+        combined = wall & ~ceiling & ~trim & ~doors & ~block
+        inner = np.asarray(Image.fromarray((combined * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3))) > 0
+        if .015 <= float(inner.mean()) <= .85:
+            labels[(labels >= 1) & (labels <= 6)] = 0
+            labels[inner] = 1
+            walls = [wall]
+            cover = float(inner.mean())
     if not .015 <= cover <= .85:
         raise MaskValidationError(f"Wall coverage {cover:.1%} outside expected range; wall instances {len(walls)}")
     out = np.zeros((h, w, 3), dtype=np.uint8)
@@ -240,14 +282,26 @@ def segmentation():
         return error("Another beta request is active", 429)
     try:
         im = clean_input()
-        if not reserve(len(PROMPTS)):
-            return error("Beta daily usage limit reached", 429)
         encoded = data_uri(im, "JPEG")
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            futures = {k: pool.submit(segment, k, encoded, im.size) for k in PROMPTS}
-            parts = {k: f.result() for k, f in futures.items()}
+        attempts = []
+        walls = []
+        for prompt, endpoint in (("wall", FAL_ENDPOINT), ("interior wall", FAL_ENDPOINT), ("wall", "https://fal.run/fal-ai/sam-3/image")):
+            walls, diagnostic = segment("wall", encoded, im.size, prompt, endpoint)
+            attempts.append(diagnostic)
+            if walls:
+                break
+        if not walls:
+            summary = "; ".join(f"{d['prompt']}: {d['returned']} returned, {d['retained']} usable" for d in attempts)
+            raise MaskValidationError("No usable wall mask after fallback attempts (" + summary + ")")
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = {k: pool.submit(segment, k, encoded, im.size) for k in PROMPTS if k != "wall"}
+            parts = {k: f.result()[0] for k, f in futures.items()}
+        parts["wall"] = walls
+        parts["trim"] += parts.pop("door_trim") + parts.pop("window_trim")
         mask, quality = compose_masks(parts, im.size)
-        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), quality=quality, model="fal-ai/sam-3-1/image", note="Review boundaries before using. Wall identities apply to this photograph only.")
+        quality["wall_attempts"] = attempts
+        quality["wall_model"] = endpoint.rsplit("/", 2)[-2]
+        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), quality=quality, model=endpoint.removeprefix("https://fal.run/"), note="Review boundaries before using. Wall identities apply to this photograph only.")
     except requests.RequestException as exc:
         return provider_failure("Fal.ai", exc)
     except MaskValidationError as exc:
