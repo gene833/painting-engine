@@ -3,6 +3,8 @@ import base64, binascii, hmac, io, os, threading, datetime, warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
+import re
+import cv2
 import numpy as np
 import requests
 from PIL import Image, ImageOps, ImageEnhance, ImageFilter
@@ -38,12 +40,21 @@ PROMPTS = {
     "fixtures": "light fixture",
     "art": "picture frame",
     "curtain": "curtain",
+    "blinds": "window blinds",
     "outlet": "electrical outlet",
 }
 # What each detection is used for. Trim and doors can be painted on request;
 # everything under PROTECT is never painted.
 TRIM_KINDS = ("trim", "door_trim", "window_trim", "crown")
-PROTECT_KINDS = ("window", "furniture", "fixtures", "art", "curtain", "outlet")
+PROTECT_KINDS = ("window", "furniture", "fixtures", "art", "curtain", "blinds", "outlet")
+# Things a customer can ask to have taken out of the photo, and what to call them.
+REMOVABLE = {"furniture": "Furniture", "art": "Picture", "curtain": "Curtains", "blinds": "Blinds"}
+WINDOW_COVERS = ("curtain", "blinds")       # what is behind these is a window, which stays protected
+ERASE = ("Remove everything inside the red outline and fill that area with what would be behind it: continue the wall, baseboard, floor or window naturally, "
+         "matching the color, texture and lighting around it. Change nothing outside the outline. Do not add any new objects. "
+         "Keep the camera view, framing and every other part of the photo exactly the same.")
+ERASE_PLAIN = ("Remove the {what} in the {where} of this photo and fill that area with what would be behind it: continue the wall, baseboard, floor or window naturally, "
+               "matching the color, texture and lighting around it. Change nothing else. Do not add any new objects. Keep the camera view and framing exactly the same.")
 # Crown molding is absent in most rooms; a false hit would leave a bare band
 # under the ceiling, so it needs a confident detection.
 MIN_SCORE = {"crown": .5}
@@ -83,7 +94,7 @@ def classic():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="9.0", mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="11.0", mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def authorized():
     secret = os.getenv("BETA_ACCESS_TOKEN", "")
@@ -332,7 +343,81 @@ def compose_masks(parts, size, guards=(), photo=None):
     quality = {"wall_coverage": round(cover, 3), "detected_wall_instances": len(walls), "ceiling_detected": bool(np.any(labels == 7)), "trim_detected": bool(np.any(labels == 8)), "door_detected": bool(np.any(labels == 9)), "quality": "unverified; inspect boundaries"}
     if cleanup is not None:
         quality["cleanup"] = cleanup
-    return Image.fromarray(out), quality, fmt
+    return Image.fromarray(out), quality, fmt, Image.fromarray(labels)
+
+def object_layers(parts, guards, shape):
+    """What can be tapped in the photo. Returns (map image, list of objects).
+
+    Map: red = id of a removable object (1..60), green = 255 on anything else that is
+    protected (windows, light fixtures, outlets, unsure trim).
+    """
+    h, w = shape
+    found = [(float(m.mean()), kind, m) for kind in REMOVABLE for m in parts.get(kind, [])]
+    found = sorted((f for f in found if f[0] >= .0005), key=lambda f: -f[0])[:60]     # big first, so small things on top stay tappable
+    ids = np.zeros(shape, np.uint8)
+    for n, (_, _, m) in enumerate(found, 1):
+        ids[m] = n
+    objects = []
+    for n, (area, kind, m) in enumerate(found, 1):
+        own = ids == n
+        if own.sum() < .3 * m.sum():        # almost entirely hidden behind something smaller
+            ids[own] = 0
+            continue
+        ys, xs = np.nonzero(own)
+        objects.append({"id": n, "kind": kind, "name": REMOVABLE[kind], "area": round(area, 4), "box": [round(float(xs.min()) / w, 3), round(float(ys.min()) / h, 3), round(float(xs.max() + 1) / w, 3), round(float(ys.max() + 1) / h, 3)]})
+    other = union([m for k in PROTECT_KINDS if k not in REMOVABLE for m in parts.get(k, [])] + list(guards), shape)
+    out = np.zeros((h, w, 3), np.uint8)
+    out[:, :, 0] = ids
+    out[:, :, 1] = np.where(other, 255, 0)
+    return Image.fromarray(out), objects
+
+
+def png_layer(src, size, what):
+    """A map the page sends back with an edit request: PNG, same size as the photo."""
+    if not isinstance(src, str) or not src.startswith("data:image/png;base64,") or len(src) > 6_000_000:
+        raise ValueError(what + " missing")
+    with Image.open(io.BytesIO(base64.b64decode(src.split(",", 1)[1], validate=True))) as layer:
+        if layer.format != "PNG" or layer.size != size:
+            raise ValueError(what + " does not match the photo")
+        return np.asarray(layer.convert("RGB"))
+
+
+def where_in_photo(region):
+    ys, xs = np.nonzero(region)
+    h, w = region.shape
+    row = ("upper", "middle", "lower")[min(2, int(3 * ys.mean() / h))]
+    col = ("left", "center", "right")[min(2, int(3 * xs.mean() / w))]
+    return "center" if (row, col) == ("middle", "center") else f"{row} {col}" if row != "middle" else f"{col} side"
+
+
+def erase_with_ai(im, region, what):
+    """Ask the image model to take out what is in `region`. Returns the model's whole picture, sized to match."""
+    s = max(im.size) / 1280
+    line = max(3, int(round(4 * s)))
+    edge = cv2.morphologyEx(region.astype(np.uint8), cv2.MORPH_GRADIENT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * line + 1, 2 * line + 1))) > 0
+    layer = np.zeros(region.shape + (4,), np.uint8)
+    layer[edge] = (255, 0, 0, 255)
+    model, quality = os.getenv("OPENAI_EDIT_MODEL", FALLBACK_EDIT_MODEL), os.getenv("OPENAI_EDIT_QUALITY", "high")
+    # First show the model where with an outline layer; if that is refused, describe where in words.
+    tries = [({"markup": {"image_url": data_uri(Image.fromarray(layer, "RGBA"), "PNG")}}, ERASE), ({}, ERASE_PLAIN.format(what=what, where=where_in_photo(region)))]
+    r = None
+    for n, (extra, prompt) in enumerate(tries):
+        body = {"model": model, "images": [{"image_url": data_uri(im, "JPEG")}], "prompt": prompt, "store": False, "quality": quality, "output_format": "jpeg", "n": 1, **extra}
+        size = edit_size(*im.size)
+        if size:
+            body["size"] = size
+        r = requests.post(EDIT_ENDPOINT, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]}, json=body, timeout=(10, 165), allow_redirects=False)
+        if r.status_code in (400, 403, 404) and n + 1 < len(tries):
+            app.logger.warning("OpenAI removal with outline layer refused (HTTP %s); retrying with a description", r.status_code)
+            continue
+        break
+    r.raise_for_status()
+    with Image.open(io.BytesIO(base64.b64decode(r.json()["data"][0]["b64_json"], validate=True))) as result:
+        result = result.convert("RGB")
+        if abs((result.width / result.height) / (im.width / im.height) - 1) > .03:
+            raise MaskValidationError("The edit came back a different shape")
+        return np.asarray(result.resize(im.size, Image.Resampling.LANCZOS), dtype=np.uint8)
+
 
 def error(message, code):
     return jsonify(error=message), code
@@ -399,11 +484,12 @@ def segmentation():
         guards = [m for k in ("trim", "door_trim", "window_trim") for m in found[k][1]]
         parts["wall"] = walls
         parts["trim"] = [m for k in TRIM_KINDS for m in parts.pop(k)]
-        mask, quality, fmt = compose_masks(parts, im.size, guards, im)
+        mask, quality, fmt, plain = compose_masks(parts, im.size, guards, im)
         quality["wall_attempts"] = attempts
         quality["wall_model"] = endpoint.rsplit("/", 2)[-2]
         warnings_out = ["Could not check for: " + ", ".join(missed) + ". Look closely at those before trusting the preview."] if missed else []
-        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), mask_format=fmt, quality=quality, warnings=warnings_out, model=endpoint.removeprefix("https://fal.run/"), note="Review boundaries before using. Wall identities apply to this photograph only.")
+        object_map, objects = object_layers(parts, guards, (im.height, im.width))
+        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), mask_format=fmt, labels=data_uri(plain), object_map=data_uri(object_map), objects=objects, quality=quality, warnings=warnings_out, model=endpoint.removeprefix("https://fal.run/"), note="Review boundaries before using. Wall identities apply to this photograph only.")
     except requests.RequestException as exc:
         return provider_failure("Fal.ai", exc)
     except MaskValidationError as exc:
@@ -472,5 +558,117 @@ def retouch():
     except Exception as exc:
         app.logger.warning("Image edit failed stage=%s type=%s", stage, type(exc).__name__)
         return error(f"Image edit failed at {stage}.", 502)
+    finally:
+        SLOT.release()
+
+
+@app.route("/api/edit", methods=["POST", "OPTIONS"])
+def edit():
+    """Take one or more objects out of a prepared photo.
+
+    Only the area around the object is replaced; every other pixel of the photo
+    comes back exactly as it was sent. Then the newly visible wall and baseboard
+    are found and added to the paintable outline.
+    """
+    if request.method == "OPTIONS":
+        return "", 204
+    if not authorized():
+        return error("Private beta access token required", 401)
+    if not (os.getenv("OPENAI_API_KEY") and os.getenv("FAL_KEY")):
+        return error("Image editing is not configured", 503)
+    if not SLOT.acquire(blocking=False):
+        return error("Another beta request is active", 429)
+    stage = "input"
+    try:
+        im = clean_input()
+        j = request.get_json(silent=True) or {}
+        size, shape = im.size, (im.height, im.width)
+        plain = png_layer(j.get("labels"), size, "Outline")[:, :, 0]
+        layers = png_layer(j.get("object_map"), size, "Object map")
+        labels = np.where(plain <= 9, plain, 0).astype(np.uint8)
+        obj_ids, other = layers[:, :, 0].copy(), layers[:, :, 1] > 0
+        encoded = data_uri(im, "JPEG")
+        remove, find = j.get("remove"), j.get("find")
+        kinds = j.get("kinds") if isinstance(j.get("kinds"), dict) else {}
+        if isinstance(find, str) and find.strip():
+            # A thing the customer named that was not in our list: look for it, then remove it.
+            noun = re.sub(r"\s+", " ", find.strip().lower())
+            if not re.fullmatch(r"[a-z][a-z '\-]{1,29}", noun) or len(noun.split()) > 4:
+                raise MaskValidationError("Name one thing to remove, in a few plain words")
+            stage = "search"
+            if not reserve(1):
+                return error("Beta daily usage limit reached", 429)
+            hits, _, _ = segment("object", encoded, size, noun)
+            target = union(hits, shape)
+            if not .0003 <= float(target.mean()) <= .5:
+                raise MaskValidationError(f"Could not find a {noun} in this photo")
+            if np.count_nonzero(target & (labels > 0)) > .6 * np.count_nonzero(target):
+                raise MaskValidationError("That is part of the room itself, so it cannot be removed")
+            # objects we already knew about that this covers are gone too
+            removed_ids = [int(i) for i in np.unique(obj_ids[target]) if i and np.count_nonzero((obj_ids == i) & target) >= .6 * np.count_nonzero(obj_ids == i)]
+            what, window_behind = noun, False
+        elif isinstance(remove, list) and remove and all(isinstance(i, int) and 1 <= i <= 60 for i in remove):
+            removed_ids = sorted(set(remove))
+            target = np.isin(obj_ids, removed_ids)
+            if not target.any():
+                raise MaskValidationError("That object is no longer in the photo")
+            names = {str(kinds.get(str(i), "")) for i in removed_ids}
+            what = "blinds" if names == {"blinds"} else "curtains" if names == {"curtain"} else "picture" if names == {"art"} else "furniture"
+            window_behind = bool(names & set(WINDOW_COVERS))
+        else:
+            raise MaskValidationError("Nothing to remove was named")
+        s = max(size) / 1280
+        grow = max(4, int(round((28 if what not in ("blinds", "curtains", "picture") else 10) * s)))
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))
+        region = cv2.dilate(target.astype(np.uint8), k) > 0          # the object plus a margin for its edge and contact shadow
+        if region.mean() > .6:
+            raise MaskValidationError("That would replace most of the photo")
+        if not reserve(9):
+            return error("Beta daily usage limit reached", 429)
+        stage = "OpenAI request"
+        redrawn = erase_with_ai(im, region, what)
+        # Blend the redrawn area in softly; beyond the blend zone the photo is untouched.
+        blend = max(3.0, min(grow, 12 * s) / 2.5)
+        edge = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(3 * blend) + 1, 2 * int(3 * blend) + 1))
+        outer = cv2.dilate(region.astype(np.uint8), edge) > 0
+        alpha = cv2.GaussianBlur(region.astype(np.float32), (0, 0), blend)
+        alpha[~outer] = 0
+        before = np.asarray(im, dtype=np.float32)
+        patch = redrawn.astype(np.float32)
+        ring = outer & ~region
+        if ring.sum() > 200:
+            patch += (before[ring].mean(axis=0) - patch[ring].mean(axis=0)).clip(-24, 24)
+        after = np.clip(before + (patch - before) * alpha[:, :, None], 0, 255).round().astype(np.uint8)
+        after[alpha == 0] = np.asarray(im)[alpha == 0]
+        photo = Image.fromarray(after)
+        stage = "outline"
+        sent = data_uri(photo, "JPEG")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            wall_job = pool.submit(segment_optional, "wall", sent, size)
+            base_job = pool.submit(segment_optional, "trim", sent, size)
+            walls, weak_walls, wall_missed = wall_job.result()
+            base, weak_base, _ = base_job.result()
+        obj_ids[np.isin(obj_ids, removed_ids)] = 0
+        filled = refine.fill_removed(labels, region, walls or weak_walls, union(base + weak_base, shape))
+        if window_behind:
+            other = other | (region & target & (filled == 0))     # the window that was behind the blinds or curtains
+        protected = (obj_ids > 0) | other
+        filled[region & protected & (labels == 0)] = 0           # never fill onto something that is still there
+        final, packed_out = refine.reclean_region(after, filled, protected, region) if cleanup_enabled() else (filled, refine.encode(filled, protected))
+        layers_out = np.zeros(shape + (3,), np.uint8)
+        layers_out[:, :, 0] = obj_ids
+        layers_out[:, :, 1] = np.where(other, 255, 0)
+        warnings_out = ["The wall behind it could not be checked, so it may not take paint yet."] if wall_missed else []
+        return jsonify(photo=data_uri(photo, "JPEG"), mask=data_uri(Image.fromarray(packed_out)), mask_format=2, labels=data_uri(Image.fromarray(final)), object_map=data_uri(Image.fromarray(layers_out)), removed=removed_ids, what=what, newly_paintable=round(float(((final > 0) & (labels == 0)).mean()), 4), warnings=warnings_out, note="AI redrew the area behind the removed object. Treat it as a sketch.")
+    except requests.RequestException as exc:
+        return provider_failure("OpenAI" if stage == "OpenAI request" else "Fal.ai", exc)
+    except MaskValidationError as exc:
+        return error(str(exc), 422)
+    except (ValueError, binascii.Error, OSError, KeyError, Image.DecompressionBombWarning) as exc:
+        app.logger.warning("Edit validation stage=%s type=%s", stage, type(exc).__name__)
+        return error("The photo or its outline could not be read. Try again." if stage == "input" else f"The edit failed at {stage}.", 422 if stage == "input" else 502)
+    except Exception as exc:
+        app.logger.warning("Edit failed stage=%s type=%s", stage, type(exc).__name__)
+        return error(f"The edit failed at {stage}.", 502)
     finally:
         SLOT.release()

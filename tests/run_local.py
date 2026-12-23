@@ -15,9 +15,66 @@ from PIL import Image
 import fake_providers as F, room_scene as scene
 from ai_beta import app as A
 
-img, truth, prot = scene.build()
+img, truth, prot = scene.build(blinds=True)
 Image.fromarray(img).save(os.path.join(here, "room.jpg"), quality=92)
-p = scene.detector(truth, prot, miss_baseboard=True, leak_small=True, amp=8.0)
-A.requests.post = F.make({"wall": p["wall"], "ceiling": p["ceiling"], "baseboard": p["trim"][:-1], "door frame": p["trim"][-1:], "door": p["door"], "window": p["window"], "furniture": p["furniture"], "light fixture": p["fixtures"]})
+
+
+def answers(t, pr):
+    p = scene.detector(t, pr, miss_baseboard=True, leak_small=False, amp=6.0)
+    return {"wall": p["wall"], "ceiling": p["ceiling"], "baseboard": p["trim"][:-1], "door frame": p["trim"][-1:], "door": p["door"], "window": p["window"],
+            "furniture": p["furniture"], "light fixture": p["fixtures"], "window blinds": p["blinds"], "picture frame": p["art"]}
+
+
+class Room:
+    """Stand-in for both providers. Like the real ones it keeps no memory: it looks at the
+    photo it is sent to see whether the dresser, the picture and the blinds are still there."""
+
+    def __init__(self):
+        self.rooms = {}
+
+    def room(self, gone):
+        key = tuple(sorted(gone))
+        if key not in self.rooms:
+            bare_img, t, pr = scene.build(blinds=True, skip=key)
+            table = answers(t, pr)
+            if "dresser" not in gone:
+                table["dresser"] = table["furniture"]
+            self.rooms[key] = (Image.fromarray(bare_img), table)
+        return self.rooms[key]
+
+    @staticmethod
+    def missing(uri):
+        import base64, io
+        import numpy as np
+        arr = np.asarray(Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1]))).convert("RGB")).astype(int)
+        if arr.shape[:2] != prot.shape:
+            return set()
+        gone = set()
+        if arr[prot == 2].mean() > 105:                                           # dark dresser no longer there
+            gone.add("dresser")
+        if arr[prot == 4].mean() > 105:                                           # dark picture no longer there
+            gone.add("picture")
+        if (arr[prot == 7][:, 2] - arr[prot == 7][:, 0]).mean() > 15:             # blue glass showing instead of grey blinds
+            gone.add("blinds")
+        return gone
+
+    def post(self, url, headers=None, json=None, **kw):
+        if "fal.run" in url:
+            if json["prompt"] == "rug":
+                return F.Reply(200, {"masks": [], "scores": []})
+            return F.make(self.room(self.missing(json["image_url"]))[1])(url, headers=headers, json=json, **kw)
+        gone = self.missing(json["images"][0]["image_url"])
+        if json["prompt"].startswith("Remove") and json.get("markup"):
+            import base64, io
+            given = Image.open(io.BytesIO(base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])))
+            if given.size == (prot.shape[1], prot.shape[0]):
+                region = F._marked_region(json["markup"]["image_url"], given.size)
+                for name, code in (("dresser", 2), ("picture", 4), ("blinds", 7)):  # which object is inside the outline
+                    if (region & (prot == code)).sum() > 0.5 * (prot == code).sum():
+                        gone = gone | {name}
+        return F.make({}, removed_image=self.room(gone)[0])(url, headers=headers, json=json, **kw)
+
+
+A.requests.post = Room().post
 if __name__ == "__main__":
     A.app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "8765")), threaded=True)

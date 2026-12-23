@@ -98,6 +98,27 @@ label.btn:focus-within{outline:2px solid var(--brand);outline-offset:2px}
 .sw i{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;border:1px solid rgba(0,0,0,.14);font-style:normal;font-size:22px;color:var(--muted);background:#fff}
 .sw[aria-pressed=true] i,.sw[data-on=true] i{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--ink)}
 
+.frame canvas.hl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;max-height:none}
+.veil{position:absolute;inset:0;background:rgba(29,42,38,.38);display:flex;align-items:center;justify-content:center;line-height:1.3}
+.veil span{padding:12px 18px;border-radius:14px;background:#fff;font-size:15px;font-weight:600}
+.pop{position:absolute;left:10px;right:10px;bottom:10px;padding:8px 8px 8px 16px;border-radius:18px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.22);display:flex;align-items:center;gap:8px;line-height:1.3}
+.pop strong{flex-grow:1;font-size:16px}
+.pop button{height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:15px;font-weight:600}
+.pop button.go{background:var(--brand);border-color:var(--brand);color:#fff}
+.pop button.x{width:44px;padding:0;border-color:transparent;font-size:20px;font-weight:400}
+.pop button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.toast{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);min-height:44px;padding:6px 6px 6px 14px;border-radius:16px;background:var(--ink);color:#fff;font-size:14px;font-weight:500;line-height:1.3;display:flex;align-items:center;gap:8px}
+.toast span{padding-right:8px}
+.toast button{height:36px;padding:0 14px;border-radius:12px;border:0;background:#fff;color:var(--ink);font-size:14px;font-weight:600;flex-shrink:0}
+.ask{margin-top:14px;padding:14px;border-radius:18px;background:#fff;border:1px solid var(--soft)}
+.ask>label{display:block;font-size:14px;font-weight:700;margin-bottom:10px}
+.ask .rowscroll{margin:0 -14px 10px;padding:0 14px}
+.idea{flex-shrink:0;height:36px;padding:0 14px;border-radius:18px;border:1px solid #C9D6CD;background:#EEF3EE;color:var(--brand-ink);font-size:13px;font-weight:600}
+.ask form{display:flex;gap:8px;margin:0}
+.ask input{flex-grow:1;min-width:0;height:48px;padding:0 14px;border-radius:14px;border:1px solid #C9CEC6;background:var(--bg);font-size:16px}
+.ask form button{width:48px;height:48px;flex-shrink:0;border-radius:14px;border:0;background:var(--brand);color:#fff;font-size:20px}
+.ask button:disabled,.ask input:disabled{opacity:.5}
+
 /* questions */
 .q{margin-top:22px}
 .q>strong{display:block;font-size:16px;margin-bottom:10px}
@@ -138,7 +159,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V10</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V11</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -178,7 +199,6 @@ a.link{color:var(--brand);font-weight:600}
   </div>
   <p class="msg" id="photoMsg" aria-live="polite"></p>
   <div class="grow"></div>
-  <label class="check"><input type="checkbox" id="declutter"><span>Also clear the furniture out of the picture. AI redraws what was behind it, so treat those areas as a sketch.</span></label>
   <label class="check"><input type="checkbox" id="consent"><span>I agree to send these photos to OpenAI and Fal.ai for processing.</span></label>
   <button class="btn" id="analyzeBtn" type="button" disabled>Get my room ready</button>
 </section>
@@ -207,12 +227,22 @@ a.link{color:var(--brand);font-weight:600}
 <!-- 4. Colors -->
 <section class="screen" id="s-studio" hidden>
   <div class="bar"><button class="back" type="button" data-go="photos">Photos</button><span class="brand" style="font-size:16px">Your room</span><button class="chip small" id="beforeBtn" type="button" aria-pressed="false">Before</button></div>
-  <div class="photo"><div class="frame"><canvas id="canvas" role="img" aria-label="Your room with the chosen paint colors"></canvas><img id="beforeImg" alt="Your original photo" hidden></div></div>
+  <div class="photo"><div class="frame"><canvas id="canvas" role="img" aria-label="Your room with the chosen paint colors"></canvas><canvas class="hl" id="hl" aria-hidden="true" hidden></canvas><img id="beforeImg" alt="Your original photo" hidden>
+    <div class="veil" id="veil" hidden><span id="veilText" aria-live="polite"></span></div>
+    <div class="pop" id="pop" hidden><strong id="popName"></strong><button type="button" class="go" id="popRemove">Remove</button><button type="button" id="popKeep" aria-pressed="false">Keep</button><button type="button" class="x" id="popClose" aria-label="Close">×</button></div>
+    <div class="toast" id="toast" hidden aria-live="polite"><span id="toastText"></span><button type="button" id="toastUndo" hidden>Undo</button></div>
+  </div></div>
   <div class="rowscroll thumbs" id="thumbs" hidden></div>
   <p class="hint" id="studioHint" aria-live="polite">Pick a color to see it on your walls.</p>
   <div class="rowscroll" id="surfaces"></div>
   <div class="rowscroll swatches" id="swatches"></div>
-  <p class="fine">Tap a wall in the photo to paint just that one. Colors are approximate, so check a real paint sample before you buy.</p>
+  <div class="ask" id="ask">
+    <label for="askText">Change something in the photo</label>
+    <div class="rowscroll" id="ideas"></div>
+    <form id="askForm"><input id="askText" type="text" autocomplete="off" enterkeyhint="send" placeholder="Or tell me, like remove the blinds"><button type="submit" aria-label="Send">↑</button></form>
+    <p class="fine" id="askNote"></p>
+  </div>
+  <p class="fine" id="tapNote">Tap a wall to paint it, or a thing to remove it.</p>
   <div class="grow"></div>
   <button class="btn" type="button" data-go="questions">Get my price</button>
 </section>
@@ -316,6 +346,9 @@ const state = {
   before: false,
   wallColorName: '',
   busy: false,
+  sel: null,           // object whose Remove / Keep choice is open
+  toast: null,         // { text, undo } shown over the photo
+  editing: null,       // what the AI is doing to the photo right now, or null
   answers: { scope: { walls: true, ceiling: false, trim: false, doors: false }, mover: 'me', buyer: 'painter', size: 'medium', exact: false, sheen: 'Eggshell' },
   rates: loadRates(),
   job: null,
@@ -454,9 +487,9 @@ async function analyze() {
   if (state.busy || !state.photos.length) return;
   if (!$('consent').checked) { $('photoMsg').textContent = 'Please tick the box to agree before we send your photos.'; return; }
   if ($('token').value.trim().length < 24) { go('start'); $('startMsg').textContent = 'Enter your access code to continue.'; return; }
-  const total = state.photos.length, declutter = $('declutter').checked, notes = [], failures = [], views = [];
+  const total = state.photos.length, notes = [], failures = [], views = [];
   let denied = false;
-  workEnd('Getting your room ready', declutter ? 'About a minute per photo, a little longer while furniture is cleared.' : 'About a minute per photo. After this, colors switch instantly.', [], []);
+  workEnd('Getting your room ready', 'About a minute per photo. After this, colors switch instantly.', [], []);
   go('working', true); state.busy = true;
   try {
     for (let i = 0; i < total && !denied; i++) {
@@ -464,7 +497,7 @@ async function analyze() {
       let enhanced = original;
       workStep(i, total, 0);
       try {
-        const edit = await api('retouch', original, { declutter });
+        const edit = await api('retouch', original);
         const [a, b] = await Promise.all([decodeData(original), decodeData(edit.preview)]);
         if (Math.abs((a.width / a.height) / (b.width / b.height) - 1) <= 0.08) enhanced = edit.preview;
         else notes.push('Photo ' + (i + 1) + ': the touch-up came back a different shape, so your original photo was used.');
@@ -476,8 +509,8 @@ async function analyze() {
       try {
         const data = await api('segment', enhanced);
         workStep(i, total, 2);
-        const v = await prepareView({ photo: data.photo, mask: data.mask, soft: data.mask_format === 2 });
-        v.original = original; v.applied = new Set(); v.paint = {};
+        const v = await prepareView({ photo: data.photo, mask: data.mask, soft: data.mask_format === 2, labels: data.labels, object_map: data.object_map, objects: data.objects });
+        v.original = original; v.applied = new Set(); v.paint = {}; v.kept = new Set(); v.changes = 0; v.undo = null;
         for (const w of data.warnings || []) notes.push('Photo ' + (i + 1) + ': ' + w);
         views.push(v);
       } catch (e) {
@@ -490,7 +523,7 @@ async function analyze() {
   if (denied) { workEnd('That access code was not accepted', 'Check the code and try again. Nothing was sent for processing.', [], ['workBack'], true); $('workBack').textContent = 'Back to start'; $('workBack').onclick = () => go('start'); return; }
   $('workBack').textContent = 'Back to photos'; $('workBack').onclick = () => go('photos');
   if (!views.length) { workEnd('We could not prepare that room', 'Nothing was changed. You can try again or pick different photos.', failures, ['workRetry', 'workBack'], true); return; }
-  state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = '';
+  state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = ''; state.sel = null; state.toast = null;
   const all = notes.concat(failures);
   if (!all.length) { go('studio', false, true); return; }
   workEnd(views.length === total ? 'Your room is ready' : views.length + ' of ' + total + ' photos are ready', 'A few things to know before you look:', all, ['workNext']);
@@ -538,7 +571,15 @@ async function prepareView(entry) {
     }
     alpha[p] = Math.round(255 * same / total);
   }
-  return { soft, present, photo: entry.photo, w, h, base, ids, shade, alpha, sec, mix, shade2, buffer: new ImageData(w, h) };
+  // Which removable object, if any, each pixel belongs to (for tap-to-remove).
+  let objIds = null;
+  if (entry.object_map) {
+    const om = await decodeData(entry.object_map);
+    x.drawImage(om, 0, 0, w, h);
+    const od = x.getImageData(0, 0, w, h).data; objIds = new Uint8Array(n);
+    for (let p = 0; p < n; p++) objIds[p] = od[p * 4];
+  }
+  return { soft, present, photo: entry.photo, labelsData: entry.labels || null, objectMapData: entry.object_map || null, objects: (entry.objects || []).map((o) => ({ id: o.id, kind: o.kind, name: o.name })), objIds, w, h, base, ids, shade, alpha, sec, mix, shade2, buffer: new ImageData(w, h) };
 }
 function paintInto(v, ctx) {
   const { base, ids, shade, alpha, sec, mix, shade2, w, h, buffer } = v, d = buffer.data, src = base.data;
@@ -607,7 +648,7 @@ function setColor(hex, name) {
   } else {                                    // ceiling, trim and doors are the same in every photo
     for (const a of state.views) { a.applied.add(KEYS.indexOf(key)); a.paint[key] = hex; }
   }
-  state.before = false;
+  state.before = false; state.toast = null;
   renderStudio();
 }
 function renderStudio() {
@@ -620,7 +661,7 @@ function renderStudio() {
   if (state.views.length > 1) state.views.forEach((a, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'thumb'; b.setAttribute('aria-pressed', String(i === state.view)); b.setAttribute('aria-label', 'Photo ' + (i + 1));
     const im = document.createElement('img'); im.src = a.original; im.alt = ''; b.append(im);
-    b.onclick = () => { state.view = i; state.before = false; renderStudio(); };
+    b.onclick = () => { if (state.editing) return; state.view = i; state.before = false; state.sel = null; state.toast = null; renderStudio(); };
     thumbs.append(b);
   });
   const surfaces = $('surfaces'); surfaces.replaceChildren();
@@ -644,20 +685,159 @@ function renderStudio() {
   const painted = state.views.some((a) => a.applied.size);
   const label = (list.find((s) => s[0] === state.surface) || list[0])[1].toLowerCase();
   $('studioHint').textContent = state.before ? 'This is your original photo.' : painted ? 'Painting: ' + label + '. Pick another color any time.' : 'Pick a color to see it on your walls.';
+  renderChanges(v);
   draw();
 }
-$('beforeBtn').onclick = () => { state.before = !state.before; renderStudio(); };
+$('beforeBtn').onclick = () => { if (state.editing) return; state.before = !state.before; state.sel = null; renderStudio(); };
 canvas.addEventListener('click', (e) => {
   const v = state.views[state.view]; if (!v || state.before) return;
   const box = canvas.getBoundingClientRect();
   const x = Math.floor((e.clientX - box.left) / box.width * v.w), y = Math.floor((e.clientY - box.top) / box.height * v.h);
   if (x < 0 || y < 0 || x >= v.w || y >= v.h) return;
-  const id = v.ids[y * v.w + x]; if (!id) return;
+  if (state.editing) return;
+  const thing = v.objIds ? v.objIds[y * v.w + x] : 0;
+  if (thing && canChange(v) && v.objects.some((o) => o.id === thing)) { state.sel = state.sel === thing ? null : thing; state.toast = null; renderStudio(); return; }
+  const id = v.ids[y * v.w + x];
+  if (!id) { if (state.sel) { state.sel = null; renderStudio(); } return; }
+  state.sel = null;
   const key = KEYS[id];
   // With a single wall there is no "just that one" to pick, so it stays on All walls.
   state.surface = /^wall/.test(key) && wallNames(v).length < 2 ? 'all' : key;
   renderStudio();
 });
+
+// ------------------------------------------------------ changes to the photo
+// Tap a thing, use a suggestion, or type. Each removal is one AI edit of that area only.
+const MAX_CHANGES = 3;
+const KIND_TEXT = {
+  blinds: ['Remove blinds', 'Removing the blinds', 'Blinds removed', 'The blinds'],
+  curtain: ['Remove curtains', 'Removing the curtains', 'Curtains removed', 'The curtains'],
+  furniture: ['Clear the furniture', 'Clearing the furniture', 'Furniture cleared', 'The furniture'],
+  art: ['Remove pictures', 'Removing the pictures', 'Pictures removed', 'The pictures']
+};
+const KIND_WORDS = [
+  ['blinds', /\b(blinds?|shades?|shutters?)\b/],
+  ['curtain', /\b(curtains?|drapes?|drapery)\b/],
+  ['art', /\b(paintings?|pictures?|art|artwork|frames?|posters?|photos?)\b/],
+  ['furniture', /\b(furniture|sofa|couch|chairs?|tables?|beds?|dresser|desk|cabinet|shelf|shelves|bookcase|nightstand|ottoman|recliner|loveseat|sectional|bench|stool)\b/]
+];
+const canChange = (v) => !!(v && v.labelsData && v.objectMapData);
+const changesLeft = (v) => Math.max(0, MAX_CHANGES - (v.changes || 0));
+const say = (text, undo) => { state.toast = text ? { text, undo: !!undo } : null; };
+
+async function applyEdit(extra, busyText, doneText) {
+  const i = state.view, v = state.views[i];
+  if (!canChange(v) || state.editing) return false;
+  if (!changesLeft(v)) { say('No changes left on this photo.'); renderStudio(); return false; }
+  state.editing = busyText; state.sel = null; state.before = false; say(''); renderStudio();
+  try {
+    const e = await api('edit', v.photo, Object.assign({ labels: v.labelsData, object_map: v.objectMapData }, extra));
+    const gone = new Set(e.removed || []);
+    const next = await prepareView({ photo: e.photo, mask: e.mask, soft: true, labels: e.labels, object_map: e.object_map, objects: v.objects.filter((o) => !gone.has(o.id)) });
+    // Colors already chosen carry over; the earlier picture is kept for Undo.
+    Object.assign(next, { original: v.original, applied: v.applied, paint: v.paint, kept: new Set([...v.kept].filter((id) => !gone.has(id))), changes: (v.changes || 0) + 1, undo: v });
+    state.views[i] = next;
+    say(doneText + (e.warnings && e.warnings.length ? '. ' + e.warnings[0] : ''), true);
+    return true;
+  } catch (err) {
+    say(err.status === 401 ? 'That access code was not accepted.' : friendly(err.message));
+    return false;
+  } finally { state.editing = null; renderStudio(); }
+}
+function removeKind(kind) {
+  const v = state.views[state.view], ids = v.objects.filter((o) => o.kind === kind && !v.kept.has(o.id)).map((o) => o.id);
+  if (!ids.length) { say('Nothing like that is left to remove.'); renderStudio(); return Promise.resolve(false); }
+  return applyEdit({ remove: ids, kinds: Object.fromEntries(ids.map((id) => [id, kind])) }, KIND_TEXT[kind][1], KIND_TEXT[kind][2]);
+}
+function removeOne(id) {
+  const o = state.views[state.view].objects.find((x) => x.id === id); if (!o) return;
+  return applyEdit({ remove: [id], kinds: { [id]: o.kind } }, 'Removing the ' + o.name.toLowerCase(), o.name + ' removed');
+}
+function undoChange() {
+  const i = state.view, v = state.views[i]; if (!v || !v.undo || state.editing) return;
+  const back = v.undo; back.changes = v.changes;        // the AI edit was still used, so it still counts
+  state.views[i] = back; state.sel = null; say('Put back.'); renderStudio();
+}
+function parseAsk(text) {
+  const t = (' ' + text.toLowerCase() + ' ').replace(/[^a-z ,.;'\-]/g, ' ').replace(/\b(from|in|on|off|of) (the|this|my|that) (photo|picture|image|room|wall|window)s?\b/g, ' ');
+  const actions = []; let verb = null;
+  for (const clause of t.split(/,|;|\.|\band\b|\bthen\b|\bbut\b|\balso\b/).map((c) => c.trim()).filter(Boolean)) {
+    if (/\b(keep|leave|stays?|don'?t (remove|touch|change)|do not (remove|touch|change))\b/.test(clause)) verb = 'keep';
+    else if (/\b(remove|clear|take (out|away|down|off)|get rid|delete|erase|hide|lose|without|no)\b/.test(clause)) verb = 'remove';
+    if (!verb) continue;
+    const noun = clause.replace(/\b(please|can|could|would|you|i|we|want|like|to|i'd|keep|leave|don'?t|do|not|remove|touch|change|clear|take|out|away|down|off|get|rid|of|delete|erase|hide|lose|no|without|stays?|the|that|those|these|this|my|our|all|any|a|an|it|them|just|only|there|here|up|or|some)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const kind = (KIND_WORDS.find((k) => k[1].test(clause)) || [])[0] || null;
+    actions.push({ verb, kind, noun });
+  }
+  return actions;
+}
+async function ask(text) {
+  if (!canChange(state.views[state.view]) || state.editing) return;
+  const actions = parseAsk(text);
+  if (!actions.length) { say('Try: remove the blinds, or keep the pictures.'); renderStudio(); return; }
+  for (const a of actions) {
+    const v = state.views[state.view], ofKind = a.kind ? v.objects.filter((o) => o.kind === a.kind) : [];
+    if (a.verb === 'keep') {
+      if (ofKind.length) { ofKind.forEach((o) => v.kept.add(o.id)); say(KIND_TEXT[a.kind][3] + ' will stay.'); }
+      else say(a.noun ? 'I did not find that in this photo.' : 'Tap the thing in the photo to keep it.');
+      continue;
+    }
+    let ok = false;
+    const open = ofKind.filter((o) => !v.kept.has(o.id));
+    // "the couch" means that one piece, not all the furniture; "the picture" is unclear when there are several.
+    const oneOfSeveral = a.kind === 'art' && /^(picture|painting|frame|poster|photo)$/.test(a.noun) && open.length > 1;
+    const named = a.kind === 'furniture' && a.noun && a.noun !== 'furniture';
+    if (ofKind.length && !open.length) say('Those are marked to keep. Tap one to change that.');
+    else if (oneOfSeveral) say('There are ' + open.length + ' pictures. Tap the one you mean, or say remove the pictures.');
+    else if (open.length && !named) ok = await removeKind(a.kind);
+    else if (a.noun.length >= 2) ok = await applyEdit({ find: a.noun }, 'Looking for the ' + a.noun, 'Removed the ' + a.noun);
+    else say('Tap the thing in the photo, or name it.');
+    if (!ok) break;
+  }
+  renderStudio();
+}
+function highlight(v, id) {
+  const hl = $('hl'); hl.hidden = !id; if (!id) return;
+  hl.width = v.w; hl.height = v.h;
+  const im = new ImageData(v.w, v.h), d = im.data;
+  for (let p = 0, n = v.w * v.h; p < n; p++) if (v.objIds[p] === id) { const k = p * 4; d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 95; }
+  hl.getContext('2d').putImageData(im, 0, 0);
+}
+function renderChanges(v) {
+  const ok = canChange(v), busy = !!state.editing;
+  $('ask').hidden = !ok;
+  $('tapNote').textContent = ok ? 'Tap a wall to paint it, or a thing to remove it.' : 'Tap a wall in the photo to paint just that one.';
+  if (ok) {
+    const ideas = $('ideas'); ideas.replaceChildren();
+    for (const kind of Object.keys(KIND_TEXT)) {
+      if (!v.objects.some((o) => o.kind === kind && !v.kept.has(o.id))) continue;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'idea'; b.textContent = KIND_TEXT[kind][0]; b.disabled = busy || !changesLeft(v);
+      b.onclick = () => removeKind(kind);
+      ideas.append(b);
+    }
+    ideas.hidden = !ideas.children.length;
+    const left = changesLeft(v);
+    $('askNote').textContent = (left === 1 ? '1 change left on this photo.' : left + ' changes left on this photo.') + ' AI redraws what was behind, so treat those spots as a sketch.';
+    $('askText').disabled = busy; $('askForm').querySelector('button').disabled = busy;
+  }
+  $('veil').hidden = !busy; $('veilText').textContent = busy ? state.editing + '…' : '';
+  const sel = ok && !busy && !state.before ? v.objects.find((o) => o.id === state.sel) : null;
+  $('pop').hidden = !sel;
+  if (sel) { $('popName').textContent = sel.name; $('popRemove').disabled = !changesLeft(v); $('popKeep').setAttribute('aria-pressed', String(v.kept.has(sel.id))); $('popKeep').textContent = v.kept.has(sel.id) ? 'Kept' : 'Keep'; }
+  highlight(v, sel ? sel.id : 0);
+  const t = state.toast;
+  $('toast').hidden = !t || !!sel || busy || state.before;
+  if (t) { $('toastText').textContent = t.text; $('toastUndo').hidden = !(t.undo && v.undo); }
+}
+$('popRemove').onclick = () => { if (state.sel) removeOne(state.sel); };
+$('popKeep').onclick = () => {
+  const v = state.views[state.view], o = v && v.objects.find((x) => x.id === state.sel); if (!o) return;
+  if (v.kept.has(o.id)) { v.kept.delete(o.id); say(''); } else { v.kept.add(o.id); say(o.name + ' stays as it is.'); }
+  state.sel = null; renderStudio();
+};
+$('popClose').onclick = () => { state.sel = null; renderStudio(); };
+$('toastUndo').onclick = undoChange;
+$('askForm').onsubmit = (e) => { e.preventDefault(); const text = $('askText').value.trim(); if (!text) return; $('askText').value = ''; $('askText').blur(); ask(text); };
 
 // ----------------------------------------------------------------- questions
 function optionButtons(host, options, isOn, onPick) {
@@ -744,7 +924,7 @@ function renderPrice() {
   if (gap >= 1) lineRow(lines, job.rates.minimum >= Math.max(listed, floor) ? 'Job minimum' : floor > listed ? 'Labor and overhead' : 'Rounding', money(gap));
   lineRow(lines, 'Middle of the range', money(p.total), 'total');
   const d = job.dimensions;
-  $('priceNote').textContent = 'Based on a room about ' + d.L + ' × ' + d.W + ' ft with ' + d.H + ' ft ceilings, ' + d.D + (d.D === 1 ? ' door' : ' doors') + ' and ' + d.V + (d.V === 1 ? ' window' : ' windows') + '. Sample rates until a painter sets their own.';
+  $('priceNote').textContent = 'Based on a room about ' + d.L + ' × ' + d.W + ' ft with ' + d.H + ' ft ceilings, ' + d.D + (d.D === 1 ? ' door' : ' doors') + ' and ' + d.V + (d.V === 1 ? ' window' : ' windows') + '. Sample rates until a painter sets their own. Colors on screen are approximate, so check a real paint sample before you buy.';
 }
 function saveJob() {
   const job = state.job || buildJob();
