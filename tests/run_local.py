@@ -10,6 +10,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(here)); sys.path.insert(0, here)
 os.environ.setdefault("BETA_ACCESS_TOKEN", "local-test-access-code-000000")
 os.environ.setdefault("FAL_KEY", "stand-in"); os.environ.setdefault("OPENAI_API_KEY", "stand-in")
+os.environ.setdefault("BETA_DAILY_CALLS", "500")   # local stand-ins cost nothing
 from PIL import Image
 import fake_providers as F, room_scene as scene
 from ai_beta import app as A

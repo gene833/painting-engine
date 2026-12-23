@@ -3,6 +3,17 @@
 A room photo goes in, the walls come out repaintable. One web page (`index.html`) plus a small
 Python backend (`ai_beta/`) that talks to two AI services.
 
+## Pages
+
+- `index.html` is the customer flow, one screen at a time: start, photos, AI at work, colors,
+  questions, price. The contractor view is its own screen at `#contractor`, out of the customer's
+  path. Contractor rates are saved in the browser and drive the customer's price on that device.
+- `classic.html` is the earlier single-page tester layout, kept as it was: manual outlines, the
+  hand-drawn sample room, project import, touch-up-only test, connection check.
+
+Both pages talk to the same backend. The price arithmetic in `index.html` is the same as the
+classic page's calculator.
+
 ## How a photo is processed
 
 1. **Touch-up** (`/api/retouch`, OpenAI image edit). Fixes exposure and color, optionally clears
@@ -37,6 +48,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 pip install -r ai_beta/requirements.txt pytest
 python -m pytest tests -q          # 14 checks against a test room with known outlines
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
+python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the
@@ -50,4 +62,5 @@ real photo.
 - On white or gray walls a hard-edged strip of sunlight running along a window or door casing can
   be mistaken for trim and left unpainted.
 - Wall names (left, right) apply to one photo. The same wall is not matched across photos.
-- The estimate tab is a manual calculator. Nothing from the photos feeds it yet.
+- The price comes from the customer's answers. Nothing is measured from the photos yet.
+- Sending a job to a painter is not connected. The price screen saves a job file instead.
