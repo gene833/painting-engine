@@ -7,7 +7,8 @@ Python backend (`ai_beta/`) that talks to two AI services.
 
 - `index.html` is the customer flow, one screen at a time: start, photos, AI at work, colors,
   questions, price. On the colors screen a customer can tap a thing in the photo to remove or keep
-  it, use a suggestion button, or type a request such as "remove the blinds". The contractor view is its own screen at `#contractor`, out of the customer's
+  it, use a suggestion button, or type a request such as "remove the blinds". A tapped wall (or
+  ceiling, trim, doors) is outlined on the photo until another one is picked or a color is chosen. The contractor view is its own screen at `#contractor`, out of the customer's
   path. Contractor rates are saved in the browser and drive the customer's price on that device.
 - `classic.html` is the earlier single-page tester layout, kept as it was: manual outlines, the
   hand-drawn sample room, project import, touch-up-only test, connection check.
