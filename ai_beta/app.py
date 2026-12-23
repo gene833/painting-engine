@@ -94,7 +94,11 @@ def classic():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="11.0", mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="11.0", daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+
+def daily_limit():
+    """Units of AI use allowed per UTC day. One unit is about one cent."""
+    return max(1, min(500, int(os.getenv("BETA_DAILY_CALLS", "300"))))
 
 def authorized():
     secret = os.getenv("BETA_ACCESS_TOKEN", "")
@@ -106,7 +110,7 @@ def reserve(units):
         day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
         if COUNTER["day"] != day:
             COUNTER.update(day=day, calls=0)
-        limit = max(1, min(500, int(os.getenv("BETA_DAILY_CALLS", "100"))))
+        limit = daily_limit()
         if COUNTER["calls"] + units > limit:
             return False
         COUNTER["calls"] += units

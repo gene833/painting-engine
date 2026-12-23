@@ -353,6 +353,8 @@ def test_edit_guards(furnished, monkeypatch):
     assert r.status_code == 429 and not any("openai" in u for u, _ in F.CALLS)
 
 
-def test_health():
+def test_health(monkeypatch):
     d = A.app.test_client().get("/healthz").get_json()
     assert d["version"] == "11.0" and d["mask_cleanup"] is True
+    monkeypatch.delenv("BETA_DAILY_CALLS", raising=False)
+    assert A.app.test_client().get("/healthz").get_json()["daily_limit"] == 300

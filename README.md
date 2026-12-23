@@ -49,7 +49,7 @@ classic page's calculator.
 | `OPENAI_EDIT_MODEL` | `gpt-image-2.6-flare` | Model that redraws the area behind a removed object. |
 | `OPENAI_EDIT_QUALITY` | `high` | Quality for those removals. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
-| `BETA_DAILY_CALLS` | `100` | Daily budget. One photo uses 21 (7 touch-up, 14 detection). Each removal uses 9, or 10 when the thing was typed by name. |
+| `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 21 (7 touch-up, 14 detection). Each removal uses 9, or 10 when the thing was typed by name. |
 
 The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
