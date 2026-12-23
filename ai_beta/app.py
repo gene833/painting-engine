@@ -77,6 +77,10 @@ def headers(resp):
 def index():
     return send_file(ROOT / "index.html")
 
+@app.get("/classic.html")
+def classic():
+    return send_file(ROOT / "classic.html")
+
 @app.get("/healthz")
 def health():
     return jsonify(status="ok", version="9.0", mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
