@@ -150,6 +150,18 @@ label.btn:focus-within{outline:2px solid var(--brand);outline-offset:2px}
 .line.total b{font-weight:700}
 .sheet{margin-bottom:10px;padding:14px;border-radius:16px;background:var(--tint);color:var(--brand-ink);font-size:14px;line-height:1.4}
 .sheet .btn{margin-top:10px}
+.btn.wrap{height:auto;min-height:56px;padding:8px 14px;font-size:16px;line-height:1.25;text-align:center}
+form.fill{display:flex;flex-direction:column;flex-grow:1}
+.pickrow{display:flex;align-items:flex-start;gap:12px;width:100%;padding:14px;border-radius:16px;border:1px solid var(--line);background:#fff;text-align:left}
+.pickrow i{flex-shrink:0;width:26px;height:26px;margin-top:1px;border-radius:50%;border:2px solid #B9C0B6;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:15px;font-weight:700;color:transparent}
+.pickrow[aria-pressed=true]{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
+.pickrow[aria-pressed=true] i{background:var(--brand);border-color:var(--brand);color:#fff}
+.pickrow:disabled{opacity:.5}
+.pickrow strong{display:block;font-size:16px;line-height:1.25}
+.pickrow small{display:block;margin-top:4px;font-size:13px;color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.tag{height:22px;padding:0 8px;border-radius:11px;background:#ECEDE8;color:var(--muted);font-size:12px;font-weight:600;display:inline-flex;align-items:center}
+.tag.ok{background:var(--tint);color:var(--brand);font-weight:700}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .grid2 .field{margin:0}
 a.link{color:var(--brand);font-weight:600}
@@ -161,7 +173,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V13</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V14</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -169,13 +181,14 @@ a.link{color:var(--brand);font-weight:600}
     <polygon points="58,126 186,118 192,138 58,148" fill="#8C9AA6"/><polygon points="58,148 192,138 206,174 68,190" fill="#7D8B96"/>
   </svg>
   <h1>See your room in a new color</h1>
-  <p class="sub">Take a few photos, try colors on your own walls, and get a price.</p>
+  <p class="sub">Take a few photos, try colors on your own walls, and get an estimate.</p>
   <ol class="steps">
     <li><b>1</b>Photograph the room from a corner</li>
     <li><b>2</b>Try colors on your own walls</li>
-    <li><b>3</b>Answer a few questions and see your price</li>
+    <li><b>3</b>Answer a few questions and see your estimate</li>
   </ol>
   <div class="grow"></div>
+  <a class="btn plain" id="myRequest" href="status.html" hidden style="margin-bottom:14px">See replies from your painters</a>
   <label class="field">Access code<input id="token" type="password" autocomplete="off" placeholder="Private preview code"></label>
   <button class="btn" id="startBtn" type="button">Add photos</button>
   <p class="msg" id="startMsg" aria-live="polite"></p>
@@ -246,7 +259,7 @@ a.link{color:var(--brand);font-weight:600}
   </div>
   <p class="fine" id="tapNote">Tap a wall to paint it, or a thing to remove it.</p>
   <div class="grow"></div>
-  <button class="btn" type="button" data-go="questions">Get my price</button>
+  <button class="btn" type="button" data-go="questions">Get my estimate</button>
 </section>
 
 <!-- 5. Questions -->
@@ -273,28 +286,72 @@ a.link{color:var(--brand);font-weight:600}
   <div class="q"><strong>Which finish?</strong><div class="opts pills" id="qSheen"></div></div>
   <p class="msg" id="qMsg" aria-live="polite"></p>
   <div class="grow"></div>
-  <button class="btn" id="priceBtn" type="button">See my price</button>
+  <button class="btn" id="priceBtn" type="button">See my estimate</button>
 </section>
 
 <!-- 6. Price -->
 <section class="screen" id="s-price" hidden>
   <div class="bar"><button class="back" type="button" data-go="questions">Questions</button><span class="step">Step 4 of 4</span></div>
   <div class="roomrow"><img id="priceThumb" alt="Your room with the chosen colors"><div><strong id="priceTitle">Your room</strong><span id="priceScope"></span></div></div>
-  <h1 class="eyebrow">Your price</h1>
+  <h1 class="eyebrow">Your estimate</h1>
   <div class="range" id="priceRange"></div>
-  <p class="sub">Before tax. An estimate from your photos and answers, not a final quote.</p>
+  <p class="sub">Before tax. An AI estimate from your photos and answers, not a final quote. It becomes a price when a painter confirms it.</p>
   <div class="card" id="priceLines"></div>
   <p class="fine" id="priceNote"></p>
   <div class="grow"></div>
-  <div class="sheet" id="sendSheet" hidden aria-live="polite">Sending to painters is not connected yet. For now you can save this job as a file and open it in the contractor view.<button class="btn plain" id="saveJob" type="button">Save job file</button></div>
   <div class="stack">
-    <button class="btn" id="sendBtn" type="button">Send to a local painter</button>
+    <button class="btn wrap" id="sendBtn" type="button">Get this price confirmed by a local painter</button>
     <button class="btn text" type="button" data-go="studio">Change colors</button>
   </div>
-  <p class="fine" style="text-align:center"><a class="link" href="#contractor">Contractor view</a></p>
+  <p class="fine" style="text-align:center">The agreement for the job is between you and the painter.</p>
+  <p class="fine" style="text-align:center"><a class="link" href="#contractor">Contractor view</a> · <a class="link" href="#price" id="saveJob">Save job file</a></p>
 </section>
 
-<!-- Contractor view: out of the customer's path -->
+<!-- Connect with a local painter: zip, pick up to three, who to reply to. -->
+<section class="screen" id="s-zip" hidden>
+  <div class="bar"><button class="back" type="button" data-go="price">Estimate</button><span class="step">Painters · 1 of 3</span></div>
+  <h1>Where is the room?</h1>
+  <p class="sub">Your zip code finds painters who work near you.</p>
+  <form id="zipForm" class="fill" novalidate>
+    <label class="field" style="margin-top:20px">Zip code<input id="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="08520"></label>
+    <p class="msg" id="zipMsg" role="alert"></p>
+    <div class="grow"></div>
+    <div class="sheet">Only the painters you pick will see your project. Nobody calls you until you say so.</div>
+    <button class="btn" type="submit" id="zipNext">Find painters</button>
+  </form>
+</section>
+
+<section class="screen" id="s-pick" hidden>
+  <div class="bar"><button class="back" type="button" data-go="zip">Zip code</button><span class="step">Painters · 2 of 3</span></div>
+  <h1 id="pickTitle">Pick up to three painters</h1>
+  <p class="sub" id="pickSub"></p>
+  <div class="stack" id="pickList" style="margin-top:16px"></div>
+  <div class="grow"></div>
+  <p class="msg" id="pickMsg" role="alert"></p>
+  <button class="btn" type="button" id="pickNext" disabled>Continue</button>
+  <button class="btn text" type="button" id="pickSave" hidden>Save my job file for later</button>
+</section>
+
+<section class="screen" id="s-contact" hidden>
+  <div class="bar"><button class="back" type="button" data-go="pick">Painters</button><span class="step">Painters · 3 of 3</span></div>
+  <h1>Who should they reply to?</h1>
+  <p class="sub">Painters see your first name and town. Your phone or email goes only to the one you choose.</p>
+  <form id="contactForm" class="fill" novalidate>
+    <div class="two" style="margin-top:20px">
+      <label class="field">First name<input id="cFirst" autocomplete="given-name" maxlength="40"></label>
+      <label class="field">Town<input id="cTown" autocomplete="address-level2" maxlength="60"></label>
+    </div>
+    <label class="field">Phone<input id="cPhone" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="One of these is enough"></label>
+    <label class="field">Email<input id="cEmail" type="email" inputmode="email" autocomplete="email" maxlength="160" placeholder="One of these is enough"></label>
+    <label class="check"><input type="checkbox" id="cAgree"><span id="cAgreeText">Send my photos, colors and estimate to the painters I picked.</span></label>
+    <p class="msg" id="contactMsg" role="alert"></p>
+    <div class="grow"></div>
+    <div class="sheet">Only the painters you pick will see your project. Nobody calls you until you say so.</div>
+    <button class="btn" type="submit" id="contactSend">Send to my painters</button>
+  </form>
+  <p class="fine">The agreement for the job is between you and the painter. Your request stays open for 30 days, and you can withdraw it any time.</p>
+</section>
+
 <section class="screen" id="s-contractor" hidden>
   <div class="bar"><button class="back" type="button" id="contractorBack">Back</button><span class="step">Contractor view</span></div>
   <h1>Review this job</h1>
@@ -349,6 +406,7 @@ const state = {
   wallColorName: '',
   busy: false,
   sel: [],             // things tapped in the photo; Remove or Keep applies to all of them
+  match: { zip: '', painters: [], picked: [], limit: 3 },   // connecting with a local painter
   marked: false,       // true while the picked wall (or ceiling, trim, doors) is outlined on the photo
   toast: null,         // { text, undo } shown over the photo
   editing: null,       // what the AI is doing to the photo right now, or null
@@ -359,12 +417,14 @@ const state = {
 };
 
 // ---------------------------------------------------------------- navigation
-const SCREENS = ['start', 'photos', 'working', 'studio', 'questions', 'price', 'contractor'];
+const SCREENS = ['start', 'photos', 'working', 'studio', 'questions', 'price', 'zip', 'pick', 'contact', 'contractor'];
 const ready = () => state.views.length > 0;
 function allowed(name) {
   if (state.busy) return 'working';
   if (name === 'working') return ready() ? 'studio' : (state.photos.length ? 'photos' : 'start');
-  if (['studio', 'questions', 'price'].includes(name) && !ready()) return state.photos.length ? 'photos' : 'start';
+  if (['studio', 'questions', 'price', 'zip', 'pick', 'contact'].includes(name) && !ready()) return state.photos.length ? 'photos' : 'start';
+  if (name === 'pick' && !state.match.zip) return 'zip';
+  if (name === 'contact' && !state.match.picked.length) return state.match.zip ? 'pick' : 'zip';
   return SCREENS.includes(name) ? name : 'start';
 }
 function show(name) {
@@ -374,6 +434,8 @@ function show(name) {
   if (name === 'studio') renderStudio();
   if (name === 'questions') renderQuestions();
   if (name === 'price') renderPrice();
+  if (name === 'pick') renderPick();
+  if (name === 'contact') renderContact();
   if (name === 'contractor') renderContractor();
 }
 function go(name, force, replace) {
@@ -389,6 +451,7 @@ function syncToAddress() {
 window.addEventListener('popstate', syncToAddress);
 window.addEventListener('hashchange', syncToAddress);
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+try { const mine = localStorage.getItem('paintStudioRequest'); if (mine && /^[A-Za-z0-9_-]{20,64}$/.test(mine)) { $('myRequest').href = 'status.html#' + mine; $('myRequest').hidden = false; } } catch (err) { /* private browsing */ }
 
 // --------------------------------------------------------------------- start
 $('startBtn').onclick = () => {
@@ -1001,7 +1064,7 @@ function renderQuestions() {
   optionButtons($('qSheen'), ['Flat', 'Eggshell', 'Satin', 'Semi-gloss'].map((k) => [k, k]), (k) => a.sheen === k, (k) => { a.sheen = k; });
   $('exact').hidden = !a.exact; $('exactBtn').setAttribute('aria-expanded', String(a.exact));
   $('exactBtn').textContent = a.exact ? 'Use a rough size instead' : 'I know the exact size';
-  $('sizeNote').textContent = a.exact ? 'Measure wall to wall. Exact sizes give a tighter price range.' : 'A rough size is fine. The painter confirms the real measurements.';
+  $('sizeNote').textContent = a.exact ? 'Measure wall to wall. Exact sizes give a tighter estimate.' : 'A rough size is fine. The painter confirms the real measurements.';
 }
 $('exactBtn').onclick = () => {
   const a = state.answers; a.exact = !a.exact;
@@ -1079,8 +1142,101 @@ function saveJob() {
   const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url; link.download = 'paint-job.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-$('sendBtn').onclick = () => { $('sendSheet').hidden = !$('sendSheet').hidden; };
-$('saveJob').onclick = saveJob;
+$('saveJob').onclick = (e) => { e.preventDefault(); saveJob(); };
+
+// ------------------------------------------------- connect with a local painter
+// After the estimate: zip code, pick up to three painters, say who they should reply to.
+// The painters get a private link to the job file; replies come back on a status page.
+async function matchApi(path, body) {
+  const res = await fetch(AI_ORIGIN + '/api/match/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: Object.assign({ 'Authorization': 'Bearer ' + $('token').value.trim() }, body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(60000)
+  });
+  let d = {};
+  try { d = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = Error(d.error || 'Something went wrong. Try again.'); err.status = res.status; throw err; }
+  return d;
+}
+const matchError = (err) => err.status === 401 ? 'That access code was not accepted.' : err.status === 503 ? 'Painters are not connected yet. Check back soon.' : err.status === 413 ? 'Your photos are too large to send. Try with fewer photos.' : friendly(err.message);
+$('sendBtn').onclick = () => go('zip');
+$('zipForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const zip = $('zip').value.trim();
+  if (!/^\d{5}$/.test(zip)) { $('zipMsg').textContent = 'Enter a 5-digit zip code.'; return; }
+  $('zipMsg').textContent = ''; $('zipNext').disabled = true; $('zipNext').textContent = 'Finding painters';
+  try {
+    const d = await matchApi('painters?zip=' + zip);
+    state.match = { zip: d.zip, painters: d.painters, picked: [], limit: d.limit || 3 };
+    go('pick');
+  } catch (err) { $('zipMsg').textContent = matchError(err); }
+  finally { $('zipNext').disabled = false; $('zipNext').textContent = 'Find painters'; }
+};
+function renderPick() {
+  const m = state.match, host = $('pickList'), none = !m.painters.length;
+  $('pickTitle').textContent = none ? 'No painters here yet' : m.painters.length === 1 ? 'One painter near ' + m.zip : 'Pick up to ' + ['one', 'two', 'three'][Math.min(m.limit, m.painters.length) - 1] + ' painters';
+  $('pickSub').textContent = none ? 'No verified painters cover ' + m.zip + ' yet. We are adding painters town by town.' : 'Each one gets your photos, colors and estimate, and replies with a price. They have been checked by us and cover ' + m.zip + '.';
+  host.replaceChildren();
+  for (const p of m.painters) {
+    const on = m.picked.includes(p.id), b = document.createElement('button');
+    b.type = 'button'; b.className = 'pickrow'; b.setAttribute('aria-pressed', String(on));
+    b.disabled = !on && m.picked.length >= m.limit;
+    const mark = document.createElement('i'); mark.textContent = '✓';
+    const text = document.createElement('span'), name = document.createElement('strong'); name.textContent = p.business; text.append(name);
+    const tags = document.createElement('span'); tags.className = 'tags';
+    const tag = (label, ok) => { const t = document.createElement('span'); t.className = 'tag' + (ok ? ' ok' : ''); t.textContent = label; tags.append(t); };
+    tag('Verified', true); if (p.insured) tag('Insurance on file'); if (p.registered) tag('NJ registered');
+    text.append(tags);
+    if (p.towns.length) { const where = document.createElement('small'); where.textContent = 'Works in ' + p.towns.slice(0, 4).join(', ') + (p.towns.length > 4 ? ' and nearby' : ''); text.append(where); }
+    b.append(mark, text);
+    b.onclick = () => { const at = m.picked.indexOf(p.id); if (at >= 0) m.picked.splice(at, 1); else if (m.picked.length < m.limit) m.picked.push(p.id); renderPick(); };
+    host.append(b);
+  }
+  $('pickMsg').textContent = !none && m.picked.length >= m.limit && m.painters.length > m.limit ? 'That is the most you can pick. Tap one to swap it out.' : '';
+  $('pickNext').hidden = none; $('pickNext').disabled = !m.picked.length;
+  $('pickNext').textContent = m.picked.length ? 'Continue with ' + (m.picked.length === 1 ? '1 painter' : m.picked.length + ' painters') : 'Continue';
+  $('pickSave').hidden = !none;
+}
+$('pickNext').onclick = () => go('contact');
+$('contactForm').addEventListener('input', () => { $('contactMsg').textContent = ''; });
+$('pickSave').onclick = saveJob;
+function renderContact() {
+  const n = state.match.picked.length;
+  $('cAgreeText').textContent = 'Send my photos, colors and estimate to the ' + (n === 1 ? 'painter' : n + ' painters') + ' I picked.';
+  $('contactSend').textContent = 'Send to ' + (n === 1 ? '1 painter' : n + ' painters');
+  $('contactMsg').textContent = '';
+}
+// The colors on the walls, in words a painter can read: one line if every wall is the same.
+function chosenColors(v) {
+  const nameOf = (hex) => (SWATCHES.find((sw) => sw[1].toLowerCase() === String(hex).toLowerCase()) || ['Custom color'])[0];
+  const out = [], walls = wallNames(v).filter(([key]) => v.applied.has(KEYS.indexOf(key)) && v.paint[key]);
+  if (walls.length && walls.every(([key]) => v.paint[key] === v.paint[walls[0][0]])) out.push({ where: 'Walls', name: nameOf(v.paint[walls[0][0]]), hex: v.paint[walls[0][0]] });
+  else for (const [key, label] of walls) out.push({ where: label, name: nameOf(v.paint[key]), hex: v.paint[key] });
+  for (const [key, label] of [['ceiling', 'Ceiling'], ['trim', 'Trim'], ['door', 'Doors']]) if (v.applied.has(KEYS.indexOf(key)) && v.paint[key]) out.push({ where: label, name: nameOf(v.paint[key]), hex: v.paint[key] });
+  return out.filter((c) => /^#[0-9a-f]{6}$/i.test(c.hex));
+}
+$('contactForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), say = (t) => { $('contactMsg').textContent = t; };
+  if (!first) return say('Add your first name.');
+  if (!town) return say('Add your town.');
+  if (!phone && !email) return say('Add a phone number or an email, so the painter you choose can reach you.');
+  if (!$('cAgree').checked) return say('Tick the box to send your project to the painters you picked.');
+  say(''); $('contactSend').disabled = true; $('contactSend').textContent = 'Sending';
+  try {
+    const job = buildJob();
+    const photos = state.views.slice(0, MAX_PHOTOS).map((v) => {
+      const c = document.createElement('canvas'); c.width = v.w; c.height = v.h; paintInto(v, c.getContext('2d'));
+      return { painted: c.toDataURL('image/jpeg', 0.82), before: /^data:image\/jpeg;base64,/.test(v.original || '') ? v.original : null };
+    });
+    const d = await matchApi('jobs', { zip: state.match.zip, first_name: first, town, phone, email, painters: state.match.picked, agree: true, photos,
+      job: { dimensions: job.dimensions, scope: job.scope, sheen: state.answers.sheen, price: job.price.total, range: job.range, colors: chosenColors(state.views[0]) } });
+    try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
+    location.href = 'status.html#' + d.token;
+  } catch (err) { renderContact(); say(matchError(err)); }
+  finally { $('contactSend').disabled = false; }
+};
 
 // ---------------------------------------------------------------- contractor
 function loadRates() {

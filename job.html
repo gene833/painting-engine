@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Paint job request | Paint Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="match.css">
+</head>
+<body>
+<main>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Job request</span></div>
+
+  <section id="loading"><h1>Opening the job</h1><p class="sub" id="loadText">One moment.</p></section>
+
+  <section id="closed" hidden>
+    <h1>This request is closed</h1>
+    <p class="sub" id="closedWhy"></p>
+    <p class="fine" id="closedReply"></p>
+  </section>
+
+  <section id="job" hidden>
+    <h1 id="title"></h1>
+    <p class="sub" id="subtitle"></p>
+
+    <div class="note" id="chosen" hidden>
+      <strong id="chosenTitle"></strong>
+      <div id="chosenContact" class="stack" style="margin-top:10px"></div>
+      <p class="fine" style="color:inherit">The agreement for this job is between you and the customer.</p>
+    </div>
+
+    <div class="photos" id="photos"></div>
+
+    <div class="card">
+      <p class="eyebrow">AI estimate</p>
+      <div class="range" id="estimate"></div>
+      <p class="fine" id="estimateNote"></p>
+    </div>
+
+    <h2>What they want painted</h2>
+    <div class="card" style="padding:6px 16px" id="scope"></div>
+    <div id="colorsBlock" hidden><h2>Colors they picked</h2><div class="swatches" id="colors"></div><p class="fine">Colors on a screen are approximate.</p></div>
+    <h2>Room size</h2>
+    <div class="card" style="padding:6px 16px" id="sizes"></div>
+    <p class="fine" id="sizeNote"></p>
+
+    <div id="replyBlock">
+      <h2 id="replyTitle">Your reply</h2>
+      <div class="stack">
+        <button class="btn plain" type="button" data-answer="accept" aria-pressed="false" id="aAccept"></button>
+        <button class="btn plain" type="button" data-answer="counter" aria-pressed="false">I’d do it for $___</button>
+        <button class="btn plain" type="button" data-answer="visit" aria-pressed="false">I need to see it first</button>
+      </div>
+      <label class="field" id="priceField" hidden style="margin-top:14px">Your price for this job, in dollars<input id="price" inputmode="numeric" autocomplete="off" placeholder="1400"></label>
+      <label class="field" style="margin-top:14px">Note for the customer <small>Optional. When you could start, anything they should know.</small><textarea id="note" maxlength="500"></textarea></label>
+      <p class="msg" id="msg" role="alert" hidden></p>
+      <button class="btn" type="button" id="send" disabled>Send reply</button>
+      <p class="fine" id="privacy"></p>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
+const token = (location.hash || '').replace(/^#/, '');
+const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const ANSWER_TEXT = { accept: 'I’ll do it at this price', counter: 'I’d do it for', visit: 'I need to see it first' };
+let view = null, answer = null, timer = null;
+
+async function call(path, body) {
+  const res = await fetch(API + '/api/match/pick/' + encodeURIComponent(token) + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  let d = {};
+  try { d = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = Error(d.error || 'Something went wrong. Try again.'); err.status = res.status; throw err; }
+  return d;
+}
+function line(host, label, value) {
+  const d = document.createElement('div'); d.className = 'line';
+  const a = document.createElement('span'), b = document.createElement('b'); a.textContent = label; b.textContent = value; d.append(a, b); host.append(d);
+}
+function contactLink(label, href, text) {
+  const a = document.createElement('a'); a.className = 'btn plain'; a.href = href; a.textContent = label + ': ' + text; return a;
+}
+function render() {
+  const v = view;
+  $('loading').hidden = true;
+  if (v.state === 'closed') {
+    $('closed').hidden = false; $('job').hidden = true;
+    $('closedWhy').textContent = v.why || 'This request is no longer open.';
+    $('closedReply').textContent = v.reply.answer ? 'Your reply was: ' + replyText(v.reply) + '.' : '';
+    return;
+  }
+  $('closed').hidden = true; $('job').hidden = false;
+  const j = v.job, s = j.scope;
+  $('title').textContent = 'Paint job in ' + v.town;
+  $('subtitle').textContent = v.first_name + ' would like you to look at this job. Sent ' + new Date(v.sent).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
+  // photos: what the customer saw with their colors, and the room as it is
+  const host = $('photos'); host.replaceChildren();
+  for (let n = 0; n < v.photos; n++) for (const kind of ['painted', 'before']) {
+    const f = document.createElement('figure'), im = document.createElement('img'), c = document.createElement('figcaption');
+    im.loading = 'lazy'; im.alt = kind === 'painted' ? 'Room with the colors the customer picked' : 'Room as it is now';
+    im.src = API + '/api/match/photo/' + encodeURIComponent(token) + '/' + n + '/' + kind;
+    im.onerror = () => f.remove();
+    c.textContent = (v.photos > 1 ? 'Photo ' + (n + 1) + ': ' : '') + (kind === 'painted' ? 'with the colors they picked (AI preview)' : 'as it is now');
+    f.append(im, c); host.append(f);
+  }
+  $('estimate').textContent = money(j.price);
+  $('estimateNote').textContent = 'Range shown to the customer: ' + money(j.range[0]) + ' to ' + money(j.range[1]) + ', before tax. An AI estimate from their photos and answers, not a measured quote.';
+  const scope = $('scope'); scope.replaceChildren();
+  const parts = [['walls', 'Walls'], ['ceiling', 'Ceiling'], ['trim', 'Trim'], ['doors', 'Doors']];
+  for (const [k, label] of parts) line(scope, label, s[k] ? 'Yes' : 'No');
+  line(scope, 'Finish', j.sheen || 'Not chosen');
+  line(scope, 'Moving furniture', s.move ? 'Painter' : 'Customer');
+  line(scope, 'Paint supplied by', s.supply ? 'Customer' : 'Painter');
+  $('colorsBlock').hidden = !j.colors.length;
+  const colors = $('colors'); colors.replaceChildren();
+  for (const c of j.colors) { const sp = document.createElement('span'), i = document.createElement('i'); i.style.background = c.hex; sp.append(i, document.createTextNode((c.where ? c.where + ': ' : '') + (c.name || c.hex))); colors.append(sp); }
+  const d = j.dimensions, sizes = $('sizes'); sizes.replaceChildren();
+  const ft = (n) => (Math.round(n * 10) / 10) + ' ft';
+  if (d.L && d.W) line(sizes, 'Floor', ft(d.L) + ' × ' + ft(d.W));
+  if (d.H) line(sizes, 'Ceiling height', ft(d.H));
+  if (d.D != null) line(sizes, 'Doors', String(d.D));
+  if (d.V != null) line(sizes, 'Windows', String(d.V));
+  if (d.A) line(sizes, 'Wall area', Math.round(d.A) + ' sq ft');
+  if (d.C) line(sizes, 'Ceiling area', Math.round(d.C) + ' sq ft');
+  $('sizeNote').textContent = j.measured ? 'The customer measured the room.' : 'The customer picked a rough room size. Nothing was measured.';
+  $('aAccept').textContent = 'I’ll do it at this price (' + money(j.price) + ')';
+  // chosen: contact details appear, and the reply is final
+  const chosen = v.state === 'chosen';
+  $('chosen').hidden = !chosen;
+  $('replyBlock').hidden = chosen;
+  if (chosen) {
+    $('chosenTitle').textContent = v.first_name + ' chose you. Here is how to reach them.';
+    const box = $('chosenContact'); box.replaceChildren();
+    if (v.customer.phone) box.append(contactLink('Call or text', 'tel:' + v.customer.phone.replace(/\D/g, ''), v.customer.phone));
+    if (v.customer.email) box.append(contactLink('Email', 'mailto:' + v.customer.email, v.customer.email));
+    return;
+  }
+  $('replyTitle').textContent = v.reply.answer ? 'Your reply: ' + replyText(v.reply) : 'Your reply';
+  $('privacy').textContent = v.reply.answer
+    ? 'Reply sent. You can change it until ' + v.first_name + ' chooses a painter. If they choose you, their phone or email shows up on this page.'
+    : 'You see a first name and town only. If ' + v.first_name + ' chooses you, their phone or email shows up on this page, and yours is shared with them.';
+  if (answer === null && v.reply.answer) { answer = v.reply.answer; if (v.reply.answer === 'counter') $('price').value = v.reply.price; $('note').value = v.reply.note || ''; }
+  paintButtons();
+}
+function replyText(r) { return r.answer === 'counter' ? ANSWER_TEXT.counter + ' ' + money(r.price) : ANSWER_TEXT[r.answer]; }
+function paintButtons() {
+  document.querySelectorAll('[data-answer]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.answer === answer)));
+  $('priceField').hidden = answer !== 'counter';
+  $('send').disabled = !answer;
+  $('send').textContent = view && view.reply.answer ? 'Update reply' : 'Send reply';
+}
+document.querySelectorAll('[data-answer]').forEach((b) => { b.onclick = () => { answer = b.dataset.answer; $('msg').hidden = true; paintButtons(); if (answer === 'counter') $('price').focus(); }; });
+$('send').onclick = async () => {
+  const body = { answer, note: $('note').value.trim() };
+  if (answer === 'counter') {
+    body.price = Number($('price').value.replace(/[^0-9.]/g, ''));
+    if (!(body.price >= 50)) { $('msg').textContent = 'Enter your price in dollars.'; $('msg').hidden = false; return; }
+  }
+  $('send').disabled = true; $('msg').hidden = true;
+  try { view = await call('/reply', body); render(); window.scrollTo(0, document.body.scrollHeight); }
+  catch (err) { $('msg').textContent = err.message; $('msg').hidden = false; if (err.status === 409) load(); }
+  finally { $('send').disabled = !answer; }
+};
+async function load(quiet) {
+  try { const next = await call(quiet ? '?peek=1' : ''); if (quiet && view && next.state === view.state) return; view = next; render(); }
+  catch (err) {
+    if (quiet) return;
+    $('loading').hidden = false; $('job').hidden = true;
+    document.querySelector('#loading h1').textContent = err.status === 404 ? 'This link does not work' : 'Could not open the job';
+    $('loadText').textContent = err.status === 404 ? 'Check that you have the whole link. If it was sent a while ago, the request may have been removed.' : err.message;
+  }
+}
+if (!token) { document.querySelector('#loading h1').textContent = 'This link does not work'; $('loadText').textContent = 'The link is missing its code. Open it again from the message you were sent.'; }
+else { load(); timer = setInterval(() => { if (view && view.state === 'open' && !document.hidden) load(true); }, 30000); }
+</script>
+</body>
+</html>
