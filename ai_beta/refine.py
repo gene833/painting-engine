@@ -508,3 +508,59 @@ def refine(rgb, labels, protected):
         pixels_changed=int((labels != before).sum()),
     )
     return labels, encode(labels, locked), stats
+
+
+def fill_removed(labels, region, walls, base):
+    """After an object is taken out of the photo, label what is now visible where it stood.
+
+    labels: current surface ids. region: where the object was (bool). walls: wall masks
+    found in the new photo, one per wall. base: baseboard found in the new photo.
+    Only pixels that had no label are filled; nothing that was already labeled changes.
+    """
+    out = labels.copy()
+    todo = region & (labels == 0)
+    if not todo.any():
+        return out
+    known = [i for i in WALLS if (labels == i).any()]
+    if known:
+        nearest = np.zeros(labels.shape, np.uint8)
+        best = np.full(labels.shape, 1e9, np.float32)
+        for i in known:
+            d = cv2.distanceTransform((labels != i).astype(np.uint8), cv2.DIST_L2, 3)
+            closer = d < best
+            nearest[closer] = i
+            best = np.where(closer, d, best)
+        for wall in walls:
+            take = todo & wall & ~base
+            if not take.any():
+                continue
+            # which existing wall is this? the one it mostly sits on outside the removed area
+            votes = np.bincount(labels[wall & ~region], minlength=10)[1:7]
+            if votes.max() > 0:
+                out[take & (out == 0)] = int(np.argmax(votes)) + 1
+            else:
+                out[take & (out == 0)] = nearest[take & (out == 0)]
+    if (labels == TRIM).any():
+        out[todo & base] = TRIM
+    return out
+
+
+def reclean_region(rgb, labels, protected, region):
+    """Run the outline clean-up, but only let it change the area around a removed object.
+
+    Returns (labels, packed map for the browser). Everything away from the region keeps
+    the labels it had, so earlier work on the rest of the photo is not disturbed.
+    """
+    s = _scale(labels.shape)
+    r = max(2, int(round(5 * s)))
+    reach = int(round(28 * s))
+    near = cv2.dilate(region.astype(np.uint8), np.ones((2 * reach + 1, 2 * reach + 1), np.uint8)) > 0
+    try:
+        cleaned, _, _ = refine(rgb, labels, protected)
+        final = np.where(near, cleaned, labels).astype(np.uint8)
+    except Exception:
+        final = labels.copy()
+    prot = protected.astype(np.uint8)
+    core = cv2.erode(prot, np.ones((4 * r + 1, 4 * r + 1), np.uint8)) > 0
+    final[core] = 0
+    return final, encode(final, core)

@@ -43,7 +43,31 @@ async def main():
         await pg.click("#swatches button:has-text('Clay')")
         assert await pg.evaluate("state.views[0].paint.wall1 + ' ' + state.views[0].paint.wall2") == "#ba806c #526b55"
 
-        await pg.click("#s-studio .btn")
+        # changes to the photo: tap a thing, remove it, undo, then ask in words
+        async def settled():
+            await pg.wait_for_function("!state.editing", timeout=120000)
+        shown = lambda: pg.evaluate("document.getElementById('toast').hidden ? '' : document.getElementById('toastText').textContent")
+        assert await pg.evaluate("state.views[0].objects.map(o => o.kind).sort().join()") == "art,blinds,furniture"
+        await pg.mouse.click(box["x"] + box["width"] * 0.48, box["y"] + box["height"] * 0.74)    # the dresser
+        assert await pg.inner_text("#popName") == "Furniture"
+        await pg.click("#popRemove")
+        await settled()
+        assert await shown() == "Furniture removed"
+        assert await pg.evaluate("state.views[0].objects.some(o => o.kind === 'furniture')") is False
+        spot = "(() => { const v = state.views[0], p = Math.round(v.h * 0.66) * v.w + Math.round(v.w * 0.48); return v.ids[p]; })()"
+        assert await pg.evaluate(spot) == 1                                   # the wall behind it now takes paint
+        await pg.click("#toastUndo")
+        assert await pg.evaluate(spot) == 0 and await pg.evaluate("state.views[0].changes") == 1
+        await pg.fill("#askText", "remove the blinds, keep the pictures")
+        await pg.press("#askText", "Enter")
+        await settled()
+        assert await pg.evaluate("state.views[0].objects.map(o => o.kind).sort().join()") == "art,furniture"
+        assert await pg.evaluate("state.views[0].kept.size") == 1 and await pg.evaluate("state.views[0].changes") == 2
+        await pg.fill("#askText", "add a pool")
+        await pg.press("#askText", "Enter")
+        assert (await shown()).startswith("Try:")                             # only remove and keep are understood
+
+        await pg.click("#s-studio > .btn")
         await hash_is("#questions")
         await pg.click("#qScope button:has-text('Ceiling')")
         await pg.click("#qScope button:has-text('Trim')")

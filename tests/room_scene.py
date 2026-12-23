@@ -14,7 +14,8 @@ def floor_y(x):
     x = np.asarray(x, np.float64)
     return np.where(x <= CORNER, 770 + (650 - 770) * x / CORNER, 650 + (745 - 650) * (x - CORNER) / (W - CORNER))
 
-def build(seed=0, wall_rgb=(201, 196, 182), white_walls=False):
+def build(seed=0, wall_rgb=(201, 196, 182), white_walls=False, blinds=False, skip=()):
+    """skip: any of 'dresser', 'picture', 'blinds' to draw the room without them. prot code 7 marks blinds."""
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:H, 0:W]
     cy, fy = ceil_y(xx), floor_y(xx)
@@ -49,15 +50,24 @@ def build(seed=0, wall_rgb=(201, 196, 182), white_walls=False):
     quad([(150, 250), (400, 285), (400, 500), (150, 520)], val_t=8, color=(251, 251, 249))
     quad([(166, 268), (384, 299), (384, 486), (166, 502)], val_p=1, color=(177, 203, 216))
     # dresser against the left wall, picture and outlet
-    quad([(430, 520), (640, 500), (650, 700), (440, 745)], val_p=2, color=(92, 70, 54))
-    quad([(990, 330), (1080, 318), (1080, 392), (990, 398)], val_p=4, color=(60, 80, 110))
+    if blinds and 'blinds' not in skip:
+        quad([(166, 268), (384, 299), (384, 486), (166, 502)], val_p=7, color=(232, 230, 224))
+        for k in range(9):
+            y0 = 280 + k * 24
+            cv2.line(img, (166, y0), (384, y0 + 22), (205, 203, 196), 3)
+    if 'dresser' not in skip:
+        quad([(430, 520), (640, 500), (650, 700), (440, 745)], val_p=2, color=(92, 70, 54))
+    if 'picture' not in skip:
+        quad([(990, 330), (1080, 318), (1080, 392), (990, 398)], val_p=4, color=(60, 80, 110))
     quad([(60, 600), (74, 598), (74, 620), (60, 622)], val_p=5, color=(250, 250, 248))
     quad([(540, 330), (552, 331), (552, 351), (540, 350)], val_p=5, color=(250, 250, 248))
     # ceiling light
     cv2.circle(img, (560, 80), 34, (255, 252, 240), -1); m = np.zeros((H, W), np.uint8); cv2.circle(m, (560, 80), 34, 1, -1); prot[m > 0] = 3; truth[m > 0] = 0
     # lighting: bright near the window side, soft shadow by the dresser
     light = 1.05 - 0.28 * (xx / W) - 0.10 * (yy / H)
-    sh = np.zeros((H, W), np.float32); cv2.fillPoly(sh, [np.array([(640, 520), (700, 540), (700, 690), (650, 700)], np.int32)], 1.0)
+    sh = np.zeros((H, W), np.float32)
+    if 'dresser' not in skip:
+        cv2.fillPoly(sh, [np.array([(640, 520), (700, 540), (700, 690), (650, 700)], np.int32)], 1.0)
     sh = cv2.GaussianBlur(sh, (0, 0), 12)
     img *= (light * (1 - 0.35 * sh))[:, :, None]
     img = cv2.GaussianBlur(img, (0, 0), 0.9)
@@ -85,7 +95,7 @@ def detector(truth, prot, seed=1, miss_baseboard=True, miss_small=True, amp=4.0,
     rng = np.random.default_rng(seed)
     base = (truth == 8) & (np.mgrid[0:H, 0:W][0] > 560) & ~cv2.dilate(((truth == 9)).astype(np.uint8), np.ones((41, 41), np.uint8)).astype(bool)
     casing = (truth == 8) & ~base
-    parts = {k: [] for k in ("wall", "ceiling", "trim", "door", "window", "furniture", "fixtures")}
+    parts = {k: [] for k in ("wall", "ceiling", "trim", "door", "window", "furniture", "fixtures", "blinds", "art")}
     for wid in (1, 2):
         m = truth == wid
         if miss_baseboard:                      # wall outline runs over the baseboard
@@ -98,8 +108,13 @@ def detector(truth, prot, seed=1, miss_baseboard=True, miss_small=True, amp=4.0,
         parts["trim"].append(wobble(base, rng, amp * 0.5))
     parts["trim"].append(wobble(casing, rng, amp * 0.5))
     parts["door"].append(wobble(truth == 9, rng, amp * 0.6))
-    parts["window"].append(wobble(prot == 1, rng, amp * 0.6))
-    parts["furniture"].append(wobble(prot == 2, rng, amp * 0.7))
+    parts["window"].append(wobble((prot == 1) | (prot == 7), rng, amp * 0.6))
+    if (prot == 7).any():
+        parts["blinds"].append(wobble(prot == 7, rng, amp * 0.5))
+    if (prot == 2).any():
+        parts["furniture"].append(wobble(prot == 2, rng, amp * 0.7))
+    if (prot == 4).any():
+        parts["art"].append(wobble(prot == 4, rng, 1.5))
     parts["fixtures"].append(wobble(prot == 3, rng, amp * 0.5))
     if not miss_small:
         parts["furniture"].append(wobble((prot == 4) | (prot == 5), rng, 1.0))

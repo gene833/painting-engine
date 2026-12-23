@@ -31,24 +31,59 @@ def png_uri(mask):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
 
 
-def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None):
-    """parts_by_prompt: prompt text -> list of boolean masks. edit_image: PIL image the 'edit' returns."""
-    state = {"edits": 0}
+def _marked_region(markup_uri, size):
+    """The area inside the outline drawn on the markup layer."""
+    import cv2
+    layer = Image.open(io.BytesIO(base64.b64decode(markup_uri.split(",", 1)[1])))
+    assert layer.mode == "RGBA" and layer.size == size, "markup must be a transparent PNG the size of the photo"
+    alpha = np.asarray(layer)[:, :, 3]
+    assert alpha.min() == 0, "markup must keep transparent pixels"
+    line = (alpha > 0).astype(np.uint8)
+    contours, _ = cv2.findContours(line, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    region = np.zeros(line.shape, np.uint8)
+    cv2.drawContours(region, contours, -1, 1, thickness=cv2.FILLED)
+    return region > 0
+
+
+def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None, after_removal=None, removed_image=None, refuse_markup=False):
+    """parts_by_prompt: prompt text -> list of boolean masks. edit_image: PIL image the 'edit' returns.
+
+    after_removal: the prompt -> masks answers to give once an object has been removed.
+    removed_image: PIL image of the room without the object; the fake edit copies the marked
+    area from it (or smears the area if none is given).
+    """
+    state = {"edits": 0, "removed": False}
 
     def fake_post(url, headers=None, json=None, timeout=None, allow_redirects=None, **kw):
-        CALLS.append((url, {k: v for k, v in (json or {}).items() if k not in ("image_url", "images")}))
+        CALLS.append((url, {k: v for k, v in (json or {}).items() if k not in ("image_url", "images", "markup")} | ({"markup": True} if (json or {}).get("markup") else {})))
         if "fal.run" in url:
-            masks = parts_by_prompt.get(json["prompt"], [])
+            table = after_removal if (state["removed"] and after_removal is not None) else parts_by_prompt
+            masks = table.get(json["prompt"], [])
             sc = (scores or {}).get(json["prompt"], [0.9] * len(masks))
             return Reply(200, {"masks": [{"url": png_uri(m)} for m in masks], "scores": sc})
         if "api.openai.com" in url:
             state["edits"] += 1
             if refuse_first_edit and state["edits"] == 1:
                 return Reply(404, {"error": {"code": "model_not_found"}})
-            src = edit_image
-            if src is None:
-                raw = base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])
-                src = Image.open(io.BytesIO(raw)).convert("RGB")
+            raw = base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])
+            given = Image.open(io.BytesIO(raw)).convert("RGB")
+            src = edit_image or given
+            if json["prompt"].startswith("Remove"):
+                if json.get("markup"):
+                    if refuse_markup:
+                        return Reply(400, {"error": {"code": "unsupported_parameter"}})
+                    import cv2
+                    region = _marked_region(json["markup"]["image_url"], given.size)
+                    arr = np.array(given)
+                    if removed_image is not None:
+                        arr[region] = np.array(removed_image.resize(given.size))[region]
+                    else:
+                        arr = cv2.inpaint(arr, region.astype(np.uint8), 5, cv2.INPAINT_TELEA)
+                    # like a real edit, the rest of the picture comes back slightly different
+                    src = Image.fromarray(np.clip(arr.astype(np.int16) + 3, 0, 255).astype(np.uint8))
+                elif removed_image is not None:
+                    src = removed_image
+                state["removed"] = True
             if json.get("size"):
                 w, h = map(int, json["size"].split("x"))
                 src = src.resize((w, h))

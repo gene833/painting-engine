@@ -6,7 +6,8 @@ Python backend (`ai_beta/`) that talks to two AI services.
 ## Pages
 
 - `index.html` is the customer flow, one screen at a time: start, photos, AI at work, colors,
-  questions, price. The contractor view is its own screen at `#contractor`, out of the customer's
+  questions, price. On the colors screen a customer can tap a thing in the photo to remove or keep
+  it, use a suggestion button, or type a request such as "remove the blinds". The contractor view is its own screen at `#contractor`, out of the customer's
   path. Contractor rates are saved in the browser and drive the customer's price on that device.
 - `classic.html` is the earlier single-page tester layout, kept as it was: manual outlines, the
   hand-drawn sample room, project import, touch-up-only test, connection check.
@@ -20,7 +21,8 @@ classic page's calculator.
    furniture. The result is requested in the photo's own shape and resized to match it exactly.
 2. **Find surfaces** (`/api/segment`, Fal.ai SAM 3.1). One request per kind of thing: wall, ceiling,
    baseboard, door frame, window frame, crown molding, door, window, furniture, light fixture,
-   picture frame, curtain, electrical outlet.
+   picture frame, curtain, window blinds, electrical outlet. Furniture, pictures, curtains and
+   blinds are also returned one by one, so the page knows what was tapped.
 3. **Clean up the outlines** (`ai_beta/refine.py`, runs on the server, no AI call):
    - closes thin gaps between two surfaces
    - takes trim and cover plates the detector missed back out of the walls
@@ -28,6 +30,12 @@ classic page's calculator.
    - moves outlines the last few pixels onto the photo's own edges
    - sends soft, anti-aliased edges to the browser
 4. **Recolor in the browser.** Colors switch instantly with no further AI calls.
+5. **Remove an object on request** (`/api/edit`). The image model redraws only the area around
+   the object, shown to it with an outline layer. The server blends that area back into the photo,
+   so the rest of the photo is the customer's own pixels. It then looks for the wall and baseboard
+   that became visible and adds them to the outline. Typed requests are read on the page; only the
+   name of the thing ("rug") is sent, and it is used to find the thing, not to instruct the image
+   model.
 
 ## Settings (Railway variables)
 
@@ -37,8 +45,10 @@ classic page's calculator.
 | `FAL_KEY` / `OPENAI_API_KEY` | none | Provider keys. |
 | `OPENAI_IMAGE_MODEL` | `gpt-image-2.6-sunburst` | Touch-up model. Falls back to `gpt-image-2.6-flare` if refused. |
 | `OPENAI_IMAGE_QUALITY` | `high` | Touch-up quality. |
+| `OPENAI_EDIT_MODEL` | `gpt-image-2.6-flare` | Model that redraws the area behind a removed object. |
+| `OPENAI_EDIT_QUALITY` | `high` | Quality for those removals. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
-| `BETA_DAILY_CALLS` | `100` | Daily budget. One photo uses about 20: 7 for the touch-up, 13 for detection. |
+| `BETA_DAILY_CALLS` | `100` | Daily budget. One photo uses 21 (7 touch-up, 14 detection). Each removal uses 9, or 10 when the thing was typed by name. |
 
 The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
@@ -46,7 +56,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 14 checks against a test room with known outlines
+python -m pytest tests -q          # 20 checks against a test room with known outlines
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 ```
@@ -64,3 +74,6 @@ real photo.
 - Wall names (left, right) apply to one photo. The same wall is not matched across photos.
 - The price comes from the customer's answers. Nothing is measured from the photos yet.
 - Sending a job to a painter is not connected. The price screen saves a job file instead.
+- Removals are capped at three per photo by the page only; the server's limit is the daily budget.
+- A removed piece of furniture can leave part of its shadow behind when the shadow reaches past
+  the area that is redrawn.
