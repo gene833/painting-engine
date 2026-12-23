@@ -17,6 +17,9 @@ Python backend (`ai_beta/`) that talks to two AI services.
 Both pages talk to the same backend. The price arithmetic in `index.html` is the same as the
 classic page's calculator.
 
+- `status.html`, `job.html`, `admin.html` (with `match.css`) are the painter-matching pages: the
+  customer's status page, the painter's private job page, and the owner page. See below.
+
 ## How a photo is processed
 
 1. **Touch-up** (`/api/retouch`, OpenAI image edit). Fixes exposure and color, optionally clears
@@ -52,6 +55,40 @@ classic page's calculator.
    Typed requests are read on the page; only the name of the thing ("rug") is sent, and it is used
    to find the thing, not to instruct the image model.
 
+## Connecting a customer with a local painter
+
+After the estimate, the customer can send the job file to up to three painters
+(`ai_beta/match.py`). Pass 1 covers painters the owner has marked Verified.
+
+1. **Customer.** Price screen → zip code → pick up to three Verified painters who cover that zip →
+   first name, town, and a phone or email → a private status page (`status.html#code`).
+2. **Painter.** Each picked painter has a private link (`job.html#code`) to the job file: photos
+   (with the chosen colors, and as the room is), what to paint, colors, room size and the AI
+   estimate. Three replies: do it at this price, do it for another price, or need to see it first,
+   with an optional note. A reply can be changed until the customer chooses.
+3. **Choosing.** The customer sees the replies side by side and chooses one. Only then are
+   contact details shared, both ways, and the job is marked matched. The other painters see that
+   the request is closed.
+4. **Owner.** `admin.html` (owner password): add and edit painters, and a jobs list with each
+   reply and the links to copy.
+
+Rules the server keeps:
+
+- A painter gets first name and town only, until the customer chooses that painter. The server
+  does not send the phone or email to anyone else's page.
+- Links are 32-character random codes in the part of the address after `#`, which browsers do not
+  send to the web host. Nothing can be opened by guessing an id.
+- A request stays open for 30 days. After that, or when the customer withdraws it, the photos
+  are deleted, and so are the contact details unless a painter was chosen.
+- The owner's rates are stripped from the job file before it is stored. Painters see the estimate,
+  not how it was built.
+- Nothing is sent to anyone. Alerts by email or text come in a later pass; until then the owner
+  copies links from the jobs list.
+- Matching is by zip code. Towns are shown to customers but not used for matching yet.
+
+Still to come: the Google top-rated list and the owner's outreach list (pass 2), alerts (pass 3),
+painter stats and price differences by town (pass 4).
+
 ## Settings (Railway variables)
 
 | Variable | Default | What it does |
@@ -63,6 +100,8 @@ classic page's calculator.
 | `OPENAI_EDIT_MODEL` | `gpt-image-2.6-flare` | Model that redraws the area behind a removed object. |
 | `OPENAI_EDIT_QUALITY` | `high` | Quality for those removals. |
 | `OPENAI_REMOVE_MODEL` | same as `OPENAI_IMAGE_MODEL` | Model that redraws the whole photo when furniture is removed. |
+| `DATABASE_URL` | none | PostgreSQL connection for painter matching. On Railway: `${{Postgres.DATABASE_URL}}`. Without it, matching is off and the rest of the app works as before. |
+| `ADMIN_PASSWORD` | none | Owner password for `admin.html`, at least 12 characters. Without it the owner page is off. |
 | `FURNITURE_REMOVAL` | `whole` | `whole` redraws the whole photo for furniture. `patch` goes back to patching the spot, as before V13. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
 | `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 23 (7 touch-up, 16 detection). Patching a flat thing uses 9 (10 when it was typed by name). Removing furniture uses 23, the same as a new photo. |
@@ -73,9 +112,10 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 41 checks against a test room with known outlines
+python -m pytest tests -q          # 54 checks: 41 on a test room with known outlines, 13 on painter matching
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
+python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the

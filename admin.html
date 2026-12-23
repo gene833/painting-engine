@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Owner | Paint Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="match.css">
+</head>
+<body>
+<main class="wide">
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Owner page</span></div>
+
+  <section id="gate" style="max-width:480px">
+    <h1>Owner sign-in</h1>
+    <p class="sub">Painters, jobs and replies. This page is for the owner only.</p>
+    <form id="gateForm" style="margin-top:20px">
+      <label class="field">Owner password<input id="password" type="password" autocomplete="off" required></label>
+      <p class="msg" id="gateMsg" role="alert" hidden></p>
+      <button class="btn" type="submit">Open</button>
+    </form>
+    <p class="fine">The password is not saved on this device. You will be asked again if you reload the page.</p>
+  </section>
+
+  <section id="panel" hidden>
+    <div class="tabs">
+      <button class="btn plain small" type="button" data-tab="painters" aria-pressed="true">Painters</button>
+      <button class="btn plain small" type="button" data-tab="jobs" aria-pressed="false">Jobs</button>
+      <span style="flex-grow:1"></span>
+      <button class="btn text small" type="button" id="refresh">Refresh</button>
+    </div>
+    <p class="msg" id="panelMsg" role="alert" hidden></p>
+
+    <div id="tab-painters">
+      <div class="row" style="justify-content:space-between;margin-top:18px"><h1 style="margin:0">Painters</h1><button class="btn small" type="button" id="addPainter">Add a painter</button></div>
+      <p class="sub">Customers only see painters marked Verified, for the zip codes listed.</p>
+
+      <form class="card" id="painterForm" hidden>
+        <h3 id="formTitle">Add a painter</h3>
+        <div class="grid2" style="margin-top:12px">
+          <label class="field">Business name<input id="f-business" required maxlength="120"></label>
+          <label class="field">Contact name<input id="f-contact" maxlength="80"></label>
+          <label class="field">Phone<input id="f-phone" inputmode="tel" maxlength="40"></label>
+          <label class="field">Email<input id="f-email" type="email" maxlength="160"></label>
+          <label class="field">How they want job alerts<select id="f-alerts"><option value="none">No alerts yet</option><option value="text">Text</option><option value="email">Email</option></select></label>
+          <label class="field">NJ registration number<input id="f-reg_no" maxlength="40"></label>
+          <label class="field">Zip codes covered <small>Separate with commas. Customers are matched by zip.</small><input id="f-zips" inputmode="numeric" placeholder="08520, 08512"></label>
+          <label class="field">Towns covered <small>Shown to customers. Separate with commas.</small><input id="f-towns" placeholder="East Windsor, Hightstown"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="f-insured"> Insurance on file</label>
+        <label class="check"><input type="checkbox" id="f-verified"> Verified (customers can pick them)</label>
+        <label class="check"><input type="checkbox" id="f-active"> Active</label>
+        <label class="field" style="margin-top:8px">Notes <small>Only you see these.</small><textarea id="f-notes" maxlength="2000"></textarea></label>
+        <p class="msg" id="formMsg" role="alert" hidden></p>
+        <div class="row"><button class="btn small" type="submit" id="savePainter">Save</button><button class="btn plain small" type="button" id="cancelPainter">Cancel</button></div>
+      </form>
+
+      <div class="card" style="padding:6px 12px;overflow-x:auto"><table><thead><tr><th>Business</th><th>Covers</th><th>Reach</th><th>Alerts</th><th></th></tr></thead><tbody id="painterRows"></tbody></table></div>
+      <p class="fine">Alerts are not being sent yet. For now, copy a painter’s job link from the Jobs tab and send it yourself.</p>
+    </div>
+
+    <div id="tab-jobs" hidden>
+      <h1 style="margin-top:18px">Jobs</h1>
+      <p class="sub">Newest first. Each painter has their own private link to the job.</p>
+      <div id="jobList"></div>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
+const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const when = (t) => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+let secret = '', painters = [], jobs = [], editing = null;
+
+async function call(path, method, body) {
+  const res = await fetch(API + '/api/match/admin/' + path, { method: method || 'GET', headers: Object.assign({ 'Authorization': 'Bearer ' + secret }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  let d = {};
+  try { d = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = Error(d.error || 'Something went wrong. Try again.'); err.status = res.status; throw err; }
+  return d;
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+function note(id, text) { $(id).textContent = text || ''; $(id).hidden = !text; }
+
+$('gateForm').onsubmit = async (e) => {
+  e.preventDefault(); secret = $('password').value; note('gateMsg', '');
+  try { await loadAll(); $('password').value = ''; $('gate').hidden = true; $('panel').hidden = false; }
+  catch (err) { secret = ''; note('gateMsg', err.status === 503 ? err.message + '. Add the database and the owner password in Railway first.' : err.message); }
+};
+async function loadAll() {
+  painters = (await call('painters')).painters;      // one call first, so a mistyped password counts once
+  jobs = (await call('jobs')).jobs;
+  renderPainters(); renderJobs();
+}
+$('refresh').onclick = async () => { try { note('panelMsg', ''); await loadAll(); } catch (err) { note('panelMsg', err.message); } };
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  $('tab-painters').hidden = b.dataset.tab !== 'painters'; $('tab-jobs').hidden = b.dataset.tab !== 'jobs';
+}; });
+
+// ---------------------------------------------------------------- painters
+function renderPainters() {
+  const host = $('painterRows'); host.replaceChildren();
+  if (!painters.length) { const tr = el('tr'), td = el('td', null, 'No painters yet. Add the first one.'); td.colSpan = 5; tr.append(td); host.append(tr); return; }
+  for (const p of painters) {
+    const tr = el('tr'), name = el('td');
+    name.append(el('strong', null, p.business), document.createElement('br'));
+    name.append(el('span', 'badge' + (p.verified ? '' : ' grey'), p.verified ? 'Verified' : 'Not verified'));
+    if (!p.active) name.append(document.createTextNode(' '), el('span', 'badge grey', 'Paused'));
+    if (p.insured) name.append(document.createTextNode(' '), el('span', 'badge grey', 'Insured'));
+    if (p.reg_no) name.append(document.createTextNode(' '), el('span', 'badge grey', 'Reg. ' + p.reg_no));
+    const covers = el('td', null, [p.zips.join(', '), p.towns.join(', ')].filter(Boolean).join(' · ') || 'Nothing listed');
+    const reach = el('td', null, [p.contact, p.phone, p.email].filter(Boolean).join(' · ') || 'No contact details');
+    const alerts = el('td', null, { none: 'None', text: 'Text', email: 'Email' }[p.alerts]);
+    const act = el('td'), b = el('button', 'btn plain small', 'Edit'); b.type = 'button'; b.onclick = () => openForm(p); act.append(b);
+    tr.append(name, covers, reach, alerts, act); host.append(tr);
+  }
+}
+function openForm(p) {
+  editing = p || null;
+  $('formTitle').textContent = p ? 'Edit ' + p.business : 'Add a painter';
+  for (const k of ['business', 'contact', 'phone', 'email', 'reg_no', 'notes']) $('f-' + k).value = p ? p[k] : '';
+  $('f-alerts').value = p ? p.alerts : 'none';
+  $('f-zips').value = p ? p.zips.join(', ') : ''; $('f-towns').value = p ? p.towns.join(', ') : '';
+  $('f-insured').checked = !!(p && p.insured); $('f-verified').checked = !!(p && p.verified); $('f-active').checked = p ? p.active : true;
+  note('formMsg', ''); $('painterForm').hidden = false; $('painterForm').scrollIntoView({ block: 'start' }); $('f-business').focus();
+}
+$('addPainter').onclick = () => openForm(null);
+$('cancelPainter').onclick = () => { $('painterForm').hidden = true; };
+$('painterForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = { alerts: $('f-alerts').value, zips: $('f-zips').value, towns: $('f-towns').value, insured: $('f-insured').checked, verified: $('f-verified').checked, active: $('f-active').checked };
+  for (const k of ['business', 'contact', 'phone', 'email', 'reg_no', 'notes']) body[k] = $('f-' + k).value;
+  $('savePainter').disabled = true; note('formMsg', '');
+  try {
+    await (editing ? call('painters/' + editing.id, 'PUT', body) : call('painters', 'POST', body));
+    $('painterForm').hidden = true; await loadAll();
+  } catch (err) { note('formMsg', err.message); }
+  finally { $('savePainter').disabled = false; }
+};
+
+// ---------------------------------------------------------------- jobs
+const link = (page, token) => new URL(page, location.href).href.split('#')[0] + '#' + token;
+function copyButton(label, text) {
+  const b = el('button', 'btn plain small', label); b.type = 'button';
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+    catch (e) { const box = el('p', 'copy', text); b.after(box); }
+    setTimeout(() => { b.textContent = label; }, 2000);
+  };
+  return b;
+}
+const STATE = { open: 'Open', matched: 'Matched', cancelled: 'Withdrawn', expired: 'Expired' };
+function replyText(k, ai) {
+  if (!k.answer) return k.opened ? 'Opened ' + when(k.opened) + ', no reply yet' : 'Not opened yet';
+  if (k.answer === 'visit') return 'Needs to see it first';
+  const diff = k.price - ai, pct = ai ? Math.round(diff / ai * 100) : 0;
+  return (k.answer === 'accept' ? 'Accepts the estimate, ' : 'Would do it for ') + money(k.price) + (diff ? ' (' + (diff > 0 ? '+' : '−') + money(Math.abs(diff)) + ', ' + (pct > 0 ? '+' : '') + pct + '%)' : '');
+}
+function renderJobs() {
+  const host = $('jobList'); host.replaceChildren();
+  if (!jobs.length) { host.append(el('p', 'sub', 'No jobs yet. They appear here when a customer sends a request.')); return; }
+  for (const j of jobs) {
+    const card = el('div', 'card'), head = el('div', 'row');
+    head.append(el('h3', null, j.first_name + ', ' + j.town + ' ' + j.zip), el('span', 'badge' + (j.state === 'matched' ? ' dark' : j.state === 'open' ? '' : ' grey'), STATE[j.state]));
+    card.append(head, el('p', 'fine', 'Sent ' + when(j.created) + ' · AI estimate ' + money(j.estimate.price) + ' (' + money(j.estimate.range[0]) + ' to ' + money(j.estimate.range[1]) + ')' + ([j.phone, j.email].filter(Boolean).length ? ' · ' + [j.phone, j.email].filter(Boolean).join(' · ') : '')));
+    const table = el('table'), body = el('tbody');
+    for (const k of j.picks) {
+      const tr = el('tr'), who = el('td');
+      who.append(el('strong', null, k.business));
+      if (k.chosen) who.append(document.createTextNode(' '), el('span', 'badge dark', 'Chosen'));
+      const what = el('td', null, replyText(k, j.estimate.price));
+      if (k.replied) what.append(document.createElement('br'), el('span', 'fine', 'Replied ' + when(k.replied)));
+      if (k.note) what.append(document.createElement('br'), el('span', 'fine', '“' + k.note + '”'));
+      const act = el('td'); act.style.textAlign = 'right'; act.append(copyButton('Copy painter link', link('job.html', k.token)));
+      tr.append(who, what, act); body.append(tr);
+    }
+    table.append(body); card.append(table);
+    const foot = el('div', 'row'); foot.style.marginTop = '10px'; foot.append(copyButton('Copy customer link', link('status.html', j.token)));
+    card.append(foot); host.append(card);
+  }
+}
+</script>
+</body>
+</html>

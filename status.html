@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Your painters | Paint Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="match.css">
+</head>
+<body>
+<main>
+  <div class="bar"><span class="brand">paint studio</span><span class="step" id="stepText">Your painters</span></div>
+
+  <section id="loading"><h1>Opening your request</h1><p class="sub" id="loadText">One moment.</p></section>
+
+  <section id="open" hidden>
+    <h1 id="title"></h1>
+    <p class="sub" id="subtitle"></p>
+    <div class="replies" id="replies"></div>
+    <div class="note">Only the painters you picked can see your project. Nobody calls you until you say so.</div>
+    <div class="card">
+      <p class="eyebrow">Your AI estimate</p>
+      <div class="range" id="estimate"></div>
+      <p class="fine">Before tax. An estimate from your photos and answers. It becomes a price when a painter confirms it. The agreement for the job is between you and the painter.</p>
+    </div>
+    <h2>Keep this page</h2>
+    <p class="sub" style="margin-top:0">Replies show up here. Save the link so you can come back.</p>
+    <div class="stack" style="margin-top:12px">
+      <button class="btn plain" type="button" id="copyLink">Copy my link</button>
+      <p class="copy" id="linkText" hidden></p>
+      <button class="btn text" type="button" id="cancelBtn">Withdraw my request</button>
+    </div>
+    <p class="fine" id="expires"></p>
+  </section>
+
+  <section id="confirm" hidden>
+    <h1 id="confirmTitle"></h1>
+    <p class="sub" id="confirmText"></p>
+    <div class="card" id="confirmReply"></div>
+    <p class="msg" id="confirmMsg" role="alert" hidden></p>
+    <div class="grow" style="min-height:24px"></div>
+    <div class="stack">
+      <button class="btn" type="button" id="confirmYes"></button>
+      <button class="btn text" type="button" id="confirmNo">Not yet</button>
+    </div>
+    <p class="fine">The other painters will see that this request is closed. They never get your phone or email.</p>
+  </section>
+
+  <section id="matched" hidden>
+    <h1 id="matchedTitle"></h1>
+    <p class="sub" id="matchedText"></p>
+    <div class="stack" id="matchedContact" style="margin-top:16px"></div>
+    <div class="card" id="matchedReply"></div>
+    <p class="fine">They now have the phone or email you gave. The agreement for the job is between you and the painter: agree the final price, dates and details with them directly, in writing.</p>
+  </section>
+
+  <section id="closed" hidden>
+    <h1 id="closedTitle"></h1>
+    <p class="sub" id="closedText"></p>
+    <a class="btn" href="./" style="margin-top:20px">Start a new room</a>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
+const token = (location.hash || '').replace(/^#/, '');
+const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+let view = null, picked = null, seen = -1;
+
+async function call(path, body) {
+  const res = await fetch(API + '/api/match/jobs/' + encodeURIComponent(token) + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  let d = {};
+  try { d = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = Error(d.error || 'Something went wrong. Try again.'); err.status = res.status; throw err; }
+  return d;
+}
+function show(name) { for (const s of ['loading', 'open', 'confirm', 'matched', 'closed']) $(s).hidden = s !== name; window.scrollTo(0, 0); }
+const answerText = (r) => r.answer === 'accept' ? 'Will do it at the estimate' : r.answer === 'counter' ? 'Would do it for' : r.answer === 'visit' ? 'Needs to see it first' : '';
+function replyCard(k, withButton) {
+  const card = document.createElement('div'); card.className = 'reply' + (k.answer ? '' : ' waiting');
+  const name = document.createElement('strong'); name.textContent = k.business; card.append(name);
+  if (k.verified) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Verified'; b.style.alignSelf = 'flex-start'; card.append(b); }
+  const a = document.createElement('span'); a.className = 'answer';
+  if (!k.answer) { a.textContent = k.opened ? 'Opened your project. No reply yet.' : 'No reply yet.'; card.append(a); return card; }
+  a.textContent = answerText(k); card.append(a);
+  if (k.price) { const p = document.createElement('span'); p.className = 'price'; p.textContent = money(k.price); card.append(p); }
+  if (k.note) { const n = document.createElement('span'); n.className = 'words'; n.textContent = k.note; card.append(n); }
+  if (withButton) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = 'Choose';
+    b.setAttribute('aria-label', 'Choose ' + k.business);
+    b.onclick = () => { picked = k; renderConfirm(); };
+    card.append(b);
+  }
+  return card;
+}
+function render() {
+  const v = view;
+  if (v.state === 'matched' && v.matched) {
+    const m = v.matched;
+    $('matchedTitle').textContent = 'You chose ' + m.business;
+    $('matchedText').textContent = (m.contact ? m.contact + ' at ' + m.business : m.business) + ' has your details and can reach out. You can also contact them now.';
+    const box = $('matchedContact'); box.replaceChildren();
+    const link = (label, href, text) => { const a = document.createElement('a'); a.className = 'btn plain'; a.href = href; a.textContent = label + ': ' + text; box.append(a); };
+    if (m.phone) link('Call or text', 'tel:' + m.phone.replace(/\D/g, ''), m.phone);
+    if (m.email) link('Email', 'mailto:' + m.email, m.email);
+    const r = $('matchedReply'); r.replaceChildren(replyCard(m, false)); r.firstChild.style.border = '0'; r.firstChild.style.padding = '0';
+    $('stepText').textContent = 'Matched';
+    return show('matched');
+  }
+  if (v.state !== 'open') {
+    $('closedTitle').textContent = v.state === 'cancelled' ? 'Request withdrawn' : 'This request has closed';
+    $('closedText').textContent = v.state === 'cancelled' ? 'The painters can no longer see your project, and your contact details were removed.' : 'Requests stay open for 30 days. Your photos and contact details were removed.';
+    return show('closed');
+  }
+  const replied = v.picks.filter((k) => k.answer).length;
+  $('title').textContent = replied ? (replied === 1 ? '1 reply so far' : replied + ' replies so far') : 'Sent to ' + (v.picks.length === 1 ? '1 painter' : v.picks.length + ' painters');
+  $('subtitle').textContent = replied ? 'Compare them side by side. Choose one when you are ready, and only then do you swap contact details.' : 'Replies will appear here. You do not need to do anything yet.';
+  const host = $('replies'); host.replaceChildren(...v.picks.map((k) => replyCard(k, true)));
+  $('estimate').textContent = money(v.estimate.range[0]) + ' to ' + money(v.estimate.range[1]);
+  $('expires').textContent = 'This request stays open until ' + new Date(v.expires).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
+  if (seen >= 0 && replied > seen) document.title = '(' + replied + ') New reply | Paint Studio';
+  seen = replied;
+  if ($('confirm').hidden) show('open');
+}
+function renderConfirm() {
+  const k = picked;
+  $('confirmTitle').textContent = 'Choose ' + k.business + '?';
+  $('confirmText').textContent = 'They get the phone or email you gave, and you get theirs. This closes your request with the other painters.';
+  const r = $('confirmReply'); r.replaceChildren(replyCard(k, false)); r.firstChild.style.border = '0'; r.firstChild.style.padding = '0';
+  $('confirmYes').textContent = 'Yes, share my details with ' + k.business;
+  $('confirmMsg').hidden = true;
+  show('confirm');
+}
+$('confirmNo').onclick = () => { picked = null; show('open'); };
+$('confirmYes').onclick = async () => {
+  $('confirmYes').disabled = true;
+  try { view = await call('/choose', { pick: picked.id }); picked = null; $('confirm').hidden = true; render(); }
+  catch (err) { $('confirmMsg').textContent = err.message; $('confirmMsg').hidden = false; }
+  finally { $('confirmYes').disabled = false; }
+};
+$('copyLink').onclick = async () => {
+  try { await navigator.clipboard.writeText(location.href); $('copyLink').textContent = 'Link copied'; }
+  catch (e) { $('linkText').textContent = location.href; $('linkText').hidden = false; }
+  setTimeout(() => { $('copyLink').textContent = 'Copy my link'; }, 2500);
+};
+// Withdrawing takes two taps, so one stray tap cannot do it.
+let sure = 0;
+$('cancelBtn').onclick = async () => {
+  if (Date.now() - sure > 5000) { sure = Date.now(); $('cancelBtn').textContent = 'Tap again to withdraw. Painters will stop seeing your project.'; setTimeout(() => { $('cancelBtn').textContent = 'Withdraw my request'; }, 5000); return; }
+  try { view = await call('/cancel', {}); render(); } catch (err) { $('expires').textContent = err.message; }
+};
+async function load(quiet) {
+  try { view = await call(''); render(); }
+  catch (err) {
+    if (quiet) return;
+    document.querySelector('#loading h1').textContent = err.status === 404 ? 'This link does not work' : 'Could not open your request';
+    $('loadText').textContent = err.status === 404 ? 'Check that you have the whole link.' : err.message;
+    show('loading');
+  }
+}
+window.addEventListener('focus', () => { document.title = 'Your painters | Paint Studio'; });
+if (!token) { document.querySelector('#loading h1').textContent = 'This link does not work'; $('loadText').textContent = 'The link is missing its code.'; }
+else { load(); setInterval(() => { if (view && view.state === 'open' && !document.hidden && $('confirm').hidden) load(true); }, 20000); }
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 
     python tests/run_local.py            then open http://localhost:8765
     access code: local-test-access-code-000000
+    owner page:  http://localhost:8765/admin.html   password: local-owner-password
 
 The stand-ins only know the built-in test room (tests/room.jpg is written on start).
 """
@@ -11,6 +12,10 @@ sys.path.insert(0, os.path.dirname(here)); sys.path.insert(0, here)
 os.environ.setdefault("BETA_ACCESS_TOKEN", "local-test-access-code-000000")
 os.environ.setdefault("FAL_KEY", "stand-in"); os.environ.setdefault("OPENAI_API_KEY", "stand-in")
 os.environ.setdefault("BETA_DAILY_CALLS", "500")   # local stand-ins cost nothing
+# painter matching: a throwaway database and an owner password for this machine only
+import tempfile
+os.environ.setdefault("DATABASE_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(prefix="paint-match-"), "match.db"))
+os.environ.setdefault("ADMIN_PASSWORD", "local-owner-password")
 from PIL import Image
 import fake_providers as F, room_scene as scene
 from ai_beta import app as A
