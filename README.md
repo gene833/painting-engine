@@ -35,14 +35,22 @@ classic page's calculator.
    - moves outlines the last few pixels onto the photo's own edges
    - sends soft, anti-aliased edges to the browser
 4. **Recolor in the browser.** Colors switch instantly with no further AI calls.
-5. **Remove an object on request** (`/api/edit`). The image model redraws only the area around
-   the object, shown to it with an outline layer. The server blends that area back into the photo,
-   so the rest of the photo is the customer's own pixels. Anything that is to stay keeps its own
-   pixels even inside that area. It then looks for the wall and baseboard that became visible and
-   adds them to the outline, and evens out the light on the wall where the object stood, so its
-   shadow and any off-tone fill do not show through the paint as a patch. Typed requests are read on the page; only the
-   name of the thing ("rug") is sent, and it is used to find the thing, not to instruct the image
-   model.
+5. **Remove things on request** (`/api/edit`). There are two methods, chosen by what is removed.
+   - **Furniture, or a big thing asked for by name: the whole photo is redrawn.** The image model
+     gets the photo with the selected pieces outlined and is told to remove them with everything
+     on or attached to them (bedding, lamps, what stands on them), and to keep the rest of the
+     room as it is. The result replaces the photo, and the photo is then analyzed again from
+     scratch (step 3), so walls and the list of things match the new picture. Paint stays on the
+     wall it was on, and Keep marks are carried over by kind and place. "Empty the room" is the
+     same step without outlines: everything movable goes.
+   - **Flat things on a wall (pictures, blinds, curtains, a TV): only that spot is patched.** The
+     model redraws the area around the thing, the server blends that area back so the rest of the
+     photo is the customer's own pixels, anything that is to stay keeps its own pixels, the wall
+     and baseboard that became visible are added to the outline, and the wall light is evened out
+     where the thing was.
+
+   Typed requests are read on the page; only the name of the thing ("rug") is sent, and it is used
+   to find the thing, not to instruct the image model.
 
 ## Settings (Railway variables)
 
@@ -54,8 +62,10 @@ classic page's calculator.
 | `OPENAI_IMAGE_QUALITY` | `high` | Touch-up quality. |
 | `OPENAI_EDIT_MODEL` | `gpt-image-2.6-flare` | Model that redraws the area behind a removed object. |
 | `OPENAI_EDIT_QUALITY` | `high` | Quality for those removals. |
+| `OPENAI_REMOVE_MODEL` | same as `OPENAI_IMAGE_MODEL` | Model that redraws the whole photo when furniture is removed. |
+| `FURNITURE_REMOVAL` | `whole` | `whole` redraws the whole photo for furniture. `patch` goes back to patching the spot, as before V13. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
-| `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 23 (7 touch-up, 16 detection). Each removal uses 9, or 10 when the thing was typed by name. |
+| `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 23 (7 touch-up, 16 detection). Patching a flat thing uses 9 (10 when it was typed by name). Removing furniture uses 23, the same as a new photo. |
 
 The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
@@ -63,7 +73,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 32 checks against a test room with known outlines
+python -m pytest tests -q          # 41 checks against a test room with known outlines
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 ```
@@ -82,6 +92,8 @@ real photo.
 - The price comes from the customer's answers. Nothing is measured from the photos yet.
 - Sending a job to a painter is not connected. The price screen saves a job file instead.
 - Removals are capped at three per photo by the page only; the server's limit is the daily budget.
+- A whole-photo redraw is the model's picture of the room, not the customer's pixels: small details
+  away from the removed pieces can shift, and each further redraw adds to that.
 - After a removal the wall is evened out, but the floor is not: a shadow or an off-tone patch can
   stay on the floor where a piece stood.
 - Wall evening goes by the untouched part of the same wall. A wall that was almost entirely

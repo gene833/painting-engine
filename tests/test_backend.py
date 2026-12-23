@@ -217,6 +217,14 @@ def test_curves_are_left_alone():
     assert changed.sum() < 600 and (not changed.any() or d[changed].max() <= 2.0)
 
 
+@pytest.fixture
+def patch_method(monkeypatch):
+    """The patch method of removal: only the spot around the thing is redrawn. It is how flat
+    things on a wall are removed, and FURNITURE_REMOVAL=patch makes the server use it for
+    furniture too (the way it worked before the whole-photo method)."""
+    monkeypatch.setenv("FURNITURE_REMOVAL", "patch")
+
+
 def prompts_full(truth, prot, **kw):
     """Every kind the detector looks for, including the removable objects."""
     p = scene.detector(truth, prot, **kw)
@@ -257,7 +265,7 @@ def test_segment_lists_tappable_objects(furnished, monkeypatch):
     assert (layers[:, :, 1][prot == 3] == 255).mean() > 0.9                   # the ceiling light is protected, not removable
 
 
-def test_remove_object_changes_only_that_area_and_opens_the_wall(furnished, monkeypatch):
+def test_remove_object_changes_only_that_area_and_opens_the_wall(furnished, monkeypatch, patch_method):
     import cv2
     img, truth, prot, bare_img, bare_truth, bare_prot = furnished
     after = prompts_full(bare_truth, bare_prot, miss_baseboard=False)
@@ -324,7 +332,7 @@ def test_named_things_are_found_or_politely_refused(furnished, monkeypatch):
     assert e["removed"] == [dresser["id"]] and e["what"] == "dresser"
 
 
-def test_removal_falls_back_when_outline_layer_is_refused(furnished, monkeypatch):
+def test_removal_falls_back_when_outline_layer_is_refused(furnished, monkeypatch, patch_method):
     img, truth, prot, bare_img, bare_truth, bare_prot = furnished
     d = analyzed(img, truth, prot, monkeypatch, after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img), refuse_markup=True)
     dresser = next(o for o in d["objects"] if o["kind"] == "furniture")
@@ -368,7 +376,7 @@ def test_things_on_furniture_are_part_of_it(loaded, monkeypatch, sees_tv):
     assert piece["box"][1] < 385 / scene.H                                    # its box now reaches the top of the TV
 
 
-def test_removing_furniture_takes_what_sits_on_it(loaded, monkeypatch):
+def test_removing_furniture_takes_what_sits_on_it(loaded, monkeypatch, patch_method):
     (img, truth, prot), (bare_img, bare_truth, bare_prot), _ = loaded
     monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False), after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img)))
     c = A.app.test_client()
@@ -475,7 +483,7 @@ def png_uri(arr):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
 
 
-def test_wall_is_even_after_furniture_is_removed(loaded, monkeypatch):
+def test_wall_is_even_after_furniture_is_removed(loaded, monkeypatch, patch_method):
     """The dresser's shadow on the wall and an off-tone fill must not be left as a shade."""
     import cv2
     (img, truth, prot), (bare_img, bare_truth, bare_prot), _ = loaded
@@ -548,7 +556,7 @@ def test_gaps_in_a_wall_are_filled_only_when_they_are_plain_wall():
     assert (out[240:, :] == 0).all()                                           # the floor in the redrawn area stays unpainted
 
 
-def test_what_stays_keeps_its_pixels_and_loose_bits_go(monkeypatch):
+def test_what_stays_keeps_its_pixels_and_loose_bits_go(monkeypatch, patch_method):
     """Hand-made photo: remove a cabinet; the stool beside it must come back untouched even though
     it is inside the redrawn area, and a bit that was only loosely counted with the stool goes."""
     h, w = 480, 640
@@ -587,7 +595,7 @@ def test_what_stays_keeps_its_pixels_and_loose_bits_go(monkeypatch):
     assert (final[core(stool)] == 0).all()
 
 
-def test_several_kinds_of_thing_go_in_one_edit(monkeypatch):
+def test_several_kinds_of_thing_go_in_one_edit(monkeypatch, patch_method):
     img, truth, prot = scene.build(blinds=True)
     bare_img, bare_truth, bare_prot = scene.build(blinds=True, skip=("dresser", "picture", "blinds"))
     monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False), after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img)))
@@ -611,6 +619,126 @@ def test_several_kinds_of_thing_go_in_one_edit(monkeypatch):
         assert (final[behind] == wall).mean() > 0.93, code
 
 
+def _whole_setup(loaded, monkeypatch, **fake):
+    (img, truth, prot), (bare_img, bare_truth, bare_prot), _ = loaded
+    monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False), after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img), **fake))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    base = {"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "kinds": {str(o["id"]): o["kind"] for o in d["objects"]}, "consent": True}
+    return c, d, base
+
+
+def test_furniture_is_removed_by_redrawing_the_whole_photo(loaded, monkeypatch):
+    (img, truth, prot), (bare_img, bare_truth, bare_prot), _ = loaded
+    c, d, base = _whole_setup(loaded, monkeypatch)
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    used = A.COUNTER["calls"]
+    F.CALLS.clear()
+    r = c.post("/api/edit", json={**base, "remove": [piece["id"]]}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    e = r.get_json()
+    assert e["whole"] is True and e["mask_format"] == 2 and e["removed"] == [piece["id"]]
+    sent = [body for u, body in F.CALLS if "openai" in u]
+    assert len(sent) == 1 and sent[0].get("markup") and sent[0]["model"] == "gpt-image-2.6-sunburst" and sent[0]["size"] == A.edit_size(scene.W, scene.H)
+    assert sent[0]["prompt"].startswith("Edit this exact photograph of a room. Remove the things marked with a red outline, together with everything that is on, in or attached to them")
+    assert sorted(body["prompt"] for u, body in F.CALLS if "fal.run" in u) == sorted(A.PROMPTS.values())     # the new photo is analyzed in full
+    assert A.COUNTER["calls"] - used == 7 + len(A.PROMPTS)
+    after = decode(e["photo"]).astype(int)
+    assert np.abs(after - bare_img.astype(int)).mean() < 4                     # the whole picture is the redrawn room
+    assert sorted(o["kind"] for o in e["objects"]) == ["art", "blinds"]        # what is left was found afresh
+    layers = decode(e["object_map"])
+    assert sorted(int(i) for i in np.unique(layers[:, :, 0]) if i) == sorted(o["id"] for o in e["objects"])
+    final = hard(decode(e["labels"]))
+    was = np.isin(prot, (2, 8, 9))
+    assert (final[was & (bare_truth == 1)] == 1).mean() > 0.97                 # wall behind the dresser, TV and lamp takes paint
+    assert (final[was & (bare_prot == 6)] == 0).mean() > 0.97                  # the floor does not
+    assert e["same_walls"] == {"1": 1, "2": 2}
+
+
+def test_flat_things_are_still_patched(loaded, monkeypatch):
+    c, d, base = _whole_setup(loaded, monkeypatch)
+    picture = next(o for o in d["objects"] if o["kind"] == "art")
+    used = A.COUNTER["calls"]
+    F.CALLS.clear()
+    r = c.post("/api/edit", json={**base, "remove": [picture["id"]]}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    e = r.get_json()
+    assert "whole" not in e and "objects" not in e
+    sent = [body for u, body in F.CALLS if "openai" in u]
+    assert len(sent) == 1 and sent[0]["prompt"].startswith("Remove everything inside the red outline")
+    assert sorted(body["prompt"] for u, body in F.CALLS if "fal.run" in u) == ["baseboard", "wall"] and A.COUNTER["calls"] - used == 9
+
+
+def test_a_picture_selected_with_furniture_goes_in_the_same_redraw(loaded, monkeypatch):
+    c, d, base = _whole_setup(loaded, monkeypatch)
+    ids = [o["id"] for o in d["objects"] if o["kind"] in ("art", "furniture")]
+    F.CALLS.clear()
+    e = c.post("/api/edit", json={**base, "remove": ids}, headers=AUTH).get_json()
+    assert e["whole"] is True and len([1 for u, _ in F.CALLS if "openai" in u]) == 1
+
+
+def test_empty_the_room(loaded, monkeypatch):
+    c, d, base = _whole_setup(loaded, monkeypatch)
+    F.CALLS.clear()
+    r = c.post("/api/edit", json={**base, "empty": True}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    e = r.get_json()
+    sent = [body for u, body in F.CALLS if "openai" in u]
+    assert len(sent) == 1 and not sent[0].get("markup")
+    assert sent[0]["prompt"].startswith("Edit this exact photograph of a room. Remove all movable furniture, rugs, lamps, plants, wall art and decor")
+    assert e["whole"] is True and "furniture" not in [o["kind"] for o in e["objects"]]
+
+
+def test_whole_photo_removal_is_refused_up_front_when_the_budget_cannot_cover_it(loaded, monkeypatch):
+    c, d, base = _whole_setup(loaded, monkeypatch)
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    monkeypatch.setenv("BETA_DAILY_CALLS", str(A.COUNTER["calls"] + 12))       # enough for a patch, not for a redraw plus a fresh analysis
+    F.CALLS.clear()
+    used = A.COUNTER["calls"]
+    r = c.post("/api/edit", json={**base, "remove": [piece["id"]]}, headers=AUTH)
+    assert r.status_code == 429 and not F.CALLS and A.COUNTER["calls"] == used
+
+
+def test_whole_photo_removal_falls_back_to_words_then_to_the_plain_model(loaded, monkeypatch):
+    c, d, base = _whole_setup(loaded, monkeypatch, refuse_markup=True)
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    F.CALLS.clear()
+    r = c.post("/api/edit", json={**base, "remove": [piece["id"]]}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    sent = [body for u, body in F.CALLS if "openai" in u]
+    assert len(sent) == 2 and sent[0].get("markup") and not sent[1].get("markup")
+    assert sent[1]["prompt"].startswith("Edit this exact photograph of a room. Remove the furniture in the lower center of the photo, together with everything that is on, in or attached to it")
+
+
+def test_a_big_thing_asked_for_by_name_is_redrawn_too(loaded, monkeypatch):
+    (img, truth, prot), (bare_img, bare_truth, bare_prot), _ = loaded
+    table = prompts_full(truth, prot, miss_baseboard=False)
+    table["dresser"] = [prot == 2]
+    monkeypatch.setattr(A.requests, "post", F.make(table, after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img)))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    e = c.post("/api/edit", json={"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "find": "dresser", "consent": True}, headers=AUTH).get_json()
+    assert e["whole"] is True and e["what"] == "dresser" and "furniture" not in [o["kind"] for o in e["objects"]]
+
+
+def test_redraw_that_loses_the_walls_changes_nothing(loaded, monkeypatch):
+    (img, truth, prot), (bare_img, _, _), _ = loaded
+    monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False), after_removal={}, removed_image=Image.fromarray(bare_img)))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    r = c.post("/api/edit", json={"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "remove": [piece["id"]], "kinds": {str(piece["id"]): "furniture"}, "consent": True}, headers=AUTH)
+    assert r.status_code == 422 and "walls could not be found again" in r.get_json()["error"]
+
+
+def test_paint_follows_walls_that_get_renumbered():
+    old = np.zeros((100, 400), np.uint8); old[:, :200] = 1; old[:, 200:] = 2
+    new = np.zeros((100, 400), np.uint8); new[:, :90] = 1; new[:, 90:200] = 2; new[:, 200:] = 3     # a wall that was hidden now shows
+    assert A.same_walls(old, new) == {"1": 1, "2": 1, "3": 2}
+    new[:, 200:] = 0; new[:, 300:] = 4; old[:, 300:] = 0                       # a wall with nothing under it before has no match
+    assert "4" not in A.same_walls(old, new)
+
+
 def test_edit_guards(furnished, monkeypatch):
     img, truth, prot = furnished[:3]
     d = analyzed(img, truth, prot, monkeypatch)
@@ -630,6 +758,6 @@ def test_edit_guards(furnished, monkeypatch):
 
 def test_health(monkeypatch):
     d = A.app.test_client().get("/healthz").get_json()
-    assert d["version"] == "12.0" and d["mask_cleanup"] is True
+    assert d["version"] == "13.0" and d["mask_cleanup"] is True
     monkeypatch.delenv("BETA_DAILY_CALLS", raising=False)
     assert A.app.test_client().get("/healthz").get_json()["daily_limit"] == 300

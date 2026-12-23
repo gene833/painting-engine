@@ -69,6 +69,18 @@ RETOUCH = ("Retouch this exact photograph of a room the way a professional real-
 RETOUCH_KEEP = " Remove only small loose clutter such as cords, papers and items left on the floor. Leave all furniture exactly where it is."
 RETOUCH_EMPTY = (" Remove all movable furniture, rugs, wall art and decor so the room is empty, and rebuild the wall, baseboard and floor that were hidden behind them so they continue naturally. "
                  "Keep everything built in: doors, windows, casings, baseboards, closets, radiators, vents, outlets, switches and ceiling lights.")
+# Furniture is taken out by redrawing the whole photo: the model decides what belongs to a piece
+# (bedding, lamps, what stands on it) and rebuilds the floor and wall as one picture.
+SAME_ROOM = ("Everything else stays exactly as it is, in the same place with the same shape, size and color: the camera position, framing and perspective, "
+             "every wall, corner, ceiling line, window, door, casing, baseboard, outlet, vent and light fixture, and every other piece of furniture and decoration. "
+             "Do not add anything. Do not change the color of the walls, ceiling or trim.")
+REBUILD = ("Show what would be behind and under them: continue the walls, baseboards, floor, rugs, windows and trim naturally, matching the color, texture and light of the room. ")
+REMOVE_WHOLE = ("Edit this exact photograph of a room. Remove the things marked with a red outline, together with everything that is on, in or attached to them "
+                "(bedding, pillows, cushions, lamps, plants and objects standing on them) and the shadows they cast. " + REBUILD + SAME_ROOM + " The red outline must not appear in the result.")
+REMOVE_WHOLE_PLAIN = ("Edit this exact photograph of a room. Remove the {what} in the {where} of the photo, together with everything that is on, in or attached to it "
+                      "(bedding, pillows, cushions, lamps, plants and objects standing on it) and the shadows it casts. " + REBUILD + SAME_ROOM)
+EMPTY_ROOM = ("Edit this exact photograph of a room. Remove all movable furniture, rugs, lamps, plants, wall art and decor so the room is empty, with the shadows they cast. " + REBUILD +
+              "Keep everything built in: doors, windows with their blinds and curtains, casings, baseboards, closets, radiators, vents, outlets, switches and ceiling lights. " + SAME_ROOM)
 
 
 def cleanup_enabled():
@@ -98,7 +110,7 @@ def classic():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="12.0", daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="13.0", daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -119,6 +131,13 @@ def reserve(units):
             return False
         COUNTER["calls"] += units
         return True
+
+def can_afford(units):
+    """True if `units` more would fit in today's budget. Nothing is reserved."""
+    with LOCK:
+        day = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        used = COUNTER["calls"] if COUNTER["day"] == day else 0
+        return used + units <= daily_limit()
 
 def clean_input():
     j = request.get_json(silent=True)
@@ -495,25 +514,31 @@ def where_in_photo(region):
     return "center" if (row, col) == ("middle", "center") else f"{row} {col}" if row != "middle" else f"{col} side"
 
 
-def erase_with_ai(im, region, what):
-    """Ask the image model to take out what is in `region`. Returns the model's whole picture, sized to match."""
-    s = max(im.size) / 1280
+def outline_layer(mask, size):
+    """Transparent layer with a red line around `mask`, for showing the model where."""
+    s = max(size) / 1280
     line = max(3, int(round(4 * s)))
-    edge = cv2.morphologyEx(region.astype(np.uint8), cv2.MORPH_GRADIENT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * line + 1, 2 * line + 1))) > 0
-    layer = np.zeros(region.shape + (4,), np.uint8)
+    edge = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_GRADIENT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * line + 1, 2 * line + 1))) > 0
+    layer = np.zeros(mask.shape + (4,), np.uint8)
     layer[edge] = (255, 0, 0, 255)
-    model, quality = os.getenv("OPENAI_EDIT_MODEL", FALLBACK_EDIT_MODEL), os.getenv("OPENAI_EDIT_QUALITY", "high")
-    # First show the model where with an outline layer; if that is refused, describe where in words.
-    tries = [({"markup": {"image_url": data_uri(Image.fromarray(layer, "RGBA"), "PNG")}}, ERASE), ({}, ERASE_PLAIN.format(what=what, where=where_in_photo(region)))]
+    return {"image_url": data_uri(Image.fromarray(layer, "RGBA"), "PNG")}
+
+
+def ask_image_model(im, tries):
+    """Send the photo to the image model. tries: dicts with model, quality, prompt, and optionally
+    markup and exact (ask for the photo's own shape). A refused model or setting moves on to the
+    next try; billing, key and rate problems do not. Returns the model's picture, sized to match."""
     r = None
-    for n, (extra, prompt) in enumerate(tries):
-        body = {"model": model, "images": [{"image_url": data_uri(im, "JPEG")}], "prompt": prompt, "store": False, "quality": quality, "output_format": "jpeg", "n": 1, **extra}
-        size = edit_size(*im.size)
+    for n, t in enumerate(tries):
+        body = {"model": t["model"], "images": [{"image_url": data_uri(im, "JPEG")}], "prompt": t["prompt"], "store": False, "quality": t["quality"], "output_format": "jpeg", "n": 1}
+        if t.get("markup"):
+            body["markup"] = t["markup"]
+        size = edit_size(*im.size) if t.get("exact", True) else None
         if size:
             body["size"] = size
         r = requests.post(EDIT_ENDPOINT, headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]}, json=body, timeout=(10, 165), allow_redirects=False)
         if r.status_code in (400, 403, 404) and n + 1 < len(tries):
-            app.logger.warning("OpenAI removal with outline layer refused (HTTP %s); retrying with a description", r.status_code)
+            app.logger.warning("OpenAI removal try %d refused (HTTP %s); trying the next way", n + 1, r.status_code)
             continue
         break
     r.raise_for_status()
@@ -522,6 +547,69 @@ def erase_with_ai(im, region, what):
         if abs((result.width / result.height) / (im.width / im.height) - 1) > .03:
             raise MaskValidationError("The edit came back a different shape")
         return np.asarray(result.resize(im.size, Image.Resampling.LANCZOS), dtype=np.uint8)
+
+
+def erase_with_ai(im, region, what):
+    """Patch method: ask the image model to take out what is in `region`. Returns the model's whole picture."""
+    model, quality = os.getenv("OPENAI_EDIT_MODEL", FALLBACK_EDIT_MODEL), os.getenv("OPENAI_EDIT_QUALITY", "high")
+    # First show the model where with an outline layer; if that is refused, describe where in words.
+    return ask_image_model(im, [
+        {"model": model, "quality": quality, "prompt": ERASE, "markup": outline_layer(region, im.size)},
+        {"model": model, "quality": quality, "prompt": ERASE_PLAIN.format(what=what, where=where_in_photo(region))},
+    ])
+
+
+def places(mask):
+    """Where the separate things in `mask` are, in words: 'lower left, center and right'."""
+    count, comp, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    big = sorted(range(1, count), key=lambda c: -stats[c, cv2.CC_STAT_AREA])[:5]
+    words = []
+    for c in big:
+        w = where_in_photo(comp == c)
+        if w not in words:
+            words.append(w)
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1] if words else "middle"
+
+
+def redraw_without(im, target, what, empty=False):
+    """Whole-photo method: the model redraws the room without the marked things (or empty)."""
+    model = os.getenv("OPENAI_REMOVE_MODEL") or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-sunburst")
+    quality = os.getenv("OPENAI_IMAGE_QUALITY", "high")
+    if empty:
+        tries = [{"model": model, "quality": quality, "prompt": EMPTY_ROOM}]
+        plain = EMPTY_ROOM
+    else:
+        s = max(im.size) / 1280
+        # one loop around each thing, with nothing left inside it, and a little room for its edge
+        contours, _ = cv2.findContours(target.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        solid = np.zeros(target.shape, np.uint8)
+        cv2.drawContours(solid, contours, -1, 1, thickness=cv2.FILLED)
+        grow = max(3, int(round(12 * s)))
+        solid = cv2.dilate(solid, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))) > 0
+        plain = REMOVE_WHOLE_PLAIN.format(what=what, where=places(target))
+        tries = [{"model": model, "quality": quality, "prompt": REMOVE_WHOLE, "markup": outline_layer(solid, im.size)},
+                 {"model": model, "quality": quality, "prompt": plain}]
+    if (model, quality) != (FALLBACK_EDIT_MODEL, "medium"):
+        tries.append({"model": FALLBACK_EDIT_MODEL, "quality": "medium", "prompt": plain, "exact": False})     # the plainest request, known to work
+    return ask_image_model(im, tries)
+
+
+def same_walls(old, new):
+    """Which wall in the old outline each wall in the new one is: {new id: old id}.
+
+    After a whole-photo change the walls are found afresh and may be numbered differently
+    (a wall that was hidden can appear). The page uses this to keep paint on the right walls.
+    """
+    out = {}
+    for k in range(1, 7):
+        here = new == k
+        n = np.count_nonzero(here)
+        if not n:
+            continue
+        votes = np.bincount(old[here], minlength=10)[1:7]
+        if votes.max() >= .3 * n:
+            out[str(k)] = int(np.argmax(votes)) + 1
+    return out
 
 
 def error(message, code):
@@ -549,6 +637,46 @@ def provider_failure(provider, exc):
     app.logger.warning("%s connection error: %s", provider, type(exc).__name__)
     return error(f"{provider} connection failed or response was not valid JSON.", 502)
 
+def analyze(im, encoded):
+    """Find the surfaces and the things in a photo: everything the page needs to paint it.
+
+    Reserves its own share of the daily budget (one per wall attempt, one per other detection).
+    """
+    attempts = []
+    walls = []
+    for prompt, endpoint in (("wall", FAL_ENDPOINT), ("interior wall", FAL_ENDPOINT), ("wall", "https://fal.run/fal-ai/sam-3/image")):
+        if not reserve(1):
+            raise MaskValidationError("Private beta daily usage limit reached")
+        walls, _, diagnostic = segment("wall", encoded, im.size, prompt, endpoint)
+        attempts.append(diagnostic)
+        if walls:
+            break
+    if not walls:
+        summary = "; ".join(f"{d['prompt']}: {d['returned']} returned, {d['retained']} usable" for d in attempts)
+        raise MaskValidationError("No usable wall mask after fallback attempts (" + summary + ")")
+    others = [k for k in PROMPTS if k != "wall"]
+    if not reserve(len(others)):
+        raise MaskValidationError("Private beta daily usage limit reached")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {k: pool.submit(segment_optional, k, encoded, im.size) for k in others}
+        found = {k: f.result() for k, f in futures.items()}
+    parts = {k: v[0] for k, v in found.items()}
+    missed = [v[2] for k, v in found.items() if v[2] and k not in SUPPORT_KINDS]
+    # Unsure detections of baseboard and casing still keep wall paint off that spot:
+    # they sit at a wall's edge, where being wrong costs a thin sliver at most.
+    # Unsure objects and crown molding are ignored; a wrong guess there would
+    # leave a bare patch or band in the middle of a wall.
+    guards = [m for k in ("trim", "door_trim", "window_trim") for m in found[k][1]]
+    parts["wall"] = walls
+    parts["trim"] = [m for k in TRIM_KINDS for m in parts.pop(k)]
+    mask, quality, fmt, plain = compose_masks(parts, im.size, guards, im)
+    quality["wall_attempts"] = attempts
+    quality["wall_model"] = endpoint.rsplit("/", 2)[-2]
+    warnings_out = ["Could not check for: " + ", ".join(missed) + ". Look closely at those before trusting the preview."] if missed else []
+    object_map, objects = object_layers(parts, guards, (im.height, im.width), plain)
+    return {"mask": mask, "mask_format": fmt, "labels": plain, "object_map": object_map, "objects": objects, "quality": quality, "warnings": warnings_out, "model": endpoint.removeprefix("https://fal.run/")}
+
+
 @app.route("/api/segment", methods=["POST", "OPTIONS"])
 def segmentation():
     if request.method == "OPTIONS":
@@ -562,39 +690,8 @@ def segmentation():
     try:
         im = clean_input()
         encoded = data_uri(im, "JPEG")
-        attempts = []
-        walls = []
-        for prompt, endpoint in (("wall", FAL_ENDPOINT), ("interior wall", FAL_ENDPOINT), ("wall", "https://fal.run/fal-ai/sam-3/image")):
-            if not reserve(1):
-                raise MaskValidationError("Private beta daily usage limit reached")
-            walls, _, diagnostic = segment("wall", encoded, im.size, prompt, endpoint)
-            attempts.append(diagnostic)
-            if walls:
-                break
-        if not walls:
-            summary = "; ".join(f"{d['prompt']}: {d['returned']} returned, {d['retained']} usable" for d in attempts)
-            raise MaskValidationError("No usable wall mask after fallback attempts (" + summary + ")")
-        others = [k for k in PROMPTS if k != "wall"]
-        if not reserve(len(others)):
-            raise MaskValidationError("Private beta daily usage limit reached")
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            futures = {k: pool.submit(segment_optional, k, encoded, im.size) for k in others}
-            found = {k: f.result() for k, f in futures.items()}
-        parts = {k: v[0] for k, v in found.items()}
-        missed = [v[2] for k, v in found.items() if v[2] and k not in SUPPORT_KINDS]
-        # Unsure detections of baseboard and casing still keep wall paint off that spot:
-        # they sit at a wall's edge, where being wrong costs a thin sliver at most.
-        # Unsure objects and crown molding are ignored; a wrong guess there would
-        # leave a bare patch or band in the middle of a wall.
-        guards = [m for k in ("trim", "door_trim", "window_trim") for m in found[k][1]]
-        parts["wall"] = walls
-        parts["trim"] = [m for k in TRIM_KINDS for m in parts.pop(k)]
-        mask, quality, fmt, plain = compose_masks(parts, im.size, guards, im)
-        quality["wall_attempts"] = attempts
-        quality["wall_model"] = endpoint.rsplit("/", 2)[-2]
-        warnings_out = ["Could not check for: " + ", ".join(missed) + ". Look closely at those before trusting the preview."] if missed else []
-        object_map, objects = object_layers(parts, guards, (im.height, im.width), plain)
-        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), mask_format=fmt, labels=data_uri(plain), object_map=data_uri(object_map), objects=objects, quality=quality, warnings=warnings_out, model=endpoint.removeprefix("https://fal.run/"), note="Review boundaries before using. Wall identities apply to this photograph only.")
+        found = analyze(im, encoded)
+        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(found["mask"]), mask_format=found["mask_format"], labels=data_uri(found["labels"]), object_map=data_uri(found["object_map"]), objects=found["objects"], quality=found["quality"], warnings=found["warnings"], model=found["model"], note="Review boundaries before using. Wall identities apply to this photograph only.")
     except requests.RequestException as exc:
         return provider_failure("Fal.ai", exc)
     except MaskValidationError as exc:
@@ -695,7 +792,15 @@ def edit():
         encoded = data_uri(im, "JPEG")
         remove, find = j.get("remove"), j.get("find")
         kinds = j.get("kinds") if isinstance(j.get("kinds"), dict) else {}
-        if isinstance(find, str) and find.strip():
+        kind_of = lambda i: str(kinds.get(str(i), ""))
+        empty = j.get("empty") is True
+        named = False
+        if empty:
+            # Everything movable goes; the model is not shown outlines, it clears the room itself.
+            removed_ids = [int(i) for i in np.unique(obj_ids) if i]
+            target = obj_ids > 0
+            what, window_behind, described = "room", np.zeros(shape, bool), "furniture"
+        elif isinstance(find, str) and find.strip():
             # A thing the customer named that was not in our list: look for it, then remove it.
             noun = re.sub(r"\s+", " ", find.strip().lower())
             if not re.fullmatch(r"[a-z][a-z '\-]{1,29}", noun) or len(noun.split()) > 4:
@@ -711,7 +816,7 @@ def edit():
                 raise MaskValidationError("That is part of the room itself, so it cannot be removed")
             # objects we already knew about that this covers are gone too
             removed_ids = [int(i) for i in np.unique(obj_ids[target]) if i and np.count_nonzero((obj_ids == i) & target) >= .6 * np.count_nonzero(obj_ids == i)]
-            what, window_behind, described = noun, np.zeros(shape, bool), noun
+            what, window_behind, described, named = noun, np.zeros(shape, bool), noun, True
         elif isinstance(remove, list) and remove and all(isinstance(i, int) and 1 <= i <= 60 for i in remove):
             removed_ids = sorted(set(remove))
             target = np.isin(obj_ids, removed_ids)
@@ -725,6 +830,24 @@ def edit():
             described = " and the ".join(sorted(words[n] for n in names if n in words)) or words["furniture"]
         else:
             raise MaskValidationError("Nothing to remove was named")
+        # Furniture, and anything big that was asked for by name, is taken out by redrawing the whole
+        # photo; flat things on a wall (pictures, blinds, curtains, a TV) by patching just that spot.
+        furniture = any(kind_of(i) == "furniture" for i in removed_ids)
+        if empty or (os.getenv("FURNITURE_REMOVAL", "whole").strip().lower() != "patch" and (furniture or (named and float(target.mean()) >= .02))):
+            if not can_afford(7 + len(PROMPTS)):
+                return error("Beta daily usage limit reached", 429)
+            reserve(7)
+            stage = "OpenAI request"
+            words = {"furniture": "furniture", "art": "picture on the wall", "curtain": "curtains", "blinds": "window blinds", "tv": "television"}
+            listed = described if named else " and the ".join(sorted({words[kind_of(i)] for i in removed_ids if kind_of(i) in words})) or "furniture"
+            photo = Image.fromarray(redraw_without(im, target, listed, empty))
+            stage = "outline"
+            sent = data_uri(photo, "JPEG")
+            found = analyze(photo, sent)
+            fresh = np.asarray(found["labels"])
+            return jsonify(photo=sent, mask=data_uri(found["mask"]), mask_format=found["mask_format"], labels=data_uri(found["labels"]), object_map=data_uri(found["object_map"]), objects=found["objects"],
+                           removed=removed_ids, what=what, whole=True, same_walls=same_walls(labels, fresh), newly_paintable=round(float(((fresh > 0) & (labels == 0)).mean()), 4),
+                           warnings=found["warnings"], note="AI redrew the photo without the removed things. Treat it as a sketch.")
         s = max(size) / 1280
 
         def margin_around(mask):
@@ -802,7 +925,7 @@ def edit():
     except requests.RequestException as exc:
         return provider_failure("OpenAI" if stage == "OpenAI request" else "Fal.ai", exc)
     except MaskValidationError as exc:
-        return error(str(exc), 422)
+        return error(str(exc) if stage != "outline" else f"The room was redrawn, but its walls could not be found again ({exc}). Nothing was changed.", 422)
     except (ValueError, binascii.Error, OSError, KeyError, Image.DecompressionBombWarning) as exc:
         app.logger.warning("Edit validation stage=%s type=%s", stage, type(exc).__name__)
         return error("The photo or its outline could not be read. Try again." if stage == "input" else f"The edit failed at {stage}.", 422 if stage == "input" else 502)
