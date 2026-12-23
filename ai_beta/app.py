@@ -51,7 +51,7 @@ def index():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="7.4", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="8.0", segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def authorized():
     secret = os.getenv("BETA_ACCESS_TOKEN", "")
@@ -220,15 +220,16 @@ def compose_masks(parts, size):
         walls = [union(walls, shape)]
     for i, mask in enumerate(walls, 1):
         labels[mask & ~ceiling & ~trim & ~doors & ~block] = i
-    labels[ceiling & ~wall & ~trim & ~doors & ~block] = 7
+    labels[ceiling & ~trim & ~doors & ~block] = 7
     labels[trim & ~block] = 8
     labels[doors & ~trim & ~block] = 9
     labels[block] = 0
-    # Remove one pixel of uncertain boundary from broad wall/ceiling regions.
+    # Preserve continuous shared wall/ceiling joints rather than eroding both sides.
+    # Fill tiny holes only inside isolated detected regions, never across protected objects.
     for k in range(1, 8):
         inside = labels == k
-        inner = np.asarray(Image.fromarray((inside * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3))) > 0
-        labels[inside & ~inner] = 0
+        closed = np.asarray(Image.fromarray((inside * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))) > 0
+        labels[closed & (labels == 0) & ~block & ~trim & ~doors & (wall if k <= 6 else ceiling)] = k
     cover = np.count_nonzero((labels >= 1) & (labels <= 6)) / (w*h)
     if cover < .015 and len(walls) > 1:
         # A single combined wall region avoids removing thin seams between instances.
