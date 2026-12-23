@@ -98,7 +98,9 @@ label.btn:focus-within{outline:2px solid var(--brand);outline-offset:2px}
 .sw i{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;border:1px solid rgba(0,0,0,.14);font-style:normal;font-size:22px;color:var(--muted);background:#fff}
 .sw[aria-pressed=true] i,.sw[data-on=true] i{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--ink)}
 
-.frame canvas.hl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;max-height:none}
+.frame canvas.hl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;max-height:none;animation:hlIn .18s ease-out}
+@keyframes hlIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.frame canvas.hl{animation:none}}
 .veil{position:absolute;inset:0;background:rgba(29,42,38,.38);display:flex;align-items:center;justify-content:center;line-height:1.3}
 .veil span{padding:12px 18px;border-radius:14px;background:#fff;font-size:15px;font-weight:600}
 .pop{position:absolute;left:10px;right:10px;bottom:10px;padding:8px 8px 8px 16px;border-radius:18px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.22);display:flex;align-items:center;gap:8px;line-height:1.3}
@@ -159,7 +161,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V11</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V11.1</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -347,6 +349,7 @@ const state = {
   wallColorName: '',
   busy: false,
   sel: null,           // object whose Remove / Keep choice is open
+  marked: false,       // true while the picked wall (or ceiling, trim, doors) is outlined on the photo
   toast: null,         // { text, undo } shown over the photo
   editing: null,       // what the AI is doing to the photo right now, or null
   answers: { scope: { walls: true, ceiling: false, trim: false, doors: false }, mover: 'me', buyer: 'painter', size: 'medium', exact: false, sheen: 'Eggshell' },
@@ -523,7 +526,7 @@ async function analyze() {
   if (denied) { workEnd('That access code was not accepted', 'Check the code and try again. Nothing was sent for processing.', [], ['workBack'], true); $('workBack').textContent = 'Back to start'; $('workBack').onclick = () => go('start'); return; }
   $('workBack').textContent = 'Back to photos'; $('workBack').onclick = () => go('photos');
   if (!views.length) { workEnd('We could not prepare that room', 'Nothing was changed. You can try again or pick different photos.', failures, ['workRetry', 'workBack'], true); return; }
-  state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = ''; state.sel = null; state.toast = null;
+  state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = ''; state.sel = null; state.marked = false; state.toast = null;
   const all = notes.concat(failures);
   if (!all.length) { go('studio', false, true); return; }
   workEnd(views.length === total ? 'Your room is ready' : views.length + ' of ' + total + ' photos are ready', 'A few things to know before you look:', all, ['workNext']);
@@ -648,26 +651,26 @@ function setColor(hex, name) {
   } else {                                    // ceiling, trim and doors are the same in every photo
     for (const a of state.views) { a.applied.add(KEYS.indexOf(key)); a.paint[key] = hex; }
   }
-  state.before = false; state.toast = null;
+  state.before = false; state.toast = null; state.marked = false;
   renderStudio();
 }
 function renderStudio() {
   const v = state.views[state.view]; if (!v) return;
   const list = surfaceList(v);
-  if (!list.some((s) => s[0] === state.surface)) state.surface = 'all';
+  if (!list.some((s) => s[0] === state.surface)) { state.surface = 'all'; state.marked = false; }
   $('beforeBtn').setAttribute('aria-pressed', String(state.before));
   $('beforeImg').hidden = !state.before; if (state.before) $('beforeImg').src = v.original;
   const thumbs = $('thumbs'); thumbs.hidden = state.views.length < 2; thumbs.replaceChildren();
   if (state.views.length > 1) state.views.forEach((a, i) => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'thumb'; b.setAttribute('aria-pressed', String(i === state.view)); b.setAttribute('aria-label', 'Photo ' + (i + 1));
     const im = document.createElement('img'); im.src = a.original; im.alt = ''; b.append(im);
-    b.onclick = () => { if (state.editing) return; state.view = i; state.before = false; state.sel = null; state.toast = null; renderStudio(); };
+    b.onclick = () => { if (state.editing) return; state.view = i; state.before = false; state.sel = null; state.marked = false; state.toast = null; renderStudio(); };
     thumbs.append(b);
   });
   const surfaces = $('surfaces'); surfaces.replaceChildren();
   for (const [key, label] of list) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', String(key === state.surface));
-    b.onclick = () => { state.surface = key; renderStudio(); };
+    b.onclick = () => { state.surface = key; state.marked = true; state.sel = null; state.before = false; renderStudio(); };
     surfaces.append(b);
   }
   const active = currentColor(v), sw = $('swatches'); sw.replaceChildren();
@@ -683,8 +686,8 @@ function renderStudio() {
   pick.oninput = (e) => setColor(e.target.value, '');
   custom.append(plus, 'Custom', pick); sw.append(custom);
   const painted = state.views.some((a) => a.applied.size);
-  const label = (list.find((s) => s[0] === state.surface) || list[0])[1].toLowerCase();
-  $('studioHint').textContent = state.before ? 'This is your original photo.' : painted ? 'Painting: ' + label + '. Pick another color any time.' : 'Pick a color to see it on your walls.';
+  const picked = (list.find((s) => s[0] === state.surface) || list[0])[1], label = picked.toLowerCase();
+  $('studioHint').textContent = state.before ? 'This is your original photo.' : state.marked && !state.sel ? picked + ' selected. Now pick a color.' : painted ? 'Painting: ' + label + '. Pick another color any time.' : 'Pick a color to see it on your walls.';
   renderChanges(v);
   draw();
 }
@@ -696,13 +699,14 @@ canvas.addEventListener('click', (e) => {
   if (x < 0 || y < 0 || x >= v.w || y >= v.h) return;
   if (state.editing) return;
   const thing = v.objIds ? v.objIds[y * v.w + x] : 0;
-  if (thing && canChange(v) && v.objects.some((o) => o.id === thing)) { state.sel = state.sel === thing ? null : thing; state.toast = null; renderStudio(); return; }
+  if (thing && canChange(v) && v.objects.some((o) => o.id === thing)) { state.sel = state.sel === thing ? null : thing; state.marked = false; state.toast = null; renderStudio(); return; }
   const id = v.ids[y * v.w + x];
   if (!id) { if (state.sel) { state.sel = null; renderStudio(); } return; }
   state.sel = null;
   const key = KEYS[id];
   // With a single wall there is no "just that one" to pick, so it stays on All walls.
   state.surface = /^wall/.test(key) && wallNames(v).length < 2 ? 'all' : key;
+  state.marked = true;                        // outlined until another one is tapped or a color is chosen
   renderStudio();
 });
 
@@ -796,11 +800,83 @@ async function ask(text) {
   }
   renderStudio();
 }
+let hlShown = null;                            // what the layer over the photo shows now, so it is only redrawn on a change
 function highlight(v, id) {
-  const hl = $('hl'); hl.hidden = !id; if (!id) return;
+  const hl = $('hl'); hl.hidden = !id; if (!id) { hlShown = null; return; }
+  if (hlShown && hlShown.v === v && hlShown.what === 'thing' + id) return;
+  hlShown = { v, what: 'thing' + id };
   hl.width = v.w; hl.height = v.h;
   const im = new ImageData(v.w, v.h), d = im.data;
   for (let p = 0, n = v.w * v.h; p < n; p++) if (v.objIds[p] === id) { const k = p * 4; d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 95; }
+  hl.getContext('2d').putImageData(im, 0, 0);
+}
+// Groups of touching pixels with the given value that are smaller than `limit` are flipped,
+// which fills small holes (outlets, switch plates) or drops stray specks. Groups that reach
+// the edge of the photo are left alone when `keepEdge` is set.
+function flipSmall(mask, w, h, value, limit, keepEdge) {
+  const n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n);
+  for (let start = 0; start < n; start++) {
+    if (seen[start] || mask[start] !== value) continue;
+    let top = 0, count = 0, edge = false; stack[top++] = start; seen[start] = 1;
+    while (top > count) {
+      const p = stack[count++], x = p % w;
+      if (x === 0 || x === w - 1 || p < w || p >= n - w) edge = true;
+      if (x > 0 && !seen[p - 1] && mask[p - 1] === value) { seen[p - 1] = 1; stack[top++] = p - 1; }
+      if (x < w - 1 && !seen[p + 1] && mask[p + 1] === value) { seen[p + 1] = 1; stack[top++] = p + 1; }
+      if (p >= w && !seen[p - w] && mask[p - w] === value) { seen[p - w] = 1; stack[top++] = p - w; }
+      if (p < n - w && !seen[p + w] && mask[p + w] === value) { seen[p + w] = 1; stack[top++] = p + w; }
+    }
+    if (count < limit && !(keepEdge && edge)) for (let k = 0; k < count; k++) mask[stack[k]] = 1 - value;
+  }
+}
+// Draws a border just inside the picked surface: a white line with a thin dark edge on each
+// side, so it shows on light and dark walls alike. Nothing is drawn over the middle of the wall.
+function outlineSurface(v) {
+  const hl = $('hl'), key = state.surface;
+  const want = new Uint8Array(10);
+  if (key === 'all') { for (let id = 1; id <= 6; id++) want[id] = 1; } else want[KEYS.indexOf(key)] = 1;
+  const shownWidth = canvas.getBoundingClientRect().width || 390;
+  const unit = Math.max(1, v.w / shownWidth);                  // photo pixels per screen pixel
+  const what = 'surface' + key + ':' + Math.round(unit * 4);
+  hl.hidden = false;
+  if (hlShown && hlShown.v === v && hlShown.what === what) return;
+  hlShown = { v, what };
+  const w = v.w, h = v.h, n = w * h, mask = new Uint8Array(n);
+  for (let p = 0; p < n; p++) mask[p] = want[v.ids[p]];
+  flipSmall(mask, w, h, 0, Math.round(n * 0.0025), true);      // small holes inside the surface
+  flipSmall(mask, w, h, 1, Math.round(n * 0.0003), false);     // stray specks of it
+  // distance from each pixel of the surface to its edge, in thirds of a pixel
+  const far = 60000, d = new Uint16Array(n);
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
+    if (!mask[p]) continue;
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { d[p] = 3; continue; }
+    let m = far;
+    if (d[p - 1] + 3 < m) m = d[p - 1] + 3;
+    if (d[p - w] + 3 < m) m = d[p - w] + 3;
+    if (d[p - w - 1] + 4 < m) m = d[p - w - 1] + 4;
+    if (d[p - w + 1] + 4 < m) m = d[p - w + 1] + 4;
+    d[p] = m;
+  }
+  for (let y = h - 2, p; y > 0; y--) for (let x = w - 2; x > 0; x--) {
+    p = y * w + x; if (!mask[p]) continue;
+    let m = d[p];
+    if (d[p + 1] + 3 < m) m = d[p + 1] + 3;
+    if (d[p + w] + 3 < m) m = d[p + w] + 3;
+    if (d[p + w + 1] + 4 < m) m = d[p + w + 1] + 4;
+    if (d[p + w - 1] + 4 < m) m = d[p + w - 1] + 4;
+    d[p] = m;
+  }
+  const dark = 1 * unit, white = 2.5 * unit, total = dark * 2 + white;   // widths on screen: 1, 2.5 and 1
+  const clamp = (t) => t < 0 ? 0 : t > 1 ? 1 : t;
+  hl.width = w; hl.height = h;
+  const im = new ImageData(w, h), px = im.data;
+  for (let p = 0; p < n; p++) {
+    if (!mask[p]) continue;
+    const t = d[p] / 3 - 0.5; if (t > total + 1) continue;
+    const light = clamp(t - dark + 0.5) * clamp(dark + white - t + 0.5), edge = clamp(total - t + 0.5), k = p * 4;
+    px[k] = 29 + 226 * light; px[k + 1] = 42 + 213 * light; px[k + 2] = 38 + 217 * light;
+    px[k + 3] = 255 * edge * (0.62 + 0.36 * light);
+  }
   hl.getContext('2d').putImageData(im, 0, 0);
 }
 function renderChanges(v) {
@@ -824,7 +900,7 @@ function renderChanges(v) {
   const sel = ok && !busy && !state.before ? v.objects.find((o) => o.id === state.sel) : null;
   $('pop').hidden = !sel;
   if (sel) { $('popName').textContent = sel.name; $('popRemove').disabled = !changesLeft(v); $('popKeep').setAttribute('aria-pressed', String(v.kept.has(sel.id))); $('popKeep').textContent = v.kept.has(sel.id) ? 'Kept' : 'Keep'; }
-  highlight(v, sel ? sel.id : 0);
+  if (!sel && state.marked && !busy && !state.before) outlineSurface(v); else highlight(v, sel ? sel.id : 0);
   const t = state.toast;
   $('toast').hidden = !t || !!sel || busy || state.before;
   if (t) { $('toastText').textContent = t.text; $('toastUndo').hidden = !(t.undo && v.undo); }

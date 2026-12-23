@@ -40,7 +40,23 @@ async def main():
         box = await pg.locator("#canvas").bounding_box()
         await pg.mouse.click(box["x"] + box["width"] * 0.45, box["y"] + box["height"] * 0.30)   # the left wall
         assert await pressed("#surfaces") == ["Left wall"]
+        # the tapped wall is outlined: a line along its edge, nothing over its middle or on the other wall
+        outline = """(() => { const hl = document.getElementById('hl'); if (hl.hidden) return null;
+          const v = state.views[0], d = hl.getContext('2d').getImageData(0, 0, v.w, v.h).data; let on = 0, stray = 0;
+          for (let p = 0; p < v.w * v.h; p++) if (d[p * 4 + 3] > 40) { on++; if (v.ids[p] !== 1 && v.ids[p] !== 0) stray++; }
+          const at = (fx, fy) => d[(Math.round(fy * v.h) * v.w + Math.round(fx * v.w)) * 4 + 3];
+          return { share: on / (v.w * v.h), stray, middle: at(0.45, 0.30) }; })()"""
+        line = await pg.evaluate(outline)
+        assert line and 0.02 < line["share"] < 0.12 and line["stray"] == 0 and line["middle"] == 0, line
+        assert await pg.inner_text("#studioHint") == "Left wall selected. Now pick a color."
+        await pg.mouse.click(box["x"] + box["width"] * 0.92, box["y"] + box["height"] * 0.25)   # the right wall takes the outline
+        assert await pressed("#surfaces") == ["Right wall"] and (await pg.evaluate(outline))["stray"] > 0
+        await pg.mouse.click(box["x"] + box["width"] * 0.45, box["y"] + box["height"] * 0.30)   # back to the left wall
         await pg.click("#swatches button:has-text('Clay')")
+        assert await pg.evaluate(outline) is None                             # choosing a color ends the outline
+        await pg.click("#surfaces button:has-text('Ceiling')")               # the buttons under the photo outline their surface too
+        assert await pg.evaluate(outline) is not None
+        await pg.click("#surfaces button:has-text('Left wall')")
         assert await pg.evaluate("state.views[0].paint.wall1 + ' ' + state.views[0].paint.wall2") == "#ba806c #526b55"
 
         # changes to the photo: tap a thing, remove it, undo, then ask in words
