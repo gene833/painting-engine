@@ -161,7 +161,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V11.1</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V11.2</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -717,12 +717,14 @@ const KIND_TEXT = {
   blinds: ['Remove blinds', 'Removing the blinds', 'Blinds removed', 'The blinds'],
   curtain: ['Remove curtains', 'Removing the curtains', 'Curtains removed', 'The curtains'],
   furniture: ['Clear the furniture', 'Clearing the furniture', 'Furniture cleared', 'The furniture'],
-  art: ['Remove pictures', 'Removing the pictures', 'Pictures removed', 'The pictures']
+  art: ['Remove pictures', 'Removing the pictures', 'Pictures removed', 'The pictures'],
+  tv: ['Remove the TV', 'Removing the TV', 'TV removed', 'The TV']
 };
 const KIND_WORDS = [
   ['blinds', /\b(blinds?|shades?|shutters?)\b/],
   ['curtain', /\b(curtains?|drapes?|drapery)\b/],
   ['art', /\b(paintings?|pictures?|art|artwork|frames?|posters?|photos?)\b/],
+  ['tv', /\b(tvs?|televisions?|flat ?screens?)\b/],
   ['furniture', /\b(furniture|sofa|couch|chairs?|tables?|beds?|dresser|desk|cabinet|shelf|shelves|bookcase|nightstand|ottoman|recliner|loveseat|sectional|bench|stool)\b/]
 ];
 const canChange = (v) => !!(v && v.labelsData && v.objectMapData);
@@ -755,7 +757,9 @@ function removeKind(kind) {
 }
 function removeOne(id) {
   const o = state.views[state.view].objects.find((x) => x.id === id); if (!o) return;
-  return applyEdit({ remove: [id], kinds: { [id]: o.kind } }, 'Removing the ' + o.name.toLowerCase(), o.name + ' removed');
+  const name = o.kind === 'tv' ? 'TV' : o.name.toLowerCase();
+  // Furniture comes out together with whatever is sitting on it; the highlight shows both.
+  return applyEdit({ remove: [id], kinds: { [id]: o.kind } }, 'Removing the ' + name, o.name + ' removed');
 }
 function undoChange() {
   const i = state.view, v = state.views[i]; if (!v || !v.undo || state.editing) return;
@@ -794,7 +798,7 @@ async function ask(text) {
     if (ofKind.length && !open.length) say('Those are marked to keep. Tap one to change that.');
     else if (oneOfSeveral) say('There are ' + open.length + ' pictures. Tap the one you mean, or say remove the pictures.');
     else if (open.length && !named) ok = await removeKind(a.kind);
-    else if (a.noun.length >= 2) ok = await applyEdit({ find: a.noun }, 'Looking for the ' + a.noun, 'Removed the ' + a.noun);
+    else if (a.noun.length >= 2) { const shown = /^tvs?$/.test(a.noun) ? 'TV' : a.noun; ok = await applyEdit({ find: a.noun }, 'Looking for the ' + shown, 'Removed the ' + shown); }
     else say('Tap the thing in the photo, or name it.');
     if (!ok) break;
   }

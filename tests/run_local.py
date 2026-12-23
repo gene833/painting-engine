@@ -15,14 +15,14 @@ from PIL import Image
 import fake_providers as F, room_scene as scene
 from ai_beta import app as A
 
-img, truth, prot = scene.build(blinds=True)
+img, truth, prot = scene.build(blinds=True, on_top=True)      # a TV and a lamp stand on the dresser
 Image.fromarray(img).save(os.path.join(here, "room.jpg"), quality=92)
 
 
 def answers(t, pr):
     p = scene.detector(t, pr, miss_baseboard=True, leak_small=False, amp=6.0)
     return {"wall": p["wall"], "ceiling": p["ceiling"], "baseboard": p["trim"][:-1], "door frame": p["trim"][-1:], "door": p["door"], "window": p["window"],
-            "furniture": p["furniture"], "light fixture": p["fixtures"], "window blinds": p["blinds"], "picture frame": p["art"]}
+            "furniture": p["furniture"], "light fixture": p["fixtures"], "window blinds": p["blinds"], "picture frame": p["art"], "television": p["tv"], "floor": p["floor"]}
 
 
 class Room:
@@ -35,10 +35,12 @@ class Room:
     def room(self, gone):
         key = tuple(sorted(gone))
         if key not in self.rooms:
-            bare_img, t, pr = scene.build(blinds=True, skip=key)
+            bare_img, t, pr = scene.build(blinds=True, on_top=True, skip=key)
             table = answers(t, pr)
             if "dresser" not in gone:
                 table["dresser"] = table["furniture"]
+                if "tv" not in gone:
+                    table["tv"] = [pr == 8]              # found when asked for by name, not on the first look
             self.rooms[key] = (Image.fromarray(bare_img), table)
         return self.rooms[key]
 
@@ -52,6 +54,8 @@ class Room:
         gone = set()
         if arr[prot == 2].mean() > 105:                                           # dark dresser no longer there
             gone.add("dresser")
+        if arr[prot == 8].mean() > 90:                                            # dark TV no longer there
+            gone.add("tv")
         if arr[prot == 4].mean() > 105:                                           # dark picture no longer there
             gone.add("picture")
         if (arr[prot == 7][:, 2] - arr[prot == 7][:, 0]).mean() > 15:             # blue glass showing instead of grey blinds
@@ -69,7 +73,7 @@ class Room:
             given = Image.open(io.BytesIO(base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])))
             if given.size == (prot.shape[1], prot.shape[0]):
                 region = F._marked_region(json["markup"]["image_url"], given.size)
-                for name, code in (("dresser", 2), ("picture", 4), ("blinds", 7)):  # which object is inside the outline
+                for name, code in (("dresser", 2), ("picture", 4), ("blinds", 7), ("tv", 8)):  # which object is inside the outline
                     if (region & (prot == code)).sum() > 0.5 * (prot == code).sum():
                         gone = gone | {name}
         return F.make({}, removed_image=self.room(gone)[0])(url, headers=headers, json=json, **kw)

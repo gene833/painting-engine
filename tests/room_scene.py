@@ -14,8 +14,10 @@ def floor_y(x):
     x = np.asarray(x, np.float64)
     return np.where(x <= CORNER, 770 + (650 - 770) * x / CORNER, 650 + (745 - 650) * (x - CORNER) / (W - CORNER))
 
-def build(seed=0, wall_rgb=(201, 196, 182), white_walls=False, blinds=False, skip=()):
-    """skip: any of 'dresser', 'picture', 'blinds' to draw the room without them. prot code 7 marks blinds."""
+def build(seed=0, wall_rgb=(201, 196, 182), white_walls=False, blinds=False, skip=(), on_top=False):
+    """skip: any of 'dresser', 'picture', 'blinds', 'tv' to draw the room without them. prot code 7 marks blinds.
+
+    on_top: a TV on short feet (prot 8) and a table lamp (prot 9) stand on the dresser. They go when the dresser goes."""
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:H, 0:W]
     cy, fy = ceil_y(xx), floor_y(xx)
@@ -57,6 +59,13 @@ def build(seed=0, wall_rgb=(201, 196, 182), white_walls=False, blinds=False, ski
             cv2.line(img, (166, y0), (384, y0 + 22), (205, 203, 196), 3)
     if 'dresser' not in skip:
         quad([(430, 520), (640, 500), (650, 700), (440, 745)], val_p=2, color=(92, 70, 54))
+    if on_top and 'dresser' not in skip:
+        if 'tv' not in skip:
+            quad([(452, 392), (566, 382), (566, 490), (452, 502)], val_p=8, color=(26, 27, 31))        # screen, about 17 px clear of the dresser top
+            quad([(470, 500), (478, 499), (478, 517), (470, 518)], val_p=8, color=(40, 40, 44))        # feet
+            quad([(540, 493), (548, 492), (548, 510), (540, 511)], val_p=8, color=(40, 40, 44))
+        quad([(596, 440), (632, 437), (628, 470), (600, 472)], val_p=9, color=(236, 222, 180))          # lamp shade
+        quad([(610, 470), (618, 470), (618, 504), (610, 505)], val_p=9, color=(120, 100, 70))           # lamp stem
     if 'picture' not in skip:
         quad([(990, 330), (1080, 318), (1080, 392), (990, 398)], val_p=4, color=(60, 80, 110))
     quad([(60, 600), (74, 598), (74, 620), (60, 622)], val_p=5, color=(250, 250, 248))
@@ -90,12 +99,14 @@ def wobble(mask, rng, amp=4.0, wave=70, grow=0):
     if grow < 0: out = cv2.erode(out, np.ones((-2 * grow + 1,) * 2, np.uint8))
     return out > 0
 
-def detector(truth, prot, seed=1, miss_baseboard=True, miss_small=True, amp=4.0, leak_small=False):
-    """Rough masks per category, the way the segmentation service returns them."""
+def detector(truth, prot, seed=1, miss_baseboard=True, miss_small=True, amp=4.0, leak_small=False, sees_tv=False):
+    """Rough masks per category, the way the segmentation service returns them.
+
+    sees_tv: the service recognises the TV. If not, the TV is a thing nobody named."""
     rng = np.random.default_rng(seed)
     base = (truth == 8) & (np.mgrid[0:H, 0:W][0] > 560) & ~cv2.dilate(((truth == 9)).astype(np.uint8), np.ones((41, 41), np.uint8)).astype(bool)
     casing = (truth == 8) & ~base
-    parts = {k: [] for k in ("wall", "ceiling", "trim", "door", "window", "furniture", "fixtures", "blinds", "art")}
+    parts = {k: [] for k in ("wall", "ceiling", "trim", "door", "window", "furniture", "fixtures", "blinds", "art", "tv", "floor")}
     for wid in (1, 2):
         m = truth == wid
         if miss_baseboard:                      # wall outline runs over the baseboard
@@ -116,6 +127,11 @@ def detector(truth, prot, seed=1, miss_baseboard=True, miss_small=True, amp=4.0,
     if (prot == 4).any():
         parts["art"].append(wobble(prot == 4, rng, 1.5))
     parts["fixtures"].append(wobble(prot == 3, rng, amp * 0.5))
+    if (prot == 9).any():
+        parts["fixtures"].append(wobble(prot == 9, rng, 1.0))
+    if sees_tv and (prot == 8).any():
+        parts["tv"].append(wobble(prot == 8, rng, 1.0))
+    parts["floor"].append(wobble(prot == 6, rng, amp * 0.6))
     if not miss_small:
         parts["furniture"].append(wobble((prot == 4) | (prot == 5), rng, 1.0))
     return parts
