@@ -68,7 +68,9 @@ class Room:
                 return F.Reply(200, {"masks": [], "scores": []})
             return F.make(self.room(self.missing(json["image_url"]))[1])(url, headers=headers, json=json, **kw)
         gone = self.missing(json["images"][0]["image_url"])
-        if json["prompt"].startswith("Remove") and json.get("markup"):
+        if "Remove all movable furniture" in json["prompt"]:                      # Empty the room: furniture and wall art go
+            gone = gone | {"dresser", "picture"}
+        if json.get("markup"):                                                    # an outline shows which things go
             import base64, io
             given = Image.open(io.BytesIO(base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])))
             if given.size == (prot.shape[1], prot.shape[0]):

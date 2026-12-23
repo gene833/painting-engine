@@ -70,7 +70,13 @@ def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None,
             raw = base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])
             given = Image.open(io.BytesIO(raw)).convert("RGB")
             src = edit_image or given
-            if json["prompt"].startswith("Remove"):
+            if json["prompt"].startswith("Edit this exact photograph"):
+                # whole-photo removal: the entire room comes back redrawn, without the things
+                if json.get("markup") and refuse_markup:
+                    return Reply(400, {"error": {"code": "unsupported_parameter"}})
+                src = Image.fromarray(np.clip(np.array(removed_image or given).astype(np.int16) + 2, 0, 255).astype(np.uint8))
+                state["removed"] = True
+            elif json["prompt"].startswith("Remove"):
                 if json.get("markup"):
                     if refuse_markup:
                         return Reply(400, {"error": {"code": "unsupported_parameter"}})

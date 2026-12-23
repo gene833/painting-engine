@@ -102,7 +102,7 @@ label.btn:focus-within{outline:2px solid var(--brand);outline-offset:2px}
 @keyframes hlIn{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.frame canvas.hl{animation:none}}
 .veil{position:absolute;inset:0;background:rgba(29,42,38,.38);display:flex;align-items:center;justify-content:center;line-height:1.3}
-.veil span{padding:12px 18px;border-radius:14px;background:#fff;font-size:15px;font-weight:600}
+.veil span{max-width:82%;padding:12px 18px;border-radius:14px;background:#fff;font-size:15px;font-weight:600;text-align:center}
 .pop{position:absolute;left:10px;right:10px;bottom:10px;padding:8px 8px 8px 16px;border-radius:18px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.22);display:flex;align-items:center;gap:8px;line-height:1.3}
 .pop strong{flex-grow:1;font-size:16px}
 .pop button{height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:15px;font-weight:600}
@@ -161,7 +161,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V12</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V13</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -582,7 +582,7 @@ async function prepareView(entry) {
     const od = x.getImageData(0, 0, w, h).data; objIds = new Uint8Array(n);
     for (let p = 0; p < n; p++) objIds[p] = od[p * 4];
   }
-  return { soft, present, photo: entry.photo, labelsData: entry.labels || null, objectMapData: entry.object_map || null, objects: (entry.objects || []).map((o) => ({ id: o.id, kind: o.kind, name: o.name })), objIds, w, h, base, ids, shade, alpha, sec, mix, shade2, buffer: new ImageData(w, h) };
+  return { soft, present, photo: entry.photo, labelsData: entry.labels || null, objectMapData: entry.object_map || null, objects: (entry.objects || []).map((o) => ({ id: o.id, kind: o.kind, name: o.name, box: Array.isArray(o.box) ? o.box.slice(0, 4).map(Number) : null })), objIds, w, h, base, ids, shade, alpha, sec, mix, shade2, buffer: new ImageData(w, h) };
 }
 function paintInto(v, ctx) {
   const { base, ids, shade, alpha, sec, mix, shade2, w, h, buffer } = v, d = buffer.data, src = base.data;
@@ -732,6 +732,9 @@ const KIND_WORDS = [
   ['tv', /\b(tvs?|televisions?|flat ?screens?)\b/],
   ['furniture', /\b(furniture|sofa|couch|chairs?|tables?|beds?|dresser|desk|cabinet|shelf|shelves|bookcase|nightstand|ottoman|recliner|loveseat|sectional|bench|stool)\b/]
 ];
+// Furniture is taken out by having the AI redraw the whole photo, which takes longer than a patch.
+const SLOW = 'The whole photo is redrawn, so this takes about a minute';
+const slowFor = (kinds, text) => kinds.includes('furniture') ? text + '. ' + SLOW : text;
 const canChange = (v) => !!(v && v.labelsData && v.objectMapData);
 const changesLeft = (v) => Math.max(0, MAX_CHANGES - (v.changes || 0));
 const say = (text, undo) => { state.toast = text ? { text, undo: !!undo } : null; };
@@ -742,11 +745,24 @@ async function applyEdit(extra, busyText, doneText) {
   if (!changesLeft(v)) { say('No changes left on this photo.'); renderStudio(); return false; }
   state.editing = busyText; state.sel = []; state.before = false; say(''); renderStudio();
   try {
-    const e = await api('edit', v.photo, Object.assign({ labels: v.labelsData, object_map: v.objectMapData }, extra));
+    const kinds = Object.fromEntries(v.objects.map((o) => [o.id, o.kind]));
+    const e = await api('edit', v.photo, Object.assign({ labels: v.labelsData, object_map: v.objectMapData, kinds }, extra));
     const gone = new Set(e.removed || []);
-    const next = await prepareView({ photo: e.photo, mask: e.mask, soft: true, labels: e.labels, object_map: e.object_map, objects: v.objects.filter((o) => !gone.has(o.id)) });
+    // After a whole-photo redraw the server sends a fresh list of things; after a patch, the old list minus what went.
+    const fresh = Array.isArray(e.objects);
+    const objects = fresh ? e.objects : v.objects.filter((o) => !gone.has(o.id));
+    const next = await prepareView({ photo: e.photo, mask: e.mask, soft: e.mask_format === 2, labels: e.labels, object_map: e.object_map, objects });
     // Colors already chosen carry over; the earlier picture is kept for Undo.
-    Object.assign(next, { original: v.original, applied: v.applied, paint: v.paint, kept: new Set([...v.kept].filter((id) => !gone.has(id))), changes: (v.changes || 0) + 1, undo: v });
+    let kept = new Set([...v.kept].filter((id) => !gone.has(id))), applied = v.applied, paint = v.paint;
+    if (fresh) {
+      // Things marked Keep are matched to the fresh list by kind and place.
+      const overlap = (a, b) => { if (!a || !b) return 0; const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); if (w <= 0 || h <= 0) return 0; const both = w * h; return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both); };
+      const wasKept = v.objects.filter((o) => v.kept.has(o.id) && !gone.has(o.id));
+      kept = new Set(objects.filter((o) => wasKept.some((k) => k.kind === o.kind && overlap(k.box, o.box) > 0.4)).map((o) => o.id));
+      ({ applied, paint } = carryPaint(v, e.same_walls || {}));
+      if (/^wall/.test(state.surface)) state.surface = 'all';
+    }
+    Object.assign(next, { original: v.original, applied, paint, kept, changes: (v.changes || 0) + 1, undo: v, emptied: v.emptied || !!extra.empty });
     state.views[i] = next;
     say(doneText + (e.warnings && e.warnings.length ? '. ' + e.warnings[0] : ''), true);
     return true;
@@ -755,23 +771,44 @@ async function applyEdit(extra, busyText, doneText) {
     return false;
   } finally { state.editing = null; renderStudio(); }
 }
+// The walls are found afresh after a whole-photo redraw and can be numbered differently
+// (a wall that was hidden may appear). Paint stays with the wall it was on; when every wall
+// had the same color, walls that are new get it too.
+function carryPaint(v, same) {
+  const applied = new Set([...v.applied].filter((id) => id > 6)), paint = {};
+  for (const key of ['ceiling', 'trim', 'door']) if (key in v.paint) paint[key] = v.paint[key];
+  const had = [1, 2, 3, 4, 5, 6].filter((id) => v.present[id]);
+  const colors = had.map((id) => v.applied.has(id) ? v.paint[KEYS[id]] : null);
+  const one = colors.length && colors[0] && colors.every((c) => c === colors[0]) ? colors[0] : null;
+  for (let id = 1; id <= 6; id++) {
+    const from = same[id], hex = from && v.applied.has(from) ? v.paint[KEYS[from]] : one;
+    if (hex) { applied.add(id); paint[KEYS[id]] = hex; }
+  }
+  return { applied, paint };
+}
 function removeKind(kind) {
   const v = state.views[state.view], ids = v.objects.filter((o) => o.kind === kind && !v.kept.has(o.id)).map((o) => o.id);
   if (!ids.length) { say('Nothing like that is left to remove.'); renderStudio(); return Promise.resolve(false); }
-  return applyEdit({ remove: ids, kinds: Object.fromEntries(ids.map((id) => [id, kind])) }, KIND_TEXT[kind][1], KIND_TEXT[kind][2]);
+  return applyEdit({ remove: ids }, slowFor([kind], KIND_TEXT[kind][1]), KIND_TEXT[kind][2]);
+}
+// Everything movable goes. If something is marked Keep, only the furniture that is not kept goes.
+function emptyRoom() {
+  const v = state.views[state.view];
+  if (v.objects.some((o) => v.kept.has(o.id))) return removeKind('furniture');
+  return applyEdit({ empty: true }, 'Emptying the room. ' + SLOW, 'Room emptied');
 }
 function removeOne(id) {
   const o = state.views[state.view].objects.find((x) => x.id === id); if (!o) return;
   const name = o.kind === 'tv' ? 'TV' : o.name.toLowerCase();
   // Furniture comes out together with whatever is sitting on it; the highlight shows both.
-  return applyEdit({ remove: [id], kinds: { [id]: o.kind } }, 'Removing the ' + name, o.name + ' removed');
+  return applyEdit({ remove: [id] }, slowFor([o.kind], 'Removing the ' + name), o.name + ' removed');
 }
 // Everything selected goes in one AI edit, so it costs one change however many things it is.
 function removeSelected() {
   const v = state.views[state.view], picked = v.objects.filter((o) => state.sel.includes(o.id));
   if (!picked.length) return;
   if (picked.length === 1) return removeOne(picked[0].id);
-  return applyEdit({ remove: picked.map((o) => o.id), kinds: Object.fromEntries(picked.map((o) => [o.id, o.kind])) }, 'Removing ' + picked.length + ' things', picked.length + ' things removed');
+  return applyEdit({ remove: picked.map((o) => o.id) }, slowFor(picked.map((o) => o.kind), 'Removing ' + picked.length + ' things'), picked.length + ' things removed');
 }
 function undoChange() {
   const i = state.view, v = state.views[i]; if (!v || !v.undo || state.editing) return;
@@ -793,6 +830,7 @@ function parseAsk(text) {
 }
 async function ask(text) {
   if (!canChange(state.views[state.view]) || state.editing) return;
+  if (/\b(empty|clear)( out)? (the |this |my )?(whole |entire )?room\b|\b(remove|clear|take out) (everything|it all|all of it)\b/i.test(text)) { await emptyRoom(); return; }
   const actions = parseAsk(text);
   if (!actions.length) { say('Try: remove the blinds, or keep the pictures.'); renderStudio(); return; }
   for (const a of actions) {
@@ -904,8 +942,13 @@ function renderChanges(v) {
   $('tapNote').textContent = picked.length ? 'Tap more things to remove them together.' : ok ? 'Tap a wall to paint it, or a thing to remove it.' : 'Tap a wall in the photo to paint just that one.';
   if (ok) {
     const ideas = $('ideas'); ideas.replaceChildren();
+    if (!v.emptied) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'idea'; b.textContent = 'Empty the room'; b.disabled = busy || !changesLeft(v);
+      b.onclick = emptyRoom;
+      ideas.append(b);
+    }
     for (const kind of Object.keys(KIND_TEXT)) {
-      if (!v.objects.some((o) => o.kind === kind && !v.kept.has(o.id))) continue;
+      if (kind === 'furniture' || !v.objects.some((o) => o.kind === kind && !v.kept.has(o.id))) continue;
       const b = document.createElement('button'); b.type = 'button'; b.className = 'idea'; b.textContent = KIND_TEXT[kind][0]; b.disabled = busy || !changesLeft(v);
       b.onclick = () => removeKind(kind);
       ideas.append(b);
