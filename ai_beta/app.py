@@ -42,13 +42,17 @@ PROMPTS = {
     "curtain": "curtain",
     "blinds": "window blinds",
     "outlet": "electrical outlet",
+    "tv": "television",
+    "floor": "floor",
 }
 # What each detection is used for. Trim and doors can be painted on request;
 # everything under PROTECT is never painted.
 TRIM_KINDS = ("trim", "door_trim", "window_trim", "crown")
-PROTECT_KINDS = ("window", "furniture", "fixtures", "art", "curtain", "blinds", "outlet")
+PROTECT_KINDS = ("window", "furniture", "fixtures", "art", "curtain", "blinds", "outlet", "tv")
+# Only used to work out what is sitting on a piece of furniture. Never painted, never protected.
+SUPPORT_KINDS = ("floor",)
 # Things a customer can ask to have taken out of the photo, and what to call them.
-REMOVABLE = {"furniture": "Furniture", "art": "Picture", "curtain": "Curtains", "blinds": "Blinds"}
+REMOVABLE = {"furniture": "Furniture", "art": "Picture", "curtain": "Curtains", "blinds": "Blinds", "tv": "TV"}
 WINDOW_COVERS = ("curtain", "blinds")       # what is behind these is a window, which stays protected
 ERASE = ("Remove everything inside the red outline and fill that area with what would be behind it: continue the wall, baseboard, floor or window naturally, "
          "matching the color, texture and lighting around it. Change nothing outside the outline. Do not add any new objects. "
@@ -94,7 +98,7 @@ def classic():
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="11.0", daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="11.2", daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -349,11 +353,85 @@ def compose_masks(parts, size, guards=(), photo=None):
         quality["cleanup"] = cleanup
     return Image.fromarray(out), quality, fmt, Image.fromarray(labels)
 
-def object_layers(parts, guards, shape):
+def attach_riders(ids, kinds, parts, other, labels):
+    """Things sitting on a piece of furniture become part of that piece.
+
+    A TV on a stand, a lamp on a nightstand, whatever is on a dresser: tapping the piece
+    highlights them with it and removing the piece takes them too, instead of leaving them
+    floating. Three sorts of thing can ride on a piece:
+      - a TV or a light the detector found, standing on it;
+      - anything nobody could name (not a room surface, not floor, not a known object) that
+        touches it from above.
+    A thing only counts when it is close to the piece, lies above the middle of it, does not
+    stick out far past its sides and does not reach the top of the photo. Windows, pictures,
+    curtains and doors never ride, however close they are.
+
+    ids, other and kinds are changed in place.
+    """
+    h, w = ids.shape
+    s = max(h, w) / 1280
+    reach = max(4, int(round(30 * s)))                    # how near counts as sitting on it (a TV on feet leaves a gap)
+    whole = h * w
+    tidy = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * max(1, int(round(3 * s))) + 1,) * 2)
+    floor = union(parts.get("floor", []), ids.shape)
+    spare = (labels == 0) & ~floor & ~other & (ids == 0)
+    spare = cv2.morphologyEx(spare.astype(np.uint8), cv2.MORPH_OPEN, tidy) > 0     # thin slivers between outlines are not things
+    ceiling_near = cv2.dilate((labels == 7).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1,) * 2)) > 0
+    lights = [m & (ids == 0) for m in parts.get("fixtures", [])]
+    for n in sorted((n for n, k in kinds.items() if k == "furniture"), key=lambda n: -np.count_nonzero(ids == n)):
+        own = ids == n
+        size = np.count_nonzero(own)
+        if not size:
+            continue
+        ys, xs = np.nonzero(own)
+        x0, x1, mid = int(xs.min()), int(xs.max()), int(round(ys.mean()))
+        over = (x1 - x0 + 1) // 4
+        zx0, zx1 = max(0, x0 - over), min(w - 1, x1 + over)
+        biggest = min(2 * size, .15 * whole)
+        for _ in range(2):                                  # second look: things sitting on the things just added
+            near = cv2.distanceTransform((ids != n).astype(np.uint8), cv2.DIST_L2, 3) <= reach
+            riders = np.zeros_like(own)
+            things = [(m, None) for m in lights] + [(ids == t, t) for t, k in list(kinds.items()) if k == "tv"]
+            for m, tv in things:
+                my, mx = np.nonzero(m)
+                if not len(my) or len(my) > biggest or my.max() > mid or my.min() == 0 or mx.min() < zx0 or mx.max() > zx1:
+                    continue
+                if not (near & m).any() or (tv is None and (ceiling_near & m).any()):     # a ceiling light is never on the furniture
+                    continue
+                riders |= m
+                if tv is not None:
+                    del kinds[tv]
+            loose = spare.copy()
+            loose[mid:, :] = False
+            loose[:, :zx0] = False
+            loose[:, zx1 + 1:] = False
+            count, comp, stats, _ = cv2.connectedComponentsWithStats(loose.astype(np.uint8), connectivity=8)
+            for c in range(1, count):
+                x, y, cw, ch, area = (int(v) for v in stats[c])
+                if area < .0002 * whole or area > biggest or y == 0 or y + ch >= mid:
+                    continue                                # a speck, too big, or it carries on past the top of the photo or the middle of the piece
+                cut_left = x <= zx0 and not (zx0 == 0 and x0 == 0)
+                cut_right = x + cw - 1 >= zx1 and not (zx1 == w - 1 and x1 == w - 1)
+                if cut_left or cut_right:
+                    continue                                # runs on past the sides: floor or background, not a thing on it
+                piece = comp == c
+                if (near & piece).any():
+                    riders |= piece
+            riders &= ids != n
+            if not riders.any():
+                break
+            ids[riders] = n
+            other &= ~riders
+            spare &= ~riders
+            lights = [m & ~riders for m in lights]
+
+
+def object_layers(parts, guards, shape, labels=None):
     """What can be tapped in the photo. Returns (map image, list of objects).
 
     Map: red = id of a removable object (1..60), green = 255 on anything else that is
-    protected (windows, light fixtures, outlets, unsure trim).
+    protected (windows, light fixtures, outlets, unsure trim). With `labels` (the surface
+    map), things sitting on furniture are made part of that furniture.
     """
     h, w = shape
     found = [(float(m.mean()), kind, m) for kind in REMOVABLE for m in parts.get(kind, [])]
@@ -361,15 +439,28 @@ def object_layers(parts, guards, shape):
     ids = np.zeros(shape, np.uint8)
     for n, (_, _, m) in enumerate(found, 1):
         ids[m] = n
-    objects = []
+    kinds = {}
     for n, (area, kind, m) in enumerate(found, 1):
         own = ids == n
         if own.sum() < .3 * m.sum():        # almost entirely hidden behind something smaller
             ids[own] = 0
             continue
-        ys, xs = np.nonzero(own)
-        objects.append({"id": n, "kind": kind, "name": REMOVABLE[kind], "area": round(area, 4), "box": [round(float(xs.min()) / w, 3), round(float(ys.min()) / h, 3), round(float(xs.max() + 1) / w, 3), round(float(ys.max() + 1) / h, 3)]})
+        kinds[n] = kind
     other = union([m for k in PROTECT_KINDS if k not in REMOVABLE for m in parts.get(k, [])] + list(guards), shape)
+    for n, kind in kinds.items():
+        if kind == "tv":                      # a dark screen is sometimes also read as a window; it is a TV
+            other &= ids != n
+    if labels is not None:
+        try:
+            attach_riders(ids, kinds, parts, other, np.asarray(labels))
+        except Exception as exc:              # a nicety: the photo still works without it
+            app.logger.warning("things-on-furniture step failed: %s", type(exc).__name__)
+    objects = []
+    for n, kind in kinds.items():
+        ys, xs = np.nonzero(ids == n)
+        if not len(ys):
+            continue
+        objects.append({"id": n, "kind": kind, "name": REMOVABLE[kind], "area": round(len(ys) / (h * w), 4), "box": [round(float(xs.min()) / w, 3), round(float(ys.min()) / h, 3), round(float(xs.max() + 1) / w, 3), round(float(ys.max() + 1) / h, 3)]})
     out = np.zeros((h, w, 3), np.uint8)
     out[:, :, 0] = ids
     out[:, :, 1] = np.where(other, 255, 0)
@@ -403,7 +494,7 @@ def erase_with_ai(im, region, what):
     layer[edge] = (255, 0, 0, 255)
     model, quality = os.getenv("OPENAI_EDIT_MODEL", FALLBACK_EDIT_MODEL), os.getenv("OPENAI_EDIT_QUALITY", "high")
     # First show the model where with an outline layer; if that is refused, describe where in words.
-    tries = [({"markup": {"image_url": data_uri(Image.fromarray(layer, "RGBA"), "PNG")}}, ERASE), ({}, ERASE_PLAIN.format(what=what, where=where_in_photo(region)))]
+    tries = [({"markup": {"image_url": data_uri(Image.fromarray(layer, "RGBA"), "PNG")}}, ERASE), ({}, ERASE_PLAIN.format(what="furniture and everything sitting on it" if what == "furniture" else what, where=where_in_photo(region)))]
     r = None
     for n, (extra, prompt) in enumerate(tries):
         body = {"model": model, "images": [{"image_url": data_uri(im, "JPEG")}], "prompt": prompt, "store": False, "quality": quality, "output_format": "jpeg", "n": 1, **extra}
@@ -480,7 +571,7 @@ def segmentation():
             futures = {k: pool.submit(segment_optional, k, encoded, im.size) for k in others}
             found = {k: f.result() for k, f in futures.items()}
         parts = {k: v[0] for k, v in found.items()}
-        missed = [v[2] for v in found.values() if v[2]]
+        missed = [v[2] for k, v in found.items() if v[2] and k not in SUPPORT_KINDS]
         # Unsure detections of baseboard and casing still keep wall paint off that spot:
         # they sit at a wall's edge, where being wrong costs a thin sliver at most.
         # Unsure objects and crown molding are ignored; a wrong guess there would
@@ -492,7 +583,7 @@ def segmentation():
         quality["wall_attempts"] = attempts
         quality["wall_model"] = endpoint.rsplit("/", 2)[-2]
         warnings_out = ["Could not check for: " + ", ".join(missed) + ". Look closely at those before trusting the preview."] if missed else []
-        object_map, objects = object_layers(parts, guards, (im.height, im.width))
+        object_map, objects = object_layers(parts, guards, (im.height, im.width), plain)
         return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(mask), mask_format=fmt, labels=data_uri(plain), object_map=data_uri(object_map), objects=objects, quality=quality, warnings=warnings_out, model=endpoint.removeprefix("https://fal.run/"), note="Review boundaries before using. Wall identities apply to this photograph only.")
     except requests.RequestException as exc:
         return provider_failure("Fal.ai", exc)
@@ -617,12 +708,12 @@ def edit():
             if not target.any():
                 raise MaskValidationError("That object is no longer in the photo")
             names = {str(kinds.get(str(i), "")) for i in removed_ids}
-            what = "blinds" if names == {"blinds"} else "curtains" if names == {"curtain"} else "picture" if names == {"art"} else "furniture"
+            what = "blinds" if names == {"blinds"} else "curtains" if names == {"curtain"} else "picture" if names == {"art"} else "television" if names == {"tv"} else "furniture"
             window_behind = bool(names & set(WINDOW_COVERS))
         else:
             raise MaskValidationError("Nothing to remove was named")
         s = max(size) / 1280
-        grow = max(4, int(round((28 if what not in ("blinds", "curtains", "picture") else 10) * s)))
+        grow = max(4, int(round((28 if what not in ("blinds", "curtains", "picture", "television") else 10) * s)))
         k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * grow + 1, 2 * grow + 1))
         region = cv2.dilate(target.astype(np.uint8), k) > 0          # the object plus a margin for its edge and contact shadow
         if region.mean() > .6:
@@ -652,7 +743,7 @@ def edit():
             base_job = pool.submit(segment_optional, "trim", sent, size)
             walls, weak_walls, wall_missed = wall_job.result()
             base, weak_base, _ = base_job.result()
-        obj_ids[np.isin(obj_ids, removed_ids)] = 0
+        obj_ids[np.isin(obj_ids, removed_ids) | target] = 0      # also a named thing that was counted as part of a bigger piece
         filled = refine.fill_removed(labels, region, walls or weak_walls, union(base + weak_base, shape))
         if window_behind:
             other = other | (region & target & (filled == 0))     # the window that was behind the blinds or curtains

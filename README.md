@@ -22,8 +22,11 @@ classic page's calculator.
    furniture. The result is requested in the photo's own shape and resized to match it exactly.
 2. **Find surfaces** (`/api/segment`, Fal.ai SAM 3.1). One request per kind of thing: wall, ceiling,
    baseboard, door frame, window frame, crown molding, door, window, furniture, light fixture,
-   picture frame, curtain, window blinds, electrical outlet. Furniture, pictures, curtains and
-   blinds are also returned one by one, so the page knows what was tapped.
+   picture frame, curtain, window blinds, electrical outlet, television, floor. Furniture, pictures, curtains and
+   blinds are also returned one by one, so the page knows what was tapped, as is a TV that hangs
+   on a wall. Whatever sits on a piece of furniture (a TV on a stand, a lamp, anything nobody
+   could name that touches it from above) is counted as part of that piece, so removing the
+   piece takes it too. The floor is only detected to keep it out of that step.
 3. **Clean up the outlines** (`ai_beta/refine.py`, runs on the server, no AI call):
    - closes thin gaps between two surfaces
    - takes trim and cover plates the detector missed back out of the walls
@@ -49,7 +52,7 @@ classic page's calculator.
 | `OPENAI_EDIT_MODEL` | `gpt-image-2.6-flare` | Model that redraws the area behind a removed object. |
 | `OPENAI_EDIT_QUALITY` | `high` | Quality for those removals. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
-| `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 21 (7 touch-up, 14 detection). Each removal uses 9, or 10 when the thing was typed by name. |
+| `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 23 (7 touch-up, 16 detection). Each removal uses 9, or 10 when the thing was typed by name. |
 
 The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
@@ -57,7 +60,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 20 checks against a test room with known outlines
+python -m pytest tests -q          # 27 checks against a test room with known outlines
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 ```
@@ -78,3 +81,6 @@ real photo.
 - Removals are capped at three per photo by the page only; the server's limit is the daily budget.
 - A removed piece of furniture can leave part of its shadow behind when the shadow reaches past
   the area that is redrawn.
+- Things on furniture are found by where they are, not by what they are. A thing that does not
+  touch the piece, or a picture standing on it, stays; so does anything the service read as a
+  window. Type its name ("remove the tv") to take one thing by itself.

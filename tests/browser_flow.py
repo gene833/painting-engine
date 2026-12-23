@@ -64,6 +64,10 @@ async def main():
             await pg.wait_for_function("!state.editing", timeout=120000)
         shown = lambda: pg.evaluate("document.getElementById('toast').hidden ? '' : document.getElementById('toastText').textContent")
         assert await pg.evaluate("state.views[0].objects.map(o => o.kind).sort().join()") == "art,blinds,furniture"
+        # the TV and lamp standing on the dresser count as part of it
+        on_it = "(() => { const v = state.views[0], at = (fx, fy) => v.objIds[Math.round(fy * v.h) * v.w + Math.round(fx * v.w)]; return [at(0.455, 0.52), at(0.548, 0.54), at(0.48, 0.74)]; })()"
+        tv, lamp, dresser = await pg.evaluate(on_it)
+        assert tv == lamp == dresser != 0
         await pg.mouse.click(box["x"] + box["width"] * 0.48, box["y"] + box["height"] * 0.74)    # the dresser
         assert await pg.inner_text("#popName") == "Furniture"
         await pg.click("#popRemove")

@@ -221,7 +221,7 @@ def prompts_full(truth, prot, **kw):
     """Every kind the detector looks for, including the removable objects."""
     p = scene.detector(truth, prot, **kw)
     table = prompts_for(truth, prot, **kw)
-    table.update({"window blinds": p["blinds"], "picture frame": p["art"]})
+    table.update({"window blinds": p["blinds"], "picture frame": p["art"], "television": p["tv"], "floor": p["floor"]})
     return table
 
 
@@ -333,7 +333,140 @@ def test_removal_falls_back_when_outline_layer_is_refused(furnished, monkeypatch
     assert r.status_code == 200, r.get_json()
     sent = [c for u, c in F.CALLS if "openai" in u]
     assert len(sent) == 2 and sent[0].get("markup") and not sent[1].get("markup")
-    assert sent[1]["prompt"].startswith("Remove the furniture in the lower center")
+    assert sent[1]["prompt"].startswith("Remove the furniture and everything sitting on it in the lower center")
+
+
+@pytest.fixture(scope="module")
+def loaded():
+    """The furnished room with a TV on feet and a lamp standing on the dresser, the same room
+    with the dresser (and so everything on it) gone, and with only the TV gone."""
+    full = scene.build(blinds=True, on_top=True)
+    bare = scene.build(blinds=True, on_top=True, skip=("dresser",))
+    no_tv = scene.build(blinds=True, on_top=True, skip=("tv",))
+    return full, bare, no_tv
+
+
+@pytest.mark.parametrize("sees_tv", [False, True])
+def test_things_on_furniture_are_part_of_it(loaded, monkeypatch, sees_tv):
+    """Whether or not the service recognises the TV, it and the lamp belong to the dresser."""
+    img, truth, prot = loaded[0]
+    monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False, sees_tv=sees_tv)))
+    r = A.app.test_client().post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    d = r.get_json()
+    assert sorted(o["kind"] for o in d["objects"]) == ["art", "blinds", "furniture"]
+    layers = decode(d["object_map"])
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    own = layers[:, :, 0] == piece["id"]
+    for code, name in ((2, "dresser"), (8, "TV"), (9, "lamp")):
+        assert (own & (prot == code)).sum() / (prot == code).sum() > 0.85, name
+    for code, name in ((4, "picture"), (7, "blinds"), (3, "ceiling light"), (6, "floor")):
+        assert (own & (prot == code)).sum() < 0.01 * (prot == code).sum(), name
+    assert (own & (truth > 0)).sum() < 0.03 * own.sum()                       # and next to no wall, trim or ceiling
+    assert (layers[:, :, 1][prot == 9] > 0).mean() < 0.1                      # the lamp is no longer a protected fixture
+    assert (layers[:, :, 1][prot == 3] > 0).mean() > 0.9                      # the ceiling light still is
+    assert piece["box"][1] < 385 / scene.H                                    # its box now reaches the top of the TV
+
+
+def test_removing_furniture_takes_what_sits_on_it(loaded, monkeypatch):
+    (img, truth, prot), (bare_img, bare_truth, bare_prot), _ = loaded
+    monkeypatch.setattr(A.requests, "post", F.make(prompts_full(truth, prot, miss_baseboard=False), after_removal=prompts_full(bare_truth, bare_prot, miss_baseboard=False), removed_image=Image.fromarray(bare_img)))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    r = c.post("/api/edit", json={"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "remove": [piece["id"]], "kinds": {str(piece["id"]): "furniture"}, "consent": True}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    e = r.get_json()
+    after, before = decode(e["photo"]).astype(int), decode(d["photo"]).astype(int)
+    for code, name in ((8, "TV"), (9, "lamp"), (2, "dresser")):
+        gone = prot == code
+        assert np.abs(after[gone] - bare_img[gone].astype(int)).mean() < 8, name          # redrawn as the empty room
+    final = hard(decode(e["labels"]))
+    screen = (prot == 8) & (bare_truth == 1)
+    assert (final[screen] == 1).mean() > 0.85                                  # the wall behind the TV now takes paint
+    far = prot == 4                                                            # the picture on the other wall
+    assert np.abs(after[far] - before[far]).mean() < 1.0                      # untouched (only JPEG re-saving)
+    assert not (decode(e["object_map"])[:, :, 0] == piece["id"]).any()
+
+
+def test_a_named_tv_can_be_removed_from_its_stand(loaded, monkeypatch):
+    """Typing "remove the tv" takes only the TV, and the wall behind it becomes paintable."""
+    (img, truth, prot), _, (no_tv_img, no_tv_truth, no_tv_prot) = loaded
+    table = prompts_full(truth, prot, miss_baseboard=False)
+    table["tv"] = [prot == 8]
+    monkeypatch.setattr(A.requests, "post", F.make(table, after_removal=prompts_full(no_tv_truth, no_tv_prot, miss_baseboard=False), removed_image=Image.fromarray(no_tv_img)))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    piece = next(o for o in d["objects"] if o["kind"] == "furniture")
+    r = c.post("/api/edit", json={"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "find": "TV", "consent": True}, headers=AUTH)
+    assert r.status_code == 200, r.get_json()
+    e = r.get_json()
+    assert e["removed"] == [] and e["what"] == "tv"                            # the dresser itself is still there
+    ids = decode(e["object_map"])[:, :, 0]
+    assert (ids[prot == 2] == piece["id"]).mean() > 0.9 and (ids[prot == 8] == 0).all()
+    screen = (prot == 8) & (no_tv_truth == 1)
+    assert (hard(decode(e["labels"]))[screen] == 1).mean() > 0.85
+
+
+def _layout(band, floor_found):
+    """A table against a wall with things around it, drawn by hand."""
+    h, w = 600, 800
+    def box(x0, y0, x1, y1):
+        m = np.zeros((h, w), bool); m[y0:y1, x0:x1] = True; return m
+    table = box(300, 380, 520, 520)
+    things = {
+        "vase": box(390, 330, 420, 380),          # nobody named it, stands on the table
+        "window": box(330, 150, 480, 326),        # a real window just above the table
+        "chair": box(525, 300, 580, 560),         # nobody named it, stands on the floor beside the table
+        "picture": box(440, 336, 480, 378),       # a framed picture leaning on the table
+        "pendant": box(305, 30, 335, 372),        # a light hanging from the ceiling down to the table
+    }
+    strip = box(0, 345, 800, 378)                 # floor seen behind the table, right across the room
+    labels = np.zeros((h, w), np.uint8)
+    labels[40:420, :] = 1
+    labels[:40, :] = 7
+    for m in things.values():
+        labels[m] = 0
+    labels[table] = 0
+    if band:
+        labels[strip] = 0
+    parts = {"furniture": [table], "window": [things["window"]], "art": [things["picture"]], "fixtures": [things["pendant"]], "floor": [strip & ~np.any(list(things.values()), axis=0)] if (band and floor_found) else []}   # floor is found around the things standing in front of it
+    layers, objects = A.object_layers(parts, [], (h, w), labels)
+    piece = next(o for o in objects if o["kind"] == "furniture")
+    return np.asarray(layers)[:, :, 0] == piece["id"], things, strip, table, objects
+
+
+def test_what_does_not_count_as_sitting_on_furniture():
+    own, things, strip, table, objects = _layout(band=False, floor_found=False)
+    assert own[things["vase"]].mean() > 0.9                                    # the vase on the table goes with it
+    for name in ("window", "chair", "pendant", "picture"):                     # none of these do
+        assert own[things[name]].mean() < 0.02, name
+    assert sorted(o["kind"] for o in objects) == ["art", "furniture"]          # the picture stays its own thing
+    assert own.sum() < table.sum() + things["vase"].sum() * 1.3                # and nothing else was swept up
+
+
+def test_floor_behind_furniture_is_not_swept_up():
+    # Floor behind the table that the floor detection missed: the vase cannot be told from it,
+    # so nothing is added. The furniture is still removed as before; this is the safe side.
+    own, things, strip, table, _ = _layout(band=True, floor_found=False)
+    assert own[strip & ~table].mean() < 0.02 and own.sum() <= table.sum()
+    # With the floor found, the vase is clear again.
+    own, things, strip, table, _ = _layout(band=True, floor_found=True)
+    assert own[things["vase"]].mean() > 0.9 and own[strip & ~things["vase"] & ~table].mean() < 0.02
+
+
+def test_a_tv_on_the_wall_is_its_own_thing(loaded, monkeypatch):
+    img, truth, prot = loaded[0]
+    table = prompts_full(truth, prot, miss_baseboard=False, sees_tv=True)
+    table["furniture"] = []                    # nothing under it was recognised as furniture
+    monkeypatch.setattr(A.requests, "post", F.make(table))
+    c = A.app.test_client()
+    d = c.post("/api/segment", json={"photo": jpeg_uri(img), "consent": True}, headers=AUTH).get_json()
+    assert sorted(o["kind"] for o in d["objects"]) == ["art", "blinds", "tv"]
+    tv = next(o for o in d["objects"] if o["kind"] == "tv")
+    assert tv["name"] == "TV"
+    r = c.post("/api/edit", json={"photo": d["photo"], "labels": d["labels"], "object_map": d["object_map"], "remove": [tv["id"]], "kinds": {str(tv["id"]): "tv"}, "consent": True}, headers=AUTH)
+    assert r.status_code == 200 and r.get_json()["what"] == "television"
 
 
 def test_edit_guards(furnished, monkeypatch):
@@ -355,6 +488,6 @@ def test_edit_guards(furnished, monkeypatch):
 
 def test_health(monkeypatch):
     d = A.app.test_client().get("/healthz").get_json()
-    assert d["version"] == "11.0" and d["mask_cleanup"] is True
+    assert d["version"] == "11.2" and d["mask_cleanup"] is True
     monkeypatch.delenv("BETA_DAILY_CALLS", raising=False)
     assert A.app.test_client().get("/healthz").get_json()["daily_limit"] == 300
