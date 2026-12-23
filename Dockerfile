@@ -6,4 +6,4 @@ COPY ai_beta /app/ai_beta
 COPY index.html /app/index.html
 RUN useradd -m beta
 USER beta
-CMD ["sh", "-c", "gunicorn --workers 1 --threads 4 --timeout 180 --bind 0.0.0.0:${PORT:-8080} ai_beta.app:app"]
+CMD ["sh", "-c", "gunicorn --workers 1 --threads 4 --timeout 210 --bind 0.0.0.0:${PORT:-8080} ai_beta.app:app"]
