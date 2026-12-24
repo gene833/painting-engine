@@ -45,7 +45,37 @@ def _marked_region(markup_uri, size):
     return region > 0
 
 
-def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None, after_removal=None, removed_image=None, refuse_markup=False, shade=None, scan=None, scan_refuses=()):
+GLB_URL = "https://v3b.fal.media/files/b/test/thing.glb"
+
+
+class FileReply:
+    """A stand-in for a streamed download from Fal's file host."""
+    def __init__(self, data, status=200):
+        self.status_code, self._data = status, data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def iter_content(self, size=65536):
+        for at in range(0, len(self._data), size):
+            yield self._data[at:at + size]
+
+
+def file_host(files):
+    """A stand-in for requests.get: serves `files` (url -> bytes) and keeps a list of what was asked for."""
+    asked = []
+
+    def fake_get(url, **kw):
+        asked.append(url)
+        return FileReply(files[url]) if url in files else FileReply(b"", 404)
+    fake_get.asked = asked
+    return fake_get
+
+
+def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None, after_removal=None, removed_image=None, refuse_markup=False, shade=None, scan=None, scan_refuses=(), glb_url=GLB_URL, refuse_outline=False, finish_shape=None):
     """parts_by_prompt: prompt text -> list of boolean masks. edit_image: PIL image the 'edit' returns.
 
     after_removal: the prompt -> masks answers to give once an object has been removed.
@@ -57,7 +87,13 @@ def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None,
     state = {"edits": 0, "removed": False}
 
     def fake_post(url, headers=None, json=None, timeout=None, allow_redirects=None, **kw):
-        CALLS.append((url, {k: v for k, v in (json or {}).items() if k not in ("image_url", "images", "markup")} | ({"markup": True} if (json or {}).get("markup") else {})))
+        CALLS.append((url, {k: v for k, v in (json or {}).items() if k not in ("image_url", "images", "markup", "mask_urls")} | ({"markup": True} if (json or {}).get("markup") else {})
+                      | ({"outlines": len(json["mask_urls"])} if (json or {}).get("mask_urls") else {})))
+        if url.endswith("/sam-3/3d-objects"):
+            # one object rebuilt in 3D: answers with where the model file is, as the real service does
+            if refuse_outline and json.get("mask_urls"):
+                return Reply(422, {"detail": "mask_urls could not be read"})
+            return Reply(200, {"gaussian_splat": {"url": "https://v3b.fal.media/files/b/test/thing.ply"}, "model_glb": {"url": glb_url, "content_type": "model/gltf-binary"} if glb_url else None, "metadata": [{}]})
         if url.endswith("/v1/responses"):
             # the vision model that sizes the room up: answers with `scan` (a dict, or raw text)
             if json["model"] in scan_refuses:
@@ -77,6 +113,13 @@ def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None,
             raw = base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])
             given = Image.open(io.BytesIO(raw)).convert("RGB")
             src = edit_image or given
+            if json["prompt"].startswith("This is a real photograph of a room that has been rearranged"):
+                # the lab's finishing pass: the same picture comes back, a touch different all over
+                done = Image.fromarray(np.clip(np.array(given).astype(np.int16) - 4, 0, 255).astype(np.uint8))
+                if finish_shape:
+                    done = done.resize(finish_shape)
+                out = io.BytesIO(); done.save(out, "JPEG", quality=92)
+                return Reply(200, {"data": [{"b64_json": base64.b64encode(out.getvalue()).decode()}]})
             if json["prompt"].startswith("Edit this exact photograph"):
                 # whole-photo removal: the entire room comes back redrawn, without the things
                 if json.get("markup") and refuse_markup:

@@ -78,6 +78,8 @@ class Room:
     def post(self, url, headers=None, json=None, **kw):
         if url.endswith("/v1/responses"):                                         # the room scan
             return F.make({}, scan=SCAN)(url, headers=headers, json=json, **kw)
+        if url.endswith("/sam-3/3d-objects") or json.get("prompt", "").startswith("This is a real photograph of a room that has been rearranged"):
+            return F.make({})(url, headers=headers, json=json, **kw)                 # the lab: a 3D model, or the finishing pass
         if "fal.run" in url:
             if json["prompt"] == "rug":
                 return F.Reply(200, {"masks": [], "scores": []})
@@ -107,6 +109,8 @@ GOOGLE = Google([listing("local-brightside-0001", "Brightside Painting Co", 4.8,
                  listing("local-faraway-000007", "Far Away Painting", 5.0, 900, at=(41.3, -74.5))], zips={z: (40.2590, -74.5240) for z in ("08520", "08998", "08999")})
 _room = Room()
 A.requests.post = lambda url, **kw: GOOGLE.post(url, **kw) if "places.googleapis.com" in url else _room.post(url, **kw)
-A.requests.get = GOOGLE.get
+from tiny_glb import box_glb
+_files = F.file_host({F.GLB_URL: box_glb()})                                         # the lab's 3D model is a plain box here
+A.requests.get = lambda url, **kw: _files(url, **kw) if "fal.media" in url else GOOGLE.get(url, **kw)
 if __name__ == "__main__":
     A.app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "8765")), threaded=True)
