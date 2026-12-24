@@ -163,6 +163,14 @@ form.fill{display:flex;flex-direction:column;flex-grow:1}
 .pickrow:disabled{opacity:.5}
 .pickrow strong{display:block;font-size:16px;line-height:1.25}
 .pickrow small{display:block;margin-top:4px;font-size:13px;color:var(--muted)}
+.fine a,.glink{color:var(--brand)}
+.picklabel{margin:0 0 -2px;font-size:13px;font-weight:600;color:var(--muted)}
+.gbox{margin-top:16px;padding:16px 14px 12px;border-radius:18px;border:1px solid var(--line);background:#fff}
+.gbox h2{margin:0;font-size:17px;line-height:1.25;font-weight:700;letter-spacing:-.2px}
+.gbox .pickrow{background:var(--bg)}
+.gbox .glink{display:block;margin:6px 4px 0;font-size:13px;text-align:right}
+.gcredit{margin:14px 0 0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px;color:#5E5E5E}
+.gmaps{font-family:Roboto,Arial,sans-serif;font-size:13px;font-weight:400;font-style:normal;letter-spacing:normal;color:#5E5E5E;white-space:nowrap}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .tag{height:22px;padding:0 8px;border-radius:11px;background:#ECEDE8;color:var(--muted);font-size:12px;font-weight:600;display:inline-flex;align-items:center}
 .tag.ok{background:var(--tint);color:var(--brand);font-weight:700}
@@ -177,7 +185,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V15</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V16</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -196,7 +204,7 @@ a.link{color:var(--brand);font-weight:600}
   <label class="field">Access code<input id="token" type="password" autocomplete="off" placeholder="Private preview code"></label>
   <button class="btn" id="startBtn" type="button">Add photos</button>
   <p class="msg" id="startMsg" aria-live="polite"></p>
-  <p class="fine">Private preview. Your access code is not saved.</p>
+  <p class="fine">Private preview. Your access code is not saved. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
 </section>
 
 <!-- 2. Photos -->
@@ -335,6 +343,13 @@ a.link{color:var(--brand);font-weight:600}
   <h1 id="pickTitle">Pick up to three painters</h1>
   <p class="sub" id="pickSub"></p>
   <div class="stack" id="pickList" style="margin-top:16px"></div>
+  <!-- From Google's Places service, looked up when the screen opens. Kept in its own box with Google's attribution. -->
+  <div class="gbox" id="googleBox" hidden>
+    <h2 id="googleTitle"></h2>
+    <p class="fine" style="margin:4px 0 12px">These painters have not joined Paint Studio. Pick one and we reach out to them for you, so a reply can take longer.</p>
+    <div class="stack" id="googleList"></div>
+    <p class="gcredit"><span class="gmaps" translate="no">Google Maps</span><span id="googleCredits"></span></p>
+  </div>
   <div class="grow"></div>
   <p class="msg" id="pickMsg" role="alert"></p>
   <button class="btn" type="button" id="pickNext" disabled>Continue</button>
@@ -353,12 +368,13 @@ a.link{color:var(--brand);font-weight:600}
     <label class="field">Phone<input id="cPhone" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="One of these is enough"></label>
     <label class="field">Email<input id="cEmail" type="email" inputmode="email" autocomplete="email" maxlength="160" placeholder="One of these is enough"></label>
     <label class="check"><input type="checkbox" id="cAgree"><span id="cAgreeText">Send my photos, colors and estimate to the painters I picked.</span></label>
+    <p class="fine" id="cGoogleNote" hidden style="margin:0 0 12px"></p>
     <p class="msg" id="contactMsg" role="alert"></p>
     <div class="grow"></div>
     <div class="sheet">Only the painters you pick will see your project. Nobody calls you until you say so.</div>
     <button class="btn" type="submit" id="contactSend">Send to my painters</button>
   </form>
-  <p class="fine">The agreement for the job is between you and the painter. Your request stays open for 30 days, and you can withdraw it any time.</p>
+  <p class="fine">The agreement for the job is between you and the painter. Your request stays open for 30 days, and you can withdraw it any time. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
 </section>
 
 <section class="screen" id="s-contractor" hidden>
@@ -415,7 +431,7 @@ const state = {
   wallColorName: '',
   busy: false,
   sel: [],             // things tapped in the photo; Remove or Keep applies to all of them
-  match: { zip: '', painters: [], picked: [], limit: 3 },   // connecting with a local painter
+  match: { zip: '', painters: [], google: [], picked: [], limit: 3 },   // connecting with a local painter
   scan: null,          // room scan from the photos: { status: 'pending' | 'done' | 'failed', data, off: Set of unticked findings }
   marked: false,       // true while the picked wall (or ceiling, trim, doors) is outlined on the photo
   toast: null,         // { text, undo } shown over the photo
@@ -1271,32 +1287,55 @@ $('zipForm').onsubmit = async (e) => {
   $('zipMsg').textContent = ''; $('zipNext').disabled = true; $('zipNext').textContent = 'Finding painters';
   try {
     const d = await matchApi('painters?zip=' + zip);
-    state.match = { zip: d.zip, painters: d.painters, picked: [], limit: d.limit || 3 };
+    state.match = { zip: d.zip, painters: d.painters, google: Array.isArray(d.google) ? d.google : [], picked: [], limit: d.limit || 3 };
     go('pick');
   } catch (err) { $('zipMsg').textContent = matchError(err); }
   finally { $('zipNext').disabled = false; $('zipNext').textContent = 'Find painters'; }
 };
+// One tappable painter row. key is 'p' + our painter id, or 'g' + a Google place ID.
+function pickRow(key, name, fill) {
+  const m = state.match, on = m.picked.includes(key), b = document.createElement('button');
+  b.type = 'button'; b.className = 'pickrow'; b.setAttribute('aria-pressed', String(on));
+  b.disabled = !on && m.picked.length >= m.limit;
+  const mark = document.createElement('i'); mark.textContent = '✓';
+  const text = document.createElement('span'), title = document.createElement('strong'); title.textContent = name; text.append(title);
+  fill(text);
+  b.append(mark, text);
+  b.onclick = () => { const at = m.picked.indexOf(key); if (at >= 0) m.picked.splice(at, 1); else if (m.picked.length < m.limit) m.picked.push(key); renderPick(); };
+  return b;
+}
+const fromGoogle = () => state.match.picked.filter((k) => k[0] === 'g').length;
 function renderPick() {
-  const m = state.match, host = $('pickList'), none = !m.painters.length;
-  $('pickTitle').textContent = none ? 'No painters here yet' : m.painters.length === 1 ? 'One painter near ' + m.zip : 'Pick up to ' + ['one', 'two', 'three'][Math.min(m.limit, m.painters.length) - 1] + ' painters';
-  $('pickSub').textContent = none ? 'No verified painters cover ' + m.zip + ' yet. We are adding painters town by town.' : 'Each one gets your photos, colors and estimate, and replies with a price. They have been checked by us and cover ' + m.zip + '.';
+  const m = state.match, host = $('pickList'), total = m.painters.length + m.google.length, none = !total;
+  $('pickTitle').textContent = none ? 'No painters here yet' : total === 1 ? 'One painter near ' + m.zip : 'Pick up to ' + ['one', 'two', 'three'][Math.min(m.limit, total) - 1] + ' painters';
+  $('pickSub').textContent = none ? 'No verified painters cover ' + m.zip + ' yet. We are adding painters town by town.'
+    : 'Each one gets your photos, colors and estimate, and replies with a price.' + (m.painters.length && !m.google.length ? ' They have been checked by us and cover ' + m.zip + '.' : '');
   host.replaceChildren();
-  for (const p of m.painters) {
-    const on = m.picked.includes(p.id), b = document.createElement('button');
-    b.type = 'button'; b.className = 'pickrow'; b.setAttribute('aria-pressed', String(on));
-    b.disabled = !on && m.picked.length >= m.limit;
-    const mark = document.createElement('i'); mark.textContent = '✓';
-    const text = document.createElement('span'), name = document.createElement('strong'); name.textContent = p.business; text.append(name);
+  if (m.painters.length && m.google.length) { const label = document.createElement('p'); label.className = 'picklabel'; label.textContent = 'Verified. Checked by us, and they cover ' + m.zip + '.'; host.append(label); }
+  for (const p of m.painters) host.append(pickRow('p' + p.id, p.business, (text) => {
     const tags = document.createElement('span'); tags.className = 'tags';
     const tag = (label, ok) => { const t = document.createElement('span'); t.className = 'tag' + (ok ? ' ok' : ''); t.textContent = label; tags.append(t); };
     tag('Verified', true); if (p.insured) tag('Insurance on file'); if (p.registered) tag('NJ registered');
     text.append(tags);
     if (p.towns.length) { const where = document.createElement('small'); where.textContent = 'Works in ' + p.towns.slice(0, 4).join(', ') + (p.towns.length > 4 ? ' and nearby' : ''); text.append(where); }
-    b.append(mark, text);
-    b.onclick = () => { const at = m.picked.indexOf(p.id); if (at >= 0) m.picked.splice(at, 1); else if (m.picked.length < m.limit) m.picked.push(p.id); renderPick(); };
-    host.append(b);
+  }));
+  // Top rated on Google: live from Google's Places service, in its own box, with Google's attribution beside the ratings.
+  const box = $('googleList'), credits = [];
+  $('googleBox').hidden = !m.google.length; box.replaceChildren();
+  $('googleTitle').textContent = 'Top rated on Google near ' + m.zip;
+  for (const g of m.google) {
+    const item = document.createElement('div');
+    item.append(pickRow('g' + g.place, g.name, (text) => {
+      const line = document.createElement('small');
+      line.textContent = g.rating.toFixed(1) + ' ★ from ' + g.reviews.toLocaleString('en-US') + (g.reviews === 1 ? ' Google review' : ' Google reviews') + (g.miles === null ? '' : g.miles < 1 ? ' · under a mile away' : ' · about ' + g.miles + (g.miles === 1 ? ' mile away' : ' miles away'));
+      text.append(line);
+    }));
+    if (g.maps) { const a = document.createElement('a'); a.className = 'glink'; a.href = g.maps; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'See reviews on Google Maps'; item.append(a); }
+    for (const c of g.credits || []) if (!credits.includes(c)) credits.push(c);
+    box.append(item);
   }
-  $('pickMsg').textContent = !none && m.picked.length >= m.limit && m.painters.length > m.limit ? 'That is the most you can pick. Tap one to swap it out.' : '';
+  $('googleCredits').textContent = credits.length ? 'Listing data also from ' + credits.join(', ') : '';
+  $('pickMsg').textContent = !none && m.picked.length >= m.limit && total > m.limit ? 'That is the most you can pick. Tap one to swap it out.' : '';
   $('pickNext').hidden = none; $('pickNext').disabled = !m.picked.length;
   $('pickNext').textContent = m.picked.length ? 'Continue with ' + (m.picked.length === 1 ? '1 painter' : m.picked.length + ' painters') : 'Continue';
   $('pickSave').hidden = !none;
@@ -1309,6 +1348,9 @@ function renderContact() {
   $('cAgreeText').textContent = 'Send my photos, colors and estimate to the ' + (n === 1 ? 'painter' : n + ' painters') + ' I picked.';
   $('contactSend').textContent = 'Send to ' + (n === 1 ? '1 painter' : n + ' painters');
   $('contactMsg').textContent = '';
+  const g = fromGoogle();
+  $('cGoogleNote').hidden = !g;
+  $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This painter comes' : 'These painters come') : g + ' of your painters ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined Paint Studio. We reach out to them for you, so a reply can take longer.' : '';
 }
 // The colors on the walls, in words a painter can read: one line if every wall is the same.
 function chosenColors(v) {
@@ -1333,7 +1375,7 @@ $('contactForm').onsubmit = async (e) => {
       const c = document.createElement('canvas'); c.width = v.w; c.height = v.h; paintInto(v, c.getContext('2d'));
       return { painted: c.toDataURL('image/jpeg', 0.82), before: /^data:image\/jpeg;base64,/.test(v.original || '') ? v.original : null };
     });
-    const d = await matchApi('jobs', { zip: state.match.zip, first_name: first, town, phone, email, painters: state.match.picked, agree: true, photos,
+    const d = await matchApi('jobs', { zip: state.match.zip, first_name: first, town, phone, email, painters: state.match.picked.filter((k) => k[0] === 'p').map((k) => +k.slice(1)), places: state.match.picked.filter((k) => k[0] === 'g').map((k) => k.slice(1)), agree: true, photos,
       job: { dimensions: job.dimensions, scope: job.scope, sheen: state.answers.sheen, price: job.price.total, range: job.range, colors: chosenColors(state.views[0]), size_source: job.dimensions.source, noticed: job.noticed } });
     try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
     location.href = 'status.html#' + d.token;

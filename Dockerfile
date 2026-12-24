@@ -3,7 +3,7 @@ WORKDIR /app
 COPY ai_beta/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY ai_beta /app/ai_beta
-COPY index.html classic.html status.html job.html admin.html match.css /app/
+COPY index.html classic.html status.html job.html admin.html terms.html privacy.html match.css /app/
 RUN useradd -m beta
 USER beta
 CMD ["sh", "-c", "gunicorn --workers 1 --threads 4 --timeout 210 --bind 0.0.0.0:${PORT:-8080} ai_beta.app:app"]

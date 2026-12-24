@@ -41,9 +41,9 @@ async def main():
         await cu.locator("#swatches .sw").nth(0).click(); await cu.click("#s-studio > .btn"); await cu.click("#priceBtn"); await cu.wait_for_function("location.hash === '#price'")
         assert await cu.inner_text("#s-price .eyebrow") == "Your estimate" and await cu.inner_text("#sendBtn") == "Get this price confirmed by a local painter"
         await cu.click("#sendBtn"); await cu.fill("#zip", "08999"); await cu.click("#zipNext"); await cu.wait_for_function("location.hash === '#pick'")
-        names = await cu.evaluate("[...document.querySelectorAll('.pickrow strong')].map(e => e.textContent)")
+        names = await cu.evaluate("[...document.querySelectorAll('#pickList .pickrow strong')].map(e => e.textContent)")
         assert names == ["Brightside " + tag, "Cedar Lane " + tag], names             # verified painters only
-        await cu.locator(".pickrow").nth(0).click(); await cu.locator(".pickrow").nth(1).click(); await cu.click("#pickNext")
+        await cu.locator("#pickList .pickrow").nth(0).click(); await cu.locator("#pickList .pickrow").nth(1).click(); await cu.click("#pickNext")
         await cu.fill("#cFirst", "Dana"); await cu.fill("#cTown", "Testville"); await cu.fill("#cPhone", "6095550142")
         await cu.click("#contactSend"); assert "Tick the box" in await cu.inner_text("#contactMsg")       # nothing is sent without a yes
         await cu.check("#cAgree"); await cu.click("#contactSend")

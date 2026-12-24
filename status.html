@@ -36,6 +36,7 @@
       <button class="btn text" type="button" id="cancelBtn">Withdraw my request</button>
     </div>
     <p class="fine" id="expires"></p>
+    <p class="fine"><a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
   </section>
 
   <section id="confirm" hidden>
@@ -72,6 +73,18 @@ const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.orig
 const token = (location.hash || '').replace(/^#/, '');
 const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 let view = null, picked = null, seen = -1;
+// Painters from Google's list: only a place ID is kept with the request, so their names are looked up
+// from Google when this page opens (and the phone number once one of them is chosen).
+let names = {}, asked = '';
+const nameOf = (k) => k.business || (names[k.id || k.pick] || {}).name || 'A painter from Google’s list';
+async function loadNames() {
+  const v = view, want = v && (v.state === 'matched' ? v.matched && v.matched.google : v.state === 'open' && v.picks.some((k) => k.google));
+  if (!want || asked === v.state) return;
+  asked = v.state;
+  try { const d = await call('/google'); names = Object.assign({}, names, d.places || {}); render(); }
+  catch (err) { if (err.status === 429) setTimeout(() => { asked = ''; loadNames(); }, 21000); }
+}
+const googleMark = () => { const g = document.createElement('span'); g.className = 'gmaps'; g.translate = false; g.setAttribute('translate', 'no'); g.textContent = 'Google Maps'; return g; };
 
 async function call(path, body) {
   const res = await fetch(API + '/api/match/jobs/' + encodeURIComponent(token) + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
@@ -84,16 +97,22 @@ function show(name) { for (const s of ['loading', 'open', 'confirm', 'matched', 
 const answerText = (r) => r.answer === 'accept' ? 'Will do it at the estimate' : r.answer === 'counter' ? 'Would do it for' : r.answer === 'visit' ? 'Needs to see it first' : '';
 function replyCard(k, withButton) {
   const card = document.createElement('div'); card.className = 'reply' + (k.answer ? '' : ' waiting');
-  const name = document.createElement('strong'); name.textContent = k.business; card.append(name);
+  const name = document.createElement('strong'); name.textContent = nameOf(k); card.append(name);
+  const live = k.google && names[k.id || k.pick];                      // a name from Google is shown with Google's attribution
+  if (live) {
+    const credit = document.createElement('span'); credit.className = 'gcredit'; credit.append(googleMark());
+    if (live.credits && live.credits.length) credit.append(document.createTextNode(' · ' + live.credits.join(', ')));
+    card.append(credit);
+  }
   if (k.verified) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Verified'; b.style.alignSelf = 'flex-start'; card.append(b); }
   const a = document.createElement('span'); a.className = 'answer';
-  if (!k.answer) { a.textContent = k.opened ? 'Opened your project. No reply yet.' : 'No reply yet.'; card.append(a); return card; }
+  if (!k.answer) { a.textContent = k.unavailable ? 'Not available for this job.' : k.opened ? 'Opened your project. No reply yet.' : k.google ? 'Not on Paint Studio yet. We are reaching out to them for you.' : 'No reply yet.'; card.append(a); return card; }
   a.textContent = answerText(k); card.append(a);
   if (k.price) { const p = document.createElement('span'); p.className = 'price'; p.textContent = money(k.price); card.append(p); }
   if (k.note) { const n = document.createElement('span'); n.className = 'words'; n.textContent = k.note; card.append(n); }
   if (withButton) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small'; b.textContent = 'Choose';
-    b.setAttribute('aria-label', 'Choose ' + k.business);
+    b.setAttribute('aria-label', 'Choose ' + nameOf(k));
     b.onclick = () => { picked = k; renderConfirm(); };
     card.append(b);
   }
@@ -102,13 +121,15 @@ function replyCard(k, withButton) {
 function render() {
   const v = view;
   if (v.state === 'matched' && v.matched) {
-    const m = v.matched;
-    $('matchedTitle').textContent = 'You chose ' + m.business;
-    $('matchedText').textContent = (m.contact ? m.contact + ' at ' + m.business : m.business) + ' has your details and can reach out. You can also contact them now.';
+    const m = v.matched, live = m.google ? names[m.pick] : null, phone = m.phone || (live && live.phone) || '';
+    $('matchedTitle').textContent = 'You chose ' + (m.google && !live ? 'your painter' : nameOf(m));
+    $('matchedText').textContent = (m.google && !live ? 'Your painter' : m.contact ? m.contact + ' at ' + m.business : nameOf(m)) + ' has your details and can reach out.' + (phone || m.email ? ' You can also contact them now.' : '');
     const box = $('matchedContact'); box.replaceChildren();
     const link = (label, href, text) => { const a = document.createElement('a'); a.className = 'btn plain'; a.href = href; a.textContent = label + ': ' + text; box.append(a); };
-    if (m.phone) link('Call or text', 'tel:' + m.phone.replace(/\D/g, ''), m.phone);
+    if (phone) link('Call or text', 'tel:' + phone.replace(/\D/g, ''), phone);
     if (m.email) link('Email', 'mailto:' + m.email, m.email);
+    if (live && live.maps) { const a = document.createElement('a'); a.className = 'btn text'; a.href = live.maps; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'See them on Google Maps'; box.append(a); }
+    if (live) { const credit = document.createElement('p'); credit.className = 'gcredit'; credit.style.cssText = 'margin:0;text-align:center'; credit.append(googleMark()); box.append(credit); }
     const r = $('matchedReply'); r.replaceChildren(replyCard(m, false)); r.firstChild.style.border = '0'; r.firstChild.style.padding = '0';
     $('stepText').textContent = 'Matched';
     return show('matched');
@@ -119,8 +140,11 @@ function render() {
     return show('closed');
   }
   const replied = v.picks.filter((k) => k.answer).length;
-  $('title').textContent = replied ? (replied === 1 ? '1 reply so far' : replied + ' replies so far') : 'Sent to ' + (v.picks.length === 1 ? '1 painter' : v.picks.length + ' painters');
-  $('subtitle').textContent = replied ? 'Compare them side by side. Choose one when you are ready, and only then do you swap contact details.' : 'Replies will appear here. You do not need to do anything yet.';
+  const g = v.picks.filter((k) => k.google).length, sent = v.picks.length - g;
+  $('title').textContent = replied ? (replied === 1 ? '1 reply so far' : replied + ' replies so far') : g ? 'Your request is in' : 'Sent to ' + (v.picks.length === 1 ? '1 painter' : v.picks.length + ' painters');
+  $('subtitle').textContent = replied ? 'Compare them side by side. Choose one when you are ready, and only then do you swap contact details.'
+    : g ? (sent ? (sent === 1 ? '1 painter has' : sent + ' painters have') + ' your project. ' : '') + 'We are reaching out to ' + (g === 1 ? 'the painter' : 'the ' + g + ' painters') + ' from Google’s list for you. Replies will appear here.'
+    : 'Replies will appear here. You do not need to do anything yet.';
   const host = $('replies'); host.replaceChildren(...v.picks.map((k) => replyCard(k, true)));
   $('estimate').textContent = money(v.estimate.range[0]) + ' to ' + money(v.estimate.range[1]);
   $('expires').textContent = 'This request stays open until ' + new Date(v.expires).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
@@ -130,17 +154,17 @@ function render() {
 }
 function renderConfirm() {
   const k = picked;
-  $('confirmTitle').textContent = 'Choose ' + k.business + '?';
+  $('confirmTitle').textContent = 'Choose ' + nameOf(k) + '?';
   $('confirmText').textContent = 'They get the phone or email you gave, and you get theirs. This closes your request with the other painters.';
   const r = $('confirmReply'); r.replaceChildren(replyCard(k, false)); r.firstChild.style.border = '0'; r.firstChild.style.padding = '0';
-  $('confirmYes').textContent = 'Yes, share my details with ' + k.business;
+  $('confirmYes').textContent = 'Yes, share my details with ' + nameOf(k);
   $('confirmMsg').hidden = true;
   show('confirm');
 }
 $('confirmNo').onclick = () => { picked = null; show('open'); };
 $('confirmYes').onclick = async () => {
   $('confirmYes').disabled = true;
-  try { view = await call('/choose', { pick: picked.id }); picked = null; $('confirm').hidden = true; render(); }
+  try { view = await call('/choose', { pick: picked.id }); picked = null; $('confirm').hidden = true; render(); loadNames(); }
   catch (err) { $('confirmMsg').textContent = err.message; $('confirmMsg').hidden = false; }
   finally { $('confirmYes').disabled = false; }
 };
@@ -156,7 +180,7 @@ $('cancelBtn').onclick = async () => {
   try { view = await call('/cancel', {}); render(); } catch (err) { $('expires').textContent = err.message; }
 };
 async function load(quiet) {
-  try { view = await call(''); render(); }
+  try { view = await call(''); render(); loadNames(); }
   catch (err) {
     if (quiet) return;
     document.querySelector('#loading h1').textContent = err.status === 404 ? 'This link does not work' : 'Could not open your request';

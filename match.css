@@ -57,6 +57,9 @@ h2{margin:26px 0 8px;font-size:18px;font-weight:700;letter-spacing:-.3px}
 .reply .words{font-size:13px;line-height:1.35;color:var(--ink);background:var(--bg);border-radius:10px;padding:8px}
 .reply .btn{margin-top:auto}
 .reply.waiting{background:transparent;border-style:dashed;border-color:var(--line)}
+/* Google's attribution, shown wherever a name, phone or rating from Google Maps appears */
+.gmaps{font-family:Roboto,Arial,sans-serif;font-size:13px;font-weight:400;font-style:normal;letter-spacing:normal;color:#5E5E5E;white-space:nowrap}
+.gcredit{font-size:12px;color:#5E5E5E}
 /* owner page */
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-size:12px;font-weight:600;color:var(--muted);text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
