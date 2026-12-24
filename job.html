@@ -45,6 +45,7 @@
     <h2>What they want painted</h2>
     <div class="card" style="padding:6px 16px" id="scope"></div>
     <div id="colorsBlock" hidden><h2>Colors they picked</h2><div class="swatches" id="colors"></div><p class="fine">Colors on a screen are approximate.</p></div>
+    <div id="noticedBlock" hidden><h2>What the AI noticed</h2><div class="card" style="padding:6px 16px" id="noticed"></div><p class="fine">From the customer’s photos, and included in the estimate where it has a cost. Check all of it on site.</p></div>
     <h2>Room size</h2>
     <div class="card" style="padding:6px 16px" id="sizes"></div>
     <p class="fine" id="sizeNote"></p>
@@ -129,7 +130,10 @@ function render() {
   if (d.V != null) line(sizes, 'Windows', String(d.V));
   if (d.A) line(sizes, 'Wall area', Math.round(d.A) + ' sq ft');
   if (d.C) line(sizes, 'Ceiling area', Math.round(d.C) + ' sq ft');
-  $('sizeNote').textContent = j.measured ? 'The customer measured the room.' : 'The customer picked a rough room size. Nothing was measured.';
+  $('sizeNote').textContent = j.size_source === 'measured' || j.measured ? 'The customer measured the room.' : j.size_source === 'photos' ? 'An AI guess from the customer’s photos. Nothing was measured.' : 'The customer picked a rough room size. Nothing was measured.';
+  const seen = j.noticed || [], noticed = $('noticed'); noticed.replaceChildren();
+  $('noticedBlock').hidden = !seen.length;
+  for (const item of seen) { const row = document.createElement('div'); row.className = 'line'; row.style.justifyContent = 'flex-start'; row.textContent = item; noticed.append(row); }
   $('aAccept').textContent = 'I’ll do it at this price (' + money(j.price) + ')';
   // chosen: contact details appear, and the reply is final
   const chosen = v.state === 'chosen';
