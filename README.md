@@ -19,6 +19,7 @@ classic page's calculator.
 
 - `terms.html` and `privacy.html` are the plain-language terms and privacy notice.
 - `lab.html` is the visualizer lab: a test bench that is not part of the customer flow.
+- `estimate.js` is the estimate math, shared by `index.html` and `lab.html`.
 - `status.html`, `job.html`, `admin.html` (with `match.css`) are the painter-matching pages: the
   customer's status page, the painter's private job page, and the owner page. See below.
 
@@ -139,29 +140,45 @@ attribution. These businesses are never called "our painters".
 
 `lab.html` is a test bench for the next visualizer, apart from the customer flow and behind the
 same access code. It tries one idea: rebuild a photo as layers on a simple stage, change things
-instantly, then let AI finish the picture.
+instantly, then let AI finish the picture. One photo is enough.
 
-1. **Build the room.** The ordinary analysis finds walls, floor and things; "empty the room"
-   gives the room without them. Each thing becomes its own cut-out. About 40 units.
+1. **The room opens fast.** As soon as walls, floor and things are found, the room is shown on
+   the customer's own photo and floors and colors work. Two things carry on in the background:
+   "empty the room" (so things can be moved without leaving a ghost; 23 units) and the room
+   scan (size for a price; 8 units).
 2. **Floors and wall color, instantly, with no AI.** The page draws planks, tile or carpet in
    the room's own perspective (a horizon worked out from the floor and ceiling lines) and under
-   the room's own light. Every analysis now also returns a `floor` outline for this.
-3. **Move, hide, flip, copy.** Things are dragged on the picture; furniture grows as it comes
-   nearer and gets a simple shadow.
-4. **Turn one into 3D** (`/api/lab/3d`, `ai_beta/lab.py`): Fal's SAM 3D Objects rebuilds the
+   the room's own light. Boards are aimed along the longer wall automatically. Every analysis
+   also returns a `floor` outline for this.
+3. **Say it.** A text bar: floors, the listed wall colors and "remove the pictures" happen on
+   the spot; anything else is kept in the customer's words and carried out by Make it real.
+4. **Move, remove, copy, resize, flip.** Dragging a thing switches the picture to the emptied
+   room with the things as cut-outs; with everything put back it is the plain photo again.
+   Less-used buttons sit under More.
+5. **Turn one into 3D** (`/api/lab/3d`, `ai_beta/lab.py`): Fal's SAM 3D Objects rebuilds the
    thing as a 3D model, shown in a viewer that can be turned. "Use this angle" puts that view
    back in the room. 2 units.
-5. **Make it real** (`/api/lab/finish`): the image model re-renders the hand-arranged picture
-   as one photograph, told to keep everything where it is. 7 units.
+6. **Changes are tags; one render does them all.** Each change shows as a tag with an ×.
+   **Make it real** (`/api/lab/finish`) sends the arrangement plus any spoken requests in one
+   pass and gets one photograph back. 7 units.
+7. **Compare and share.** Each render is kept as a look (up to three), with a before/after
+   slider against the original photo and a Share button (the picture carries an "AI preview"
+   strip).
+8. **Price under the picture.** Painting uses the same math as the customer page (`estimate.js`,
+   shared by both pages) with the room scan's size; flooring uses sample per-square-foot rates
+   in `lab.html`. From there the look can go to painters with the same zip, pick and contact
+   steps and rules as the customer page. The job file carries the finished picture (marked as
+   an AI picture) and the flooring wish (`wants`, `preview` in the job details).
 
 Every step shows its time and cost, and a scorecard on the device keeps pass or fail marks
-against goals set before testing. Nothing from the lab is stored on the server, and the customer
-page does not load any of it. The 3D viewer is Google's `<model-viewer>` 4.4.0 (Apache 2.0),
-kept in `vendor/model-viewer/` so no code is loaded from an outside site.
+against goals set before testing. Nothing from the lab is stored on the server except a request
+the customer chooses to send to painters. The 3D viewer is Google's `<model-viewer>` 4.4.0
+(Apache 2.0), kept in `vendor/model-viewer/` so no code is loaded from an outside site.
 
 Known limits: one photo at a time; the floor's perspective assumes a level camera at about
-5 ft; planks need their direction set by eye with the slider; a 3D view used in the room is
-lit neutrally until "Make it real" relights it.
+5 ft; the lab's two AI steps do not take the one-at-a-time slot, so a render can run while the
+room is being emptied; a render redraws the whole photo, so it can change things nobody asked
+for; a 3D view used in the room is lit neutrally until "Make it real" relights it.
 
 ## Settings (Railway variables)
 

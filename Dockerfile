@@ -3,7 +3,7 @@ WORKDIR /app
 COPY ai_beta/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY ai_beta /app/ai_beta
-COPY index.html classic.html status.html job.html admin.html terms.html privacy.html lab.html match.css /app/
+COPY index.html classic.html status.html job.html admin.html terms.html privacy.html lab.html match.css estimate.js /app/
 COPY vendor /app/vendor
 RUN useradd -m beta
 USER beta

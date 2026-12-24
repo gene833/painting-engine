@@ -4,11 +4,13 @@ The lab page (lab.html) builds a "room model" from one photo with the app's ordi
 find the surfaces and things, then empty the room. Two more steps live here:
 
   POST /api/lab/3d       one object from the photo, rebuilt as a 3D model (Fal: SAM 3D Objects)
-  POST /api/lab/finish   a hand-arranged picture of the room, re-rendered as one natural photograph
+  POST /api/lab/finish   a hand-arranged picture of the room, re-rendered as one natural photograph;
+                         changes the customer asked for in words are made in the same pass
 
 Both need the access code and the customer's consent flag, count against the same daily budget,
-take the same one-at-a-time slot as the other AI steps, and say how long they took. Nothing is
-stored: the 3D file is fetched from Fal's file host once and passed straight to the page.
+and say how long they took. They do not take the one-at-a-time slot the room analysis uses, so a
+render can run while the room is still being emptied in the background. Nothing is stored: the
+3D file is fetched from Fal's file host once and passed straight to the page.
 """
 import base64, io, os, re, time
 from urllib.parse import urlparse
@@ -27,6 +29,9 @@ FINISH = ("This is a real photograph of a room that has been rearranged by hand:
           "Keep the camera, the framing, the room and every object exactly where they are now. Keep the wall colors and the flooring exactly as they are now. "
           "Give each thing a soft, natural contact shadow where it stands, match its lighting to the room, and clean up cut-out edges, halos and seams. "
           "Do not add, remove, move, resize, rotate or restyle anything.")
+# When the customer has also said what they want in words, the same pass carries those out.
+ASKED = (" One exception: the customer asked for the changes listed next. Make each of them so it looks real in this room, "
+         "and change nothing else: ")
 
 
 def fal_file(value):
@@ -69,8 +74,6 @@ def init(A):
         refused = gate("FAL_KEY")
         if refused:
             return refused
-        if not A.SLOT.acquire(blocking=False):
-            return A.error("Another beta request is active", 429)
         try:
             im = A.clean_input()
             j = request.get_json(silent=True) or {}
@@ -108,8 +111,6 @@ def init(A):
             return A.error("The photo or the object outline could not be read.", 422)
         except Exception:
             return A.error("The 3D step failed. Nothing was changed.", 502)
-        finally:
-            A.SLOT.release()
 
     @app.route("/api/lab/finish", methods=["POST", "OPTIONS"])
     def lab_finish():
@@ -118,14 +119,16 @@ def init(A):
         refused = gate("OPENAI_API_KEY")
         if refused:
             return refused
-        if not A.SLOT.acquire(blocking=False):
-            return A.error("Another beta request is active", 429)
         try:
             im = A.clean_input()
             j = request.get_json(silent=True) or {}
             notes = [re.sub(r"[^A-Za-z0-9 ,'-]", "", str(n))[:60].strip() for n in (j.get("changes") if isinstance(j.get("changes"), list) else [])[:8]]
             notes = [n for n in notes if n]
+            asked = [re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 ,'-]", "", n)).strip()[:120] for n in (j.get("requests") if isinstance(j.get("requests"), list) else [])[:20] if isinstance(n, str)]
+            asked = [n for n in asked if len(n) >= 3][:5]
             prompt = FINISH + (" What was changed by hand: " + "; ".join(notes) + "." if notes else "")
+            if asked:
+                prompt += ASKED + " ".join(f"({i}) {n}." for i, n in enumerate(asked, 1))
             if not A.reserve(COST_FINISH):
                 return A.error("Beta daily usage limit reached", 429)
             model = os.getenv("OPENAI_FINISH_MODEL") or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-sunburst")
@@ -135,7 +138,7 @@ def init(A):
                 tries.append({"model": A.FALLBACK_EDIT_MODEL, "quality": "medium", "prompt": prompt, "exact": False})
             started = time.time()
             done = A.ask_image_model(im, tries)
-            return jsonify(photo=A.data_uri(Image.fromarray(done), "JPEG"), seconds=round(time.time() - started, 1), units=COST_FINISH, model=model)
+            return jsonify(photo=A.data_uri(Image.fromarray(done), "JPEG"), seconds=round(time.time() - started, 1), units=COST_FINISH, model=model, requests=len(asked))
         except requests.RequestException as exc:
             return A.provider_failure("OpenAI", exc)
         except A.MaskValidationError as exc:
@@ -145,5 +148,3 @@ def init(A):
             return A.error("That picture could not be read.", 422)
         except Exception:
             return A.error("The finishing step failed. Nothing was changed.", 502)
-        finally:
-            A.SLOT.release()

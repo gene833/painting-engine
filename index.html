@@ -185,7 +185,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V17</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V18</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -403,6 +403,7 @@ a.link{color:var(--brand);font-weight:600}
 </section>
 
 </main>
+<script src="estimate.js"></script>
 <script>
 'use strict';
 // ---------------------------------------------------------------------------
@@ -417,10 +418,8 @@ const MAX_PHOTOS = 4;
 const SWATCHES = [['Sage', '#b7c1a8'], ['Warm white', '#f4efe5'], ['Greige', '#c6bca9'], ['Blue', '#8fa6b5'], ['Forest', '#526b55'], ['Charcoal', '#444b51'], ['Clay', '#ba806c'], ['Sand', '#dfd0bc']];
 // Surface ids in the outline the server sends: 1-6 walls, 7 ceiling, 8 trim, 9 doors.
 const KEYS = ['', 'wall1', 'wall2', 'wall3', 'wall4', 'wall5', 'wall6', 'ceiling', 'trim', 'door'];
-const RATE_DEFAULTS = { wall: 1.2, ceil: 1, baseboard: 1.75, door: 65, casing: 40, wage: 250, burden: 25, overhead: 12, margin: 20, minimum: 750, patchSmall: 20, patchMedium: 45, patchLarge: 120, crack: 35, stain: 40, peel: 60 };
 const RATE_LABELS = { wall: 'Wall $/sq ft', ceil: 'Ceiling $/sq ft', baseboard: 'Baseboard $/ft', door: 'Door $/face', casing: 'Casing $/opening', wage: 'Painter day wage $', burden: 'Labor burden %', overhead: 'Overhead $/hr', margin: 'Target margin %', minimum: 'Minimum job $', patchSmall: 'Small hole patch $', patchMedium: 'Medium patch $', patchLarge: 'Large patch $', crack: 'Crack repair $', stain: 'Stain block $/spot', peel: 'Peeling area $' };
 const SIZES = { small: { L: 10, W: 10, H: 8, D: 1, V: 1, hint: '10 × 10 ft' }, medium: { L: 12, W: 14, H: 8, D: 2, V: 1, hint: '12 × 14 ft' }, large: { L: 16, W: 20, H: 8, D: 2, V: 2, hint: '16 × 20 ft' } };
-const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 const state = {
   photos: [],          // { data, w, h } uploads, downsized, ready to send
@@ -1195,27 +1194,6 @@ $('priceBtn').onclick = () => {
 
 // ------------------------------------------------------------------ estimate
 // Same arithmetic as the V9 calculator. d: room, s: scope, r: contractor rates.
-function estimate(d, s, r, grade, fix) {
-  fix = fix || { amount: 0, hours: 0 };
-  const { L, W, H, D, V } = d;
-  const P = 2 * (L + W) + d.extra, A = Math.max(0, P * H - D * 20 - V * 13.5), C = Math.max(0, L * W - d.notchWidth * d.notchDepth), T = Math.max(0, P - D * 3);
-  const active = s.walls || s.ceiling || s.trim || s.doors;
-  function compute(f) {
-    const a = Math.max(0, P * H * f * f - D * 20 - V * 13.5), c = C * f * f, t = Math.max(0, P * f - D * 3);
-    const rows = [['Walls', s.walls ? a * r.wall : 0], ['Ceiling', s.ceiling ? c * r.ceil : 0], ['Baseboards', s.trim ? t * r.baseboard : 0], ['Casings', s.trim ? (D + V) * r.casing : 0], ['Door faces', s.doors ? D * r.door : 0], ['Furniture', s.move && active ? 95 : 0], ['Preparation and setup', active ? 130 : 0], ['Primer', s.primer && s.walls ? a * 0.55 : 0]];
-    if (fix.amount) rows.push(['Wall repairs', active ? fix.amount : 0]);
-    let hours = (s.walls ? a * 2 / 180 : 0) + (s.ceiling ? c * 2 / 150 : 0) + (s.trim ? t * 2 / 50 + (D + V) * 0.55 : 0) + (s.doors ? D * 0.8 : 0) + (s.move && active ? 1.25 : 0) + (active ? 1.9 : 0) + (s.primer && s.walls ? a / 180 : 0);
-    if (H > 9) hours *= H > 12 ? 1.4 : H > 10 ? 1.25 : 1.12;
-    if (active) hours += fix.hours;
-    const wg = s.walls ? Math.ceil(a * 2 * 1.1 / 350) : 0, cg = s.ceiling ? Math.ceil(c * 2 * 1.1 / 350) : 0, tg = s.trim || s.doors && D > 0 ? 1 : 0, pg = s.primer && s.walls ? Math.ceil(a * 1.1 / 350) : 0;
-    const coatings = wg * grade + cg * 42 + tg * 70 + pg * 35, materials = (s.supply ? 0 : coatings) + (active ? 32 + 0.025 * (a + c) : 0);
-    const service = rows.reduce((x, y) => x + y[1], 0), cost = hours * (r.wage / 8 * (1 + r.burden / 100) + r.overhead) + materials;
-    const total = active ? Math.ceil(Math.max(r.minimum, service + materials, cost / (1 - r.margin / 100)) / 5) * 5 : 0;
-    return { rows, hours, wg, cg, tg, pg, materials, service, cost, total };
-  }
-  const price = compute(1), e = d.spread || (d.verified ? 0.03 : 0.15);
-  return { P, A, C, T, price, range: [compute(1 - e).total, compute(1 + e).total] };
-}
 function buildJob() {
   const a = state.answers, z = roomDims(), sc = scanData(), r = state.rates, fix = repairsFor(r);
   const d = { L: z.L, W: z.W, H: z.H, D: z.D, V: z.V, extra: 0, notchWidth: 0, notchDepth: 0, verified: z.source === 'measured', source: z.source };
@@ -1384,10 +1362,6 @@ $('contactForm').onsubmit = async (e) => {
 };
 
 // ---------------------------------------------------------------- contractor
-function loadRates() {
-  try { const saved = JSON.parse(localStorage.getItem('paintStudioRates') || 'null'); if (saved && typeof saved === 'object') { const r = {}; for (const k of Object.keys(RATE_DEFAULTS)) r[k] = Number.isFinite(saved[k]) && saved[k] >= 0 ? saved[k] : RATE_DEFAULTS[k]; return r; } } catch (e) { /* storage unavailable */ }
-  return Object.assign({}, RATE_DEFAULTS);
-}
 function saveRates() { try { localStorage.setItem('paintStudioRates', JSON.stringify(state.rates)); } catch (e) { /* storage unavailable */ } }
 function renderRates() {
   const host = $('rates'); host.replaceChildren();

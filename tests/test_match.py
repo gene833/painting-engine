@@ -220,11 +220,15 @@ def test_owner_sees_jobs_with_links_and_replies(loop):
 
 def test_job_file_keeps_only_what_it_should():
     d = M.clean_details({**JOB, "rates": {"wall": 1.2}, "secret": "x", "colors": JOB["colors"] + [{"where": "Trim", "name": "<b>", "hex": "red"}]})
-    assert set(d) == {"dimensions", "measured", "scope", "sheen", "price", "range", "colors", "size_source", "noticed"} and len(d["colors"]) == 1      # the owner's rates never go to a painter
+    assert set(d) == {"dimensions", "measured", "scope", "sheen", "price", "range", "colors", "size_source", "noticed", "wants", "preview"} and len(d["colors"]) == 1      # the owner's rates never go to a painter
     assert d["size_source"] == "rough" and d["noticed"] == []
     seen = M.clean_details({**JOB, "size_source": "photos", "noticed": ["2 small holes, left wall", 7, "x" * 300 if False else "Tray ceiling", ""]})
     assert seen["size_source"] == "photos" and seen["noticed"] == ["2 small holes, left wall", "Tray ceiling"]
     assert M.clean_details({**JOB, "size_source": "guessed"})["size_source"] == "rough"
+    assert d["wants"] == [] and d["preview"] == "paint"
+    look = M.clean_details({**JOB, "wants": ["New flooring: light oak look, about 168 sq ft", 5, " ", "x" * 400], "preview": "ai"})
+    assert look["preview"] == "ai" and look["wants"][0].startswith("New flooring") and len(look["wants"]) == 2 and len(look["wants"][1]) <= 140
+    assert M.clean_details({**JOB, "preview": "<script>"})["preview"] == "paint"
     with pytest.raises(M.Refused):
         M.clean_details({**JOB, "range": [1, "2"]})
 
