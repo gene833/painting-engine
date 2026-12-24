@@ -243,6 +243,9 @@ def clean_details(d):
         "price": num(d.get("price"), 0, 1000000),
         "range": [num(v, 0, 1000000) for v in (d.get("range") if isinstance(d.get("range"), list) else [])][:2],
         "colors": [],
+        # where the room size came from, and what the room scan noticed in the photos
+        "size_source": d.get("size_source") if d.get("size_source") in ("photos", "rough", "measured") else ("measured" if dims.get("verified") else "rough"),
+        "noticed": [text(x, 120, "Note") for x in (d.get("noticed") if isinstance(d.get("noticed"), list) else [])[:14] if isinstance(x, str) and x.strip()],
     }
     if out["price"] is None or len(out["range"]) != 2 or None in out["range"]:
         raise Refused("The job file has no estimate in it")

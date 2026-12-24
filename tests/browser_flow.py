@@ -104,6 +104,13 @@ async def main():
 
         await pg.click("#s-studio > .btn")
         await hash_is("#questions")
+        # the room scan has sized the room from the photos and listed what it noticed
+        await pg.wait_for_function("state.scan && state.scan.status === 'done'", timeout=30000)
+        assert await pg.get_attribute("#qScan", "aria-pressed") == "true" and "14 × 12 ft" in await pg.inner_text("#qScanText")
+        assert await pg.locator("#noticedList input").count() == 2
+        assert await pg.evaluate("(buildJob(), state.job.price.rows.some(r => r[0] === 'Wall repairs' && r[1] === 75))")
+        await pg.locator("#noticedList input").nth(0).uncheck(); await pg.locator("#noticedList input").nth(1).uncheck()      # not there: the estimate goes back to the plain room
+        assert await pg.evaluate("(buildJob(), !state.job.price.rows.some(r => r[0] === 'Wall repairs'))")
         await pg.click("#qScope button:has-text('Ceiling')")
         await pg.click("#qScope button:has-text('Trim')")
         await pg.click("#qScope button:has-text('Doors')")

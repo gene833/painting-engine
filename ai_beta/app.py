@@ -11,9 +11,9 @@ from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 from flask import Flask, request, jsonify, send_file
 
 try:
-    from . import refine, match
+    from . import refine, match, scan
 except ImportError:  # run as a plain script
-    import refine, match
+    import refine, match, scan
 
 ROOT = Path(__file__).resolve().parent.parent
 app = Flask(__name__)
@@ -115,7 +115,7 @@ def match_page(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="14.0", matching=match.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="15.0", matching=match.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -943,3 +943,6 @@ def edit():
 
 # Painter matching (its own module): customers send a job file to painters and get replies.
 match.init(app, authorized)
+
+# Room scan (its own module): one look at all the photos to size the room up for the estimate.
+scan.init(app, authorized, reserve)

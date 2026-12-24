@@ -30,6 +30,13 @@ def answers(t, pr):
             "furniture": p["furniture"], "light fixture": p["fixtures"], "window blinds": p["blinds"], "picture frame": p["art"], "television": p["tv"], "floor": p["floor"]}
 
 
+# What the stand-in vision model says about the test room. Same size as the page's "medium", so
+# estimates in the older checks do not move; the findings add two repairs.
+SCAN = {"length_ft": 14, "width_ft": 12, "ceiling_ft": 8, "size_confidence": "medium", "size_basis": "door height", "doors": 2, "windows": 1, "closets": 0,
+        "shape": "rectangular", "angled_walls": False, "ceiling_type": "flat", "ceiling_texture": "smooth", "wall_tone": "light", "crown_molding": False,
+        "issues": [{"kind": "hole", "where": "left wall by the window", "size": "small", "count": 2, "photo": 1}, {"kind": "crack", "where": "above the door", "size": "medium", "count": 1, "photo": 1}], "notes": ""}
+
+
 class Room:
     """Stand-in for both providers. Like the real ones it keeps no memory: it looks at the
     photo it is sent to see whether the dresser, the picture and the blinds are still there."""
@@ -68,6 +75,8 @@ class Room:
         return gone
 
     def post(self, url, headers=None, json=None, **kw):
+        if url.endswith("/v1/responses"):                                         # the room scan
+            return F.make({}, scan=SCAN)(url, headers=headers, json=json, **kw)
         if "fal.run" in url:
             if json["prompt"] == "rug":
                 return F.Reply(200, {"masks": [], "scores": []})
@@ -87,5 +96,7 @@ class Room:
 
 
 A.requests.post = Room().post
+from ai_beta import scan as _scan
+_scan.requests.post = A.requests.post
 if __name__ == "__main__":
     A.app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "8765")), threaded=True)

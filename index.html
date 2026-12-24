@@ -131,6 +131,10 @@ label.btn:focus-within{outline:2px solid var(--brand);outline-offset:2px}
 .opt small{font-size:12px;font-weight:500}
 .opt[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .opts.pills .opt{border-radius:24px}
+.opt.scanopt{width:100%;align-items:flex-start;padding:10px 16px;margin-bottom:8px;text-align:left}
+.opt.scanopt small{font-size:13px}
+#noticedList .check{align-items:flex-start;min-height:0;padding:7px 0;font-size:15px;font-weight:500}
+#noticedList .info{padding:7px 0 7px 32px;font-size:15px;color:var(--muted)}
 .exact{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
 .exact .field{margin:0}
 .exact .wide{grid-column:span 3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -173,7 +177,7 @@ a.link{color:var(--brand);font-weight:600}
 
 <!-- 1. Start -->
 <section class="screen" id="s-start">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V14</span></div>
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Private preview · V15</span></div>
   <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
     <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
     <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
@@ -270,7 +274,10 @@ a.link{color:var(--brand);font-weight:600}
   <div class="q"><strong>What are we painting?</strong><div class="opts pills" id="qScope"></div></div>
   <div class="q"><strong>Who moves the furniture?</strong><div class="opts cols2" id="qMover"></div></div>
   <div class="q"><strong>Who buys the paint?</strong><div class="opts cols2" id="qBuyer"></div></div>
-  <div class="q"><strong>About how big is the room?</strong><div class="opts cols3" id="qSize"></div>
+  <div class="q"><strong>About how big is the room?</strong>
+    <button class="opt scanopt" id="qScan" type="button" aria-pressed="false" hidden><span>From your photos</span><small id="qScanText"></small></button>
+    <p class="fine" id="qScanNote" hidden style="margin:0 0 10px">Sizing up your room from the photos…</p>
+    <div class="opts cols3" id="qSize"></div>
     <button class="btn text" id="exactBtn" type="button" aria-expanded="false" style="justify-content:flex-start;height:44px">I know the exact size</button>
     <div class="exact" id="exact" hidden>
       <label class="field">Length (ft)<input id="xL" type="number" inputmode="decimal" min="1" max="100" step="0.5" value="12"></label>
@@ -283,6 +290,8 @@ a.link{color:var(--brand);font-weight:600}
     </div>
     <p class="fine" id="sizeNote">A rough size is fine. The painter confirms the real measurements.</p>
   </div>
+  <div class="q" id="qNoticed" hidden><strong>What we noticed</strong><div id="noticedList"></div>
+    <p class="fine">From your photos. Untick anything that is not there. A painter checks all of this on site.</p></div>
   <div class="q"><strong>Which finish?</strong><div class="opts pills" id="qSheen"></div></div>
   <p class="msg" id="qMsg" aria-live="polite"></p>
   <div class="grow"></div>
@@ -392,8 +401,8 @@ const MAX_PHOTOS = 4;
 const SWATCHES = [['Sage', '#b7c1a8'], ['Warm white', '#f4efe5'], ['Greige', '#c6bca9'], ['Blue', '#8fa6b5'], ['Forest', '#526b55'], ['Charcoal', '#444b51'], ['Clay', '#ba806c'], ['Sand', '#dfd0bc']];
 // Surface ids in the outline the server sends: 1-6 walls, 7 ceiling, 8 trim, 9 doors.
 const KEYS = ['', 'wall1', 'wall2', 'wall3', 'wall4', 'wall5', 'wall6', 'ceiling', 'trim', 'door'];
-const RATE_DEFAULTS = { wall: 1.2, ceil: 1, baseboard: 1.75, door: 65, casing: 40, wage: 250, burden: 25, overhead: 12, margin: 20, minimum: 750 };
-const RATE_LABELS = { wall: 'Wall $/sq ft', ceil: 'Ceiling $/sq ft', baseboard: 'Baseboard $/ft', door: 'Door $/face', casing: 'Casing $/opening', wage: 'Painter day wage $', burden: 'Labor burden %', overhead: 'Overhead $/hr', margin: 'Target margin %', minimum: 'Minimum job $' };
+const RATE_DEFAULTS = { wall: 1.2, ceil: 1, baseboard: 1.75, door: 65, casing: 40, wage: 250, burden: 25, overhead: 12, margin: 20, minimum: 750, patchSmall: 20, patchMedium: 45, patchLarge: 120, crack: 35, stain: 40, peel: 60 };
+const RATE_LABELS = { wall: 'Wall $/sq ft', ceil: 'Ceiling $/sq ft', baseboard: 'Baseboard $/ft', door: 'Door $/face', casing: 'Casing $/opening', wage: 'Painter day wage $', burden: 'Labor burden %', overhead: 'Overhead $/hr', margin: 'Target margin %', minimum: 'Minimum job $', patchSmall: 'Small hole patch $', patchMedium: 'Medium patch $', patchLarge: 'Large patch $', crack: 'Crack repair $', stain: 'Stain block $/spot', peel: 'Peeling area $' };
 const SIZES = { small: { L: 10, W: 10, H: 8, D: 1, V: 1, hint: '10 × 10 ft' }, medium: { L: 12, W: 14, H: 8, D: 2, V: 1, hint: '12 × 14 ft' }, large: { L: 16, W: 20, H: 8, D: 2, V: 2, hint: '16 × 20 ft' } };
 const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
@@ -407,10 +416,11 @@ const state = {
   busy: false,
   sel: [],             // things tapped in the photo; Remove or Keep applies to all of them
   match: { zip: '', painters: [], picked: [], limit: 3 },   // connecting with a local painter
+  scan: null,          // room scan from the photos: { status: 'pending' | 'done' | 'failed', data, off: Set of unticked findings }
   marked: false,       // true while the picked wall (or ceiling, trim, doors) is outlined on the photo
   toast: null,         // { text, undo } shown over the photo
   editing: null,       // what the AI is doing to the photo right now, or null
-  answers: { scope: { walls: true, ceiling: false, trim: false, doors: false }, mover: 'me', buyer: 'painter', size: 'medium', exact: false, sheen: 'Eggshell' },
+  answers: { scope: { walls: true, ceiling: false, trim: false, doors: false }, mover: 'me', buyer: 'painter', size: 'medium', exact: false, sizeTouched: false, sheen: 'Eggshell' },
   rates: loadRates(),
   job: null,
   events: []
@@ -590,6 +600,7 @@ async function analyze() {
   $('workBack').textContent = 'Back to photos'; $('workBack').onclick = () => go('photos');
   if (!views.length) { workEnd('We could not prepare that room', 'Nothing was changed. You can try again or pick different photos.', failures, ['workRetry', 'workBack'], true); return; }
   state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = ''; state.sel = []; state.marked = false; state.toast = null;
+  startScan();                                  // sizes the room up in the background while colors are tried
   const all = notes.concat(failures);
   if (!all.length) { go('studio', false, true); return; }
   workEnd(views.length === total ? 'Your room is ready' : views.length + ' of ' + total + ' photos are ready', 'A few things to know before you look:', all, ['workNext']);
@@ -1055,20 +1066,107 @@ function optionButtons(host, options, isOn, onPick) {
     host.append(b);
   }
 }
+// ---------------------------------------------------------------- room scan
+// One AI look at all the photos: rough size, doors and windows, shape, visible damage.
+// It runs in the background after the room is ready and pre-fills the questions. An AI guess,
+// never a measurement: the customer can pick another size or untick anything it got wrong.
+async function startScan() {
+  const mine = state.scan = { status: 'pending', data: null, off: new Set() };
+  state.answers.sizeTouched = false; if (state.answers.size === 'scan') state.answers.size = 'medium';
+  try {
+    const res = await fetch(AI_ORIGIN + '/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + $('token').value.trim() },
+      body: JSON.stringify({ photos: state.photos.slice(0, MAX_PHOTOS).map((p) => p.data), consent: true }), signal: AbortSignal.timeout(100000) });
+    const d = await res.json();
+    if (!res.ok || !d.scan) throw Error(d.error || 'scan failed');
+    if (state.scan !== mine) return;
+    mine.data = d.scan; mine.status = 'done';
+    const a = state.answers, early = ['#working', '#studio', '#questions'].includes(location.hash);
+    if (early && !a.sizeTouched && !a.exact) a.size = 'scan';      // not once they are looking at an estimate
+  } catch (err) { if (state.scan === mine) mine.status = 'failed'; }
+  if (state.scan === mine && location.hash === '#questions') renderQuestions();
+}
+const scanData = () => state.scan && state.scan.status === 'done' ? state.scan.data : null;
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+function roomDims() {
+  const a = state.answers, sc = scanData();
+  if (a.exact) return { L: +$('xL').value, W: +$('xW').value, H: +$('xH').value, D: +$('xD').value, V: +$('xV').value, source: 'measured' };
+  if (a.size === 'scan' && sc) return { L: sc.length_ft, W: sc.width_ft, H: sc.ceiling_ft, D: sc.doors, V: sc.windows, source: 'photos' };
+  const z = SIZES[a.size] || SIZES.medium;
+  return { L: z.L, W: z.W, H: z.H, D: z.D, V: z.V, source: 'rough' };
+}
+// What each finding costs to fix, at the contractor's rates: [rate key, hours] each.
+const REPAIRS = { hole: { small: ['patchSmall', 0.25], medium: ['patchMedium', 0.5], large: ['patchLarge', 1.25] }, nail_pops: ['patchSmall', 0.15], crack: ['crack', 0.4], water_stain: ['stain', 0.3], peeling: ['peel', 0.75] };
+const ISSUE_WORDS = { hole: ['hole', 'holes'], crack: ['crack', 'cracks'], peeling: ['area of peeling paint', 'areas of peeling paint'], water_stain: ['water stain', 'water stains'], nail_pops: ['nail pop', 'nail pops'], scuffs: ['scuffed area', 'scuffed areas'], wallpaper: ['wallpapered area', 'wallpapered areas'], other: ['thing to check', 'things to check'] };
+function issueText(i) {
+  const w = ISSUE_WORDS[i.kind] || ISSUE_WORDS.other, sized = i.kind === 'hole' ? i.size + ' ' : '';
+  const what = i.count > 1 ? i.count + ' ' + sized + w[1] : (/^[aeiou]/.test(sized || w[0]) ? 'An ' : 'A ') + sized + w[0];
+  return what[0].toUpperCase() + what.slice(1) + (i.where ? ', ' + i.where : '');
+}
+// The wall color chosen in the studio, as a brightness from 0 (black) to 1 (white).
+function chosenWallLight() {
+  const v = state.views[0]; if (!v) return null;
+  const hex = [1, 2, 3, 4, 5, 6].map((id) => v.applied.has(id) && v.paint[KEYS[id]]).find(Boolean); if (!hex) return null;
+  const n = parseInt(hex.slice(1), 16);
+  return (0.2126 * (n >> 16 & 255) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255;
+}
+// Everything the scan found, as rows for the questions screen and the job file.
+function findings() {
+  const sc = scanData(); if (!sc) return [];
+  const rows = sc.issues.map((i, n) => ({ key: 'i' + n, text: issueText(i), issue: i, toggle: true }));
+  const light = chosenWallLight();
+  if (sc.wall_tone === 'dark' && state.answers.scope.walls && (light === null || light > 0.5)) rows.push({ key: 'primer', text: 'The walls are a dark color now, so a primer coat is included', toggle: true, primer: true });
+  const info = [];
+  if (sc.shape !== 'rectangular') info.push(sc.shape === 'L-shaped' ? 'L-shaped room' : 'Room is not a plain rectangle');
+  if (sc.angled_walls) info.push('Angled walls');
+  if (sc.ceiling_type !== 'flat' && sc.ceiling_type !== 'other') info.push(sc.ceiling_type[0].toUpperCase() + sc.ceiling_type.slice(1) + ' ceiling');
+  if (sc.ceiling_texture === 'popcorn') info.push('Popcorn ceiling');
+  if (sc.crown_molding) info.push('Crown molding');
+  if (sc.closets) info.push(plural(sc.closets, 'closet'));
+  if (sc.notes) info.push(sc.notes);
+  return rows.concat(info.map((t, n) => ({ key: 'n' + n, text: t, toggle: false })));
+}
+function repairsFor(rates) {
+  const off = state.scan ? state.scan.off : new Set(), out = { amount: 0, hours: 0, primer: false, noticed: [] };
+  for (const f of findings()) {
+    if (f.toggle && off.has(f.key)) continue;
+    out.noticed.push(f.text);
+    if (f.primer) { out.primer = true; continue; }
+    if (!f.issue) continue;
+    const rule = REPAIRS[f.issue.kind], pick = Array.isArray(rule) ? rule : rule && rule[f.issue.size], n = Math.min(10, f.issue.count);
+    if (pick) { out.amount += rates[pick[0]] * n; out.hours += pick[1] * n; }
+  }
+  return out;
+}
 function renderQuestions() {
-  const a = state.answers;
+  const a = state.answers, sc = scanData();
   optionButtons($('qScope'), [['walls', 'Walls'], ['ceiling', 'Ceiling'], ['trim', 'Trim and baseboards'], ['doors', 'Doors']], (k) => a.scope[k], (k) => { a.scope[k] = !a.scope[k]; });
   optionButtons($('qMover'), [['me', 'I will'], ['painter', 'The painter']], (k) => a.mover === k, (k) => { a.mover = k; });
   optionButtons($('qBuyer'), [['painter', 'The painter'], ['me', 'I will']], (k) => a.buyer === k, (k) => { a.buyer = k; });
-  optionButtons($('qSize'), Object.keys(SIZES).map((k) => [k, k[0].toUpperCase() + k.slice(1), SIZES[k].hint]), (k) => !a.exact && a.size === k, (k) => { a.size = k; a.exact = false; });
+  optionButtons($('qSize'), Object.keys(SIZES).map((k) => [k, k[0].toUpperCase() + k.slice(1), SIZES[k].hint]), (k) => !a.exact && a.size === k, (k) => { a.size = k; a.exact = false; a.sizeTouched = true; });
   optionButtons($('qSheen'), ['Flat', 'Eggshell', 'Satin', 'Semi-gloss'].map((k) => [k, k]), (k) => a.sheen === k, (k) => { a.sheen = k; });
+  $('qScan').hidden = !sc; $('qScanNote').hidden = !(state.scan && state.scan.status === 'pending');
+  if (sc) {
+    $('qScan').setAttribute('aria-pressed', String(!a.exact && a.size === 'scan'));
+    $('qScanText').textContent = 'About ' + sc.length_ft + ' × ' + sc.width_ft + ' ft, ' + sc.ceiling_ft + ' ft ceiling, ' + plural(sc.doors, 'door') + ', ' + plural(sc.windows, 'window');
+  }
+  const found = findings(), list = $('noticedList'); list.replaceChildren();
+  $('qNoticed').hidden = !found.length;
+  for (const f of found) {
+    if (!f.toggle) { const d = document.createElement('div'); d.className = 'info'; d.textContent = f.text; list.append(d); continue; }
+    const l = document.createElement('label'), box = document.createElement('input'), t = document.createElement('span');
+    l.className = 'check'; box.type = 'checkbox'; box.checked = !state.scan.off.has(f.key); t.textContent = f.text;
+    box.onchange = () => { if (box.checked) state.scan.off.delete(f.key); else state.scan.off.add(f.key); };
+    l.append(box, t); list.append(l);
+  }
   $('exact').hidden = !a.exact; $('exactBtn').setAttribute('aria-expanded', String(a.exact));
   $('exactBtn').textContent = a.exact ? 'Use a rough size instead' : 'I know the exact size';
-  $('sizeNote').textContent = a.exact ? 'Measure wall to wall. Exact sizes give a tighter estimate.' : 'A rough size is fine. The painter confirms the real measurements.';
+  $('sizeNote').textContent = a.exact ? 'Measure wall to wall. Exact sizes give a tighter estimate.' : a.size === 'scan' && sc ? 'An AI guess from your photos. Pick another size if it looks off. The painter confirms the real measurements.' : 'A rough size is fine. The painter confirms the real measurements.';
 }
+$('qScan').onclick = () => { const a = state.answers; a.size = 'scan'; a.exact = false; a.sizeTouched = true; $('qMsg').textContent = ''; renderQuestions(); };
 $('exactBtn').onclick = () => {
-  const a = state.answers; a.exact = !a.exact;
-  if (a.exact) { const s = SIZES[a.size]; $('xL').value = s.L; $('xW').value = s.W; $('xH').value = s.H; $('xD').value = s.D; $('xV').value = s.V; }
+  const a = state.answers;
+  if (!a.exact) { const z = roomDims(); $('xL').value = z.L; $('xW').value = z.W; $('xH').value = z.H; $('xD').value = z.D; $('xV').value = z.V; }
+  a.exact = !a.exact; a.sizeTouched = true;
   renderQuestions();
 };
 $('priceBtn').onclick = () => {
@@ -1081,31 +1179,34 @@ $('priceBtn').onclick = () => {
 
 // ------------------------------------------------------------------ estimate
 // Same arithmetic as the V9 calculator. d: room, s: scope, r: contractor rates.
-function estimate(d, s, r, grade) {
+function estimate(d, s, r, grade, fix) {
+  fix = fix || { amount: 0, hours: 0 };
   const { L, W, H, D, V } = d;
   const P = 2 * (L + W) + d.extra, A = Math.max(0, P * H - D * 20 - V * 13.5), C = Math.max(0, L * W - d.notchWidth * d.notchDepth), T = Math.max(0, P - D * 3);
   const active = s.walls || s.ceiling || s.trim || s.doors;
   function compute(f) {
     const a = Math.max(0, P * H * f * f - D * 20 - V * 13.5), c = C * f * f, t = Math.max(0, P * f - D * 3);
     const rows = [['Walls', s.walls ? a * r.wall : 0], ['Ceiling', s.ceiling ? c * r.ceil : 0], ['Baseboards', s.trim ? t * r.baseboard : 0], ['Casings', s.trim ? (D + V) * r.casing : 0], ['Door faces', s.doors ? D * r.door : 0], ['Furniture', s.move && active ? 95 : 0], ['Preparation and setup', active ? 130 : 0], ['Primer', s.primer && s.walls ? a * 0.55 : 0]];
+    if (fix.amount) rows.push(['Wall repairs', active ? fix.amount : 0]);
     let hours = (s.walls ? a * 2 / 180 : 0) + (s.ceiling ? c * 2 / 150 : 0) + (s.trim ? t * 2 / 50 + (D + V) * 0.55 : 0) + (s.doors ? D * 0.8 : 0) + (s.move && active ? 1.25 : 0) + (active ? 1.9 : 0) + (s.primer && s.walls ? a / 180 : 0);
     if (H > 9) hours *= H > 12 ? 1.4 : H > 10 ? 1.25 : 1.12;
+    if (active) hours += fix.hours;
     const wg = s.walls ? Math.ceil(a * 2 * 1.1 / 350) : 0, cg = s.ceiling ? Math.ceil(c * 2 * 1.1 / 350) : 0, tg = s.trim || s.doors && D > 0 ? 1 : 0, pg = s.primer && s.walls ? Math.ceil(a * 1.1 / 350) : 0;
     const coatings = wg * grade + cg * 42 + tg * 70 + pg * 35, materials = (s.supply ? 0 : coatings) + (active ? 32 + 0.025 * (a + c) : 0);
     const service = rows.reduce((x, y) => x + y[1], 0), cost = hours * (r.wage / 8 * (1 + r.burden / 100) + r.overhead) + materials;
     const total = active ? Math.ceil(Math.max(r.minimum, service + materials, cost / (1 - r.margin / 100)) / 5) * 5 : 0;
     return { rows, hours, wg, cg, tg, pg, materials, service, cost, total };
   }
-  const price = compute(1), e = d.verified ? 0.03 : 0.15;
+  const price = compute(1), e = d.spread || (d.verified ? 0.03 : 0.15);
   return { P, A, C, T, price, range: [compute(1 - e).total, compute(1 + e).total] };
 }
 function buildJob() {
-  const a = state.answers, size = SIZES[a.size];
-  const d = a.exact ? { L: +$('xL').value, W: +$('xW').value, H: +$('xH').value, D: +$('xD').value, V: +$('xV').value } : { L: size.L, W: size.W, H: size.H, D: size.D, V: size.V };
-  Object.assign(d, { extra: 0, notchWidth: 0, notchDepth: 0, verified: !!a.exact });
-  const scope = { walls: a.scope.walls, ceiling: a.scope.ceiling, trim: a.scope.trim, doors: a.scope.doors, move: a.mover === 'painter', supply: a.buyer === 'me', primer: false };
-  const r = state.rates, est = estimate(d, scope, r, 55);
-  state.job = { source: 'guided flow', dimensions: Object.assign({}, d, { P: est.P, A: est.A, C: est.C, T: est.T }), scope, rates: Object.assign({}, r), price: est.price, range: est.range };
+  const a = state.answers, z = roomDims(), sc = scanData(), r = state.rates, fix = repairsFor(r);
+  const d = { L: z.L, W: z.W, H: z.H, D: z.D, V: z.V, extra: 0, notchWidth: 0, notchDepth: 0, verified: z.source === 'measured', source: z.source };
+  if (z.source === 'photos' && sc.size_confidence === 'high') d.spread = 0.12;      // a confident scan narrows the range a little
+  const scope = { walls: a.scope.walls, ceiling: a.scope.ceiling, trim: a.scope.trim, doors: a.scope.doors, move: a.mover === 'painter', supply: a.buyer === 'me', primer: fix.primer };
+  const est = estimate(d, scope, r, 55, fix);
+  state.job = { source: 'guided flow', dimensions: Object.assign({}, d, { P: est.P, A: est.A, C: est.C, T: est.T }), scope, rates: Object.assign({}, r), price: est.price, range: est.range, noticed: fix.noticed, primer: fix.primer };
   return state.job;
 }
 function lineRow(host, label, value, cls) {
@@ -1130,7 +1231,9 @@ function renderPrice() {
   if (gap >= 1) lineRow(lines, job.rates.minimum >= Math.max(listed, floor) ? 'Job minimum' : floor > listed ? 'Labor and overhead' : 'Rounding', money(gap));
   lineRow(lines, 'Middle of the range', money(p.total), 'total');
   const d = job.dimensions;
-  $('priceNote').textContent = 'Based on a room about ' + d.L + ' × ' + d.W + ' ft with ' + d.H + ' ft ceilings, ' + d.D + (d.D === 1 ? ' door' : ' doors') + ' and ' + d.V + (d.V === 1 ? ' window' : ' windows') + '. Sample rates until a painter sets their own. Colors on screen are approximate, so check a real paint sample before you buy.';
+  const sized = 'a room about ' + d.L + ' × ' + d.W + ' ft with ' + d.H + ' ft ceilings, ' + plural(d.D, 'door') + ' and ' + plural(d.V, 'window');
+  $('priceNote').textContent = (d.source === 'photos' ? 'Sized from your photos: ' + sized + '. That is an AI guess, so the painter confirms it.' : d.source === 'measured' ? 'Based on your measurements: ' + sized + '.' : 'Based on ' + sized + '.')
+    + (job.primer ? ' Includes a primer coat over the dark walls.' : '') + ' Sample rates until a painter sets their own. Colors on screen are approximate, so check a real paint sample before you buy.';
 }
 function saveJob() {
   const job = state.job || buildJob();
@@ -1231,7 +1334,7 @@ $('contactForm').onsubmit = async (e) => {
       return { painted: c.toDataURL('image/jpeg', 0.82), before: /^data:image\/jpeg;base64,/.test(v.original || '') ? v.original : null };
     });
     const d = await matchApi('jobs', { zip: state.match.zip, first_name: first, town, phone, email, painters: state.match.picked, agree: true, photos,
-      job: { dimensions: job.dimensions, scope: job.scope, sheen: state.answers.sheen, price: job.price.total, range: job.range, colors: chosenColors(state.views[0]) } });
+      job: { dimensions: job.dimensions, scope: job.scope, sheen: state.answers.sheen, price: job.price.total, range: job.range, colors: chosenColors(state.views[0]), size_source: job.dimensions.source, noticed: job.noticed } });
     try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
     location.href = 'status.html#' + d.token;
   } catch (err) { renderContact(); say(matchError(err)); }

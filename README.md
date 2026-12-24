@@ -55,6 +55,24 @@ classic page's calculator.
    Typed requests are read on the page; only the name of the thing ("rug") is sent, and it is used
    to find the thing, not to instruct the image model.
 
+## Room scan
+
+Once a room's photos are ready, the page sends them all together to a vision model
+(`ai_beta/scan.py`, `/api/scan`) while the customer tries colors. It returns a rough size judged
+against things of known size (doors, outlets, beds), counts of doors, windows and closets, the
+shape of the room and ceiling, whether the walls are dark, and visible damage.
+
+- The questions screen opens with "From your photos: about 14 × 12 ft, 8 ft ceiling, 2 doors,
+  1 window" already picked. The customer can pick Small, Medium or Large instead, or type exact sizes.
+- "What we noticed" lists the findings. Holes, cracks, stains and peeling add a "Wall repairs"
+  line at the contractor's repair rates; dark walls under a light color add a primer coat. The
+  customer can untick anything that is not there.
+- With nothing noticed, the estimate arithmetic is exactly what it was before.
+- The painter's job file says where the size came from and lists what was noticed.
+- It is an AI guess, never a measurement, and the page says so. Everything the model returns is
+  clamped, checked against fixed lists and stripped before the page sees it.
+- If the scan fails or is over budget, the questions work as before, with no message.
+
 ## Connecting a customer with a local painter
 
 After the estimate, the customer can send the job file to up to three painters
@@ -102,9 +120,10 @@ painter stats and price differences by town (pass 4).
 | `OPENAI_REMOVE_MODEL` | same as `OPENAI_IMAGE_MODEL` | Model that redraws the whole photo when furniture is removed. |
 | `DATABASE_URL` | none | PostgreSQL connection for painter matching. On Railway: `${{Postgres.DATABASE_URL}}`. Without it, matching is off and the rest of the app works as before. |
 | `ADMIN_PASSWORD` | none | Owner password for `admin.html`, at least 12 characters. Without it the owner page is off. |
+| `OPENAI_SCAN_MODEL` | `gpt-6.3-astra` | Vision model for the room scan. Falls back to `gpt-6-astra` if the key cannot use it. |
 | `FURNITURE_REMOVAL` | `whole` | `whole` redraws the whole photo for furniture. `patch` goes back to patching the spot, as before V13. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
-| `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 23 (7 touch-up, 16 detection). Patching a flat thing uses 9 (10 when it was typed by name). Removing furniture uses 23, the same as a new photo. |
+| `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 23 (7 touch-up, 16 detection). The room scan uses 8 per room. Patching a flat thing uses 9 (10 when it was typed by name). Removing furniture uses 23, the same as a new photo. |
 
 The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
@@ -112,7 +131,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 54 checks: 41 on a test room with known outlines, 13 on painter matching
+python -m pytest tests -q          # 60 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop

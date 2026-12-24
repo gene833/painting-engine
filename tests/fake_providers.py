@@ -45,7 +45,7 @@ def _marked_region(markup_uri, size):
     return region > 0
 
 
-def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None, after_removal=None, removed_image=None, refuse_markup=False, shade=None):
+def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None, after_removal=None, removed_image=None, refuse_markup=False, shade=None, scan=None, scan_refuses=()):
     """parts_by_prompt: prompt text -> list of boolean masks. edit_image: PIL image the 'edit' returns.
 
     after_removal: the prompt -> masks answers to give once an object has been removed.
@@ -58,6 +58,13 @@ def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None,
 
     def fake_post(url, headers=None, json=None, timeout=None, allow_redirects=None, **kw):
         CALLS.append((url, {k: v for k, v in (json or {}).items() if k not in ("image_url", "images", "markup")} | ({"markup": True} if (json or {}).get("markup") else {})))
+        if url.endswith("/v1/responses"):
+            # the vision model that sizes the room up: answers with `scan` (a dict, or raw text)
+            if json["model"] in scan_refuses:
+                return Reply(404, {"error": {"code": "model_not_found"}})
+            import json as _json
+            text = scan if isinstance(scan, str) else _json.dumps(scan)
+            return Reply(200, {"output": [{"type": "reasoning"}, {"type": "message", "content": [{"type": "output_text", "text": text}]}]})
         if "fal.run" in url:
             table = after_removal if (state["removed"] and after_removal is not None) else parts_by_prompt
             masks = table.get(json["prompt"], [])
