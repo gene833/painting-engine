@@ -11,9 +11,9 @@ from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 from flask import Flask, request, jsonify, send_file
 
 try:
-    from . import refine, match, scan
+    from . import refine, match, scan, lab
 except ImportError:  # run as a plain script
-    import refine, match, scan
+    import refine, match, scan, lab
 
 ROOT = Path(__file__).resolve().parent.parent
 app = Flask(__name__)
@@ -109,13 +109,13 @@ def classic():
     return send_file(ROOT / "classic.html")
 
 # The painter-matching pages. In production GitHub Pages serves them; this is for local runs.
-@app.get("/<any('status.html', 'job.html', 'admin.html', 'terms.html', 'privacy.html', 'match.css'):name>")
+@app.get("/<any('status.html', 'job.html', 'admin.html', 'terms.html', 'privacy.html', 'lab.html', 'match.css'):name>")
 def match_page(name):
     return send_file(ROOT / name)
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="16.0", matching=match.configured(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="17.0", lab=True, matching=match.configured(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -642,6 +642,20 @@ def provider_failure(provider, exc):
     app.logger.warning("%s connection error: %s", provider, type(exc).__name__)
     return error(f"{provider} connection failed or response was not valid JSON.", 502)
 
+def floor_layer(masks, plain, object_map, shape, packed=None):
+    """The visible floor as a picture: white where floor shows, black everywhere else. It never
+    covers a paintable surface or a thing. The customer page ignores it; the lab page uses it."""
+    floor = union(masks or [], shape)
+    labels = np.asarray(plain)
+    labels = labels[:, :, 0] if labels.ndim == 3 else labels
+    layers = np.asarray(object_map)
+    floor &= ((labels == 0) | (labels > 9)) & (layers[:, :, 0] == 0) & (layers[:, :, 1] == 0)
+    soft = np.asarray(packed) if packed is not None else None
+    if soft is not None and soft.ndim == 3:        # the softened outline reaches a pixel or two past the hard one
+        floor &= ~((soft[:, :, 0] >= 1) & (soft[:, :, 0] <= 9) & (soft[:, :, 1] >= 128))
+    return Image.fromarray(np.where(floor, 255, 0).astype(np.uint8))
+
+
 def analyze(im, encoded):
     """Find the surfaces and the things in a photo: everything the page needs to paint it.
 
@@ -679,7 +693,8 @@ def analyze(im, encoded):
     quality["wall_model"] = endpoint.rsplit("/", 2)[-2]
     warnings_out = ["Could not check for: " + ", ".join(missed) + ". Look closely at those before trusting the preview."] if missed else []
     object_map, objects = object_layers(parts, guards, (im.height, im.width), plain)
-    return {"mask": mask, "mask_format": fmt, "labels": plain, "object_map": object_map, "objects": objects, "quality": quality, "warnings": warnings_out, "model": endpoint.removeprefix("https://fal.run/")}
+    floor = floor_layer(parts.get("floor"), plain, object_map, (im.height, im.width), mask if fmt == 2 else None)
+    return {"floor": floor, "mask": mask, "mask_format": fmt, "labels": plain, "object_map": object_map, "objects": objects, "quality": quality, "warnings": warnings_out, "model": endpoint.removeprefix("https://fal.run/")}
 
 
 @app.route("/api/segment", methods=["POST", "OPTIONS"])
@@ -696,7 +711,7 @@ def segmentation():
         im = clean_input()
         encoded = data_uri(im, "JPEG")
         found = analyze(im, encoded)
-        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(found["mask"]), mask_format=found["mask_format"], labels=data_uri(found["labels"]), object_map=data_uri(found["object_map"]), objects=found["objects"], quality=found["quality"], warnings=found["warnings"], model=found["model"], note="Review boundaries before using. Wall identities apply to this photograph only.")
+        return jsonify(photo=data_uri(gentle_cleanup(im), "JPEG"), original=encoded, mask=data_uri(found["mask"]), mask_format=found["mask_format"], labels=data_uri(found["labels"]), object_map=data_uri(found["object_map"]), floor=data_uri(found["floor"]), objects=found["objects"], quality=found["quality"], warnings=found["warnings"], model=found["model"], note="Review boundaries before using. Wall identities apply to this photograph only.")
     except requests.RequestException as exc:
         return provider_failure("Fal.ai", exc)
     except MaskValidationError as exc:
@@ -850,7 +865,7 @@ def edit():
             sent = data_uri(photo, "JPEG")
             found = analyze(photo, sent)
             fresh = np.asarray(found["labels"])
-            return jsonify(photo=sent, mask=data_uri(found["mask"]), mask_format=found["mask_format"], labels=data_uri(found["labels"]), object_map=data_uri(found["object_map"]), objects=found["objects"],
+            return jsonify(photo=sent, mask=data_uri(found["mask"]), mask_format=found["mask_format"], labels=data_uri(found["labels"]), object_map=data_uri(found["object_map"]), floor=data_uri(found["floor"]), objects=found["objects"],
                            removed=removed_ids, what=what, whole=True, same_walls=same_walls(labels, fresh), newly_paintable=round(float(((fresh > 0) & (labels == 0)).mean()), 4),
                            warnings=found["warnings"], note="AI redrew the photo without the removed things. Treat it as a sketch.")
         s = max(size) / 1280
@@ -946,3 +961,11 @@ match.init(app, authorized)
 
 # Room scan (its own module): one look at all the photos to size the room up for the estimate.
 scan.init(app, authorized, reserve)
+
+# Lab (its own module): try-outs for the next visualizer, on a page apart from the customer flow.
+@app.get("/vendor/model-viewer/model-viewer-umd.min.js")
+def lab_viewer():
+    return send_file(ROOT / "vendor" / "model-viewer" / "model-viewer-umd.min.js", mimetype="text/javascript")
+
+import sys
+lab.init(sys.modules[__name__])

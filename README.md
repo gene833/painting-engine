@@ -18,6 +18,7 @@ Both pages talk to the same backend. The price arithmetic in `index.html` is the
 classic page's calculator.
 
 - `terms.html` and `privacy.html` are the plain-language terms and privacy notice.
+- `lab.html` is the visualizer lab: a test bench that is not part of the customer flow.
 - `status.html`, `job.html`, `admin.html` (with `match.css`) are the painter-matching pages: the
   customer's status page, the painter's private job page, and the owner page. See below.
 
@@ -134,6 +135,34 @@ attribution. These businesses are never called "our painters".
 - Google prefers its Maps logo for attribution. The text "Google Maps", styled to Google's rules,
   is used until the official logo file is added.
 
+## Visualizer lab
+
+`lab.html` is a test bench for the next visualizer, apart from the customer flow and behind the
+same access code. It tries one idea: rebuild a photo as layers on a simple stage, change things
+instantly, then let AI finish the picture.
+
+1. **Build the room.** The ordinary analysis finds walls, floor and things; "empty the room"
+   gives the room without them. Each thing becomes its own cut-out. About 40 units.
+2. **Floors and wall color, instantly, with no AI.** The page draws planks, tile or carpet in
+   the room's own perspective (a horizon worked out from the floor and ceiling lines) and under
+   the room's own light. Every analysis now also returns a `floor` outline for this.
+3. **Move, hide, flip, copy.** Things are dragged on the picture; furniture grows as it comes
+   nearer and gets a simple shadow.
+4. **Turn one into 3D** (`/api/lab/3d`, `ai_beta/lab.py`): Fal's SAM 3D Objects rebuilds the
+   thing as a 3D model, shown in a viewer that can be turned. "Use this angle" puts that view
+   back in the room. 2 units.
+5. **Make it real** (`/api/lab/finish`): the image model re-renders the hand-arranged picture
+   as one photograph, told to keep everything where it is. 7 units.
+
+Every step shows its time and cost, and a scorecard on the device keeps pass or fail marks
+against goals set before testing. Nothing from the lab is stored on the server, and the customer
+page does not load any of it. The 3D viewer is Google's `<model-viewer>` 4.4.0 (Apache 2.0),
+kept in `vendor/model-viewer/` so no code is loaded from an outside site.
+
+Known limits: one photo at a time; the floor's perspective assumes a level camera at about
+5 ft; planks need their direction set by eye with the slider; a 3D view used in the room is
+lit neutrally until "Make it real" relights it.
+
 ## Settings (Railway variables)
 
 | Variable | Default | What it does |
@@ -147,6 +176,7 @@ attribution. These businesses are never called "our painters".
 | `OPENAI_REMOVE_MODEL` | same as `OPENAI_IMAGE_MODEL` | Model that redraws the whole photo when furniture is removed. |
 | `DATABASE_URL` | none | PostgreSQL connection for painter matching. On Railway: `${{Postgres.DATABASE_URL}}`. Without it, matching is off and the rest of the app works as before. |
 | `ADMIN_PASSWORD` | none | Owner password for `admin.html`, at least 12 characters. Without it the owner page is off. |
+| `OPENAI_FINISH_MODEL` | same as `OPENAI_IMAGE_MODEL` | Image model for the lab's "Make it real". |
 | `GOOGLE_PLACES_KEY` | none | Google Cloud API key restricted to Places API (New). Without it there is no Google list. |
 | `GOOGLE_DAILY_LOOKUPS` | `150` | Most calls to Google in a day (resets at midnight UTC and on each deploy). |
 | `OPENAI_SCAN_MODEL` | `gpt-6.3-astra` | Vision model for the room scan. Falls back to `gpt-6-astra` if the key cannot use it. |
@@ -160,11 +190,12 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 75 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan, 15 on the Google list and outreach
+python -m pytest tests -q          # 81 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan, 15 on the Google list and outreach, 6 on the lab
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
+python tests/browser_lab.py        # optional: the visualizer lab (floors, dragging, 3D, make it real)
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the
