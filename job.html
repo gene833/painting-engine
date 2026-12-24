@@ -45,6 +45,7 @@
     <h2>What they want painted</h2>
     <div class="card" style="padding:6px 16px" id="scope"></div>
     <div id="colorsBlock" hidden><h2>Colors they picked</h2><div class="swatches" id="colors"></div><p class="fine">Colors on a screen are approximate.</p></div>
+    <div id="wantsBlock" hidden><h2>The customer also wants</h2><div class="card" style="padding:6px 16px" id="wants"></div><p class="fine">Not part of the painting estimate.</p></div>
     <div id="noticedBlock" hidden><h2>What the AI noticed</h2><div class="card" style="padding:6px 16px" id="noticed"></div><p class="fine">From the customer’s photos, and included in the estimate where it has a cost. Check all of it on site.</p></div>
     <h2>Room size</h2>
     <div class="card" style="padding:6px 16px" id="sizes"></div>
@@ -105,10 +106,11 @@ function render() {
   const host = $('photos'); host.replaceChildren();
   for (let n = 0; n < v.photos; n++) for (const kind of ['painted', 'before']) {
     const f = document.createElement('figure'), im = document.createElement('img'), c = document.createElement('figcaption');
-    im.loading = 'lazy'; im.alt = kind === 'painted' ? 'Room with the colors the customer picked' : 'Room as it is now';
+    const look = j.preview === 'ai';              // an AI picture of the whole look they want, not just their photo recolored
+    im.loading = 'lazy'; im.alt = kind === 'painted' ? (look ? 'AI picture of the look the customer wants' : 'Room with the colors the customer picked') : 'Room as it is now';
     im.src = API + '/api/match/photo/' + encodeURIComponent(token) + '/' + n + '/' + kind;
     im.onerror = () => f.remove();
-    c.textContent = (v.photos > 1 ? 'Photo ' + (n + 1) + ': ' : '') + (kind === 'painted' ? 'with the colors they picked (AI preview)' : 'as it is now');
+    c.textContent = (v.photos > 1 ? 'Photo ' + (n + 1) + ': ' : '') + (kind === 'painted' ? (look ? 'the look they want (AI picture, not a photo)' : 'with the colors they picked (AI preview)') : 'as it is now');
     f.append(im, c); host.append(f);
   }
   $('estimate').textContent = money(j.price);
@@ -133,6 +135,9 @@ function render() {
   $('sizeNote').textContent = j.size_source === 'measured' || j.measured ? 'The customer measured the room.' : j.size_source === 'photos' ? 'An AI guess from the customer’s photos. Nothing was measured.' : 'The customer picked a rough room size. Nothing was measured.';
   const seen = j.noticed || [], noticed = $('noticed'); noticed.replaceChildren();
   $('noticedBlock').hidden = !seen.length;
+  const wishes = j.wants || [], wants = $('wants'); wants.replaceChildren();
+  $('wantsBlock').hidden = !wishes.length;
+  for (const item of wishes) { const row = document.createElement('div'); row.className = 'line'; row.style.justifyContent = 'flex-start'; row.textContent = item; wants.append(row); }
   for (const item of seen) { const row = document.createElement('div'); row.className = 'line'; row.style.justifyContent = 'flex-start'; row.textContent = item; noticed.append(row); }
   $('aAccept').textContent = 'I’ll do it at this price (' + money(j.price) + ')';
   // chosen: contact details appear, and the reply is final

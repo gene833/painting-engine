@@ -269,7 +269,10 @@ def clean_details(d):
         "colors": [],
         # where the room size came from, and what the room scan noticed in the photos
         "size_source": d.get("size_source") if d.get("size_source") in ("photos", "rough", "measured") else ("measured" if dims.get("verified") else "rough"),
-        "noticed": [text(x, 120, "Note") for x in (d.get("noticed") if isinstance(d.get("noticed"), list) else [])[:14] if isinstance(x, str) and x.strip()],
+        "noticed": [text(x, 120, "Note") for x in (d.get("noticed") if isinstance(d.get("noticed"), list) else [])[:14] if isinstance(x, str) and x.strip()],        # other things the customer wants, in their words or the page's (new flooring, say), and whether
+        # the first picture is an AI rendering of the look they want rather than their own photo recolored
+        "wants": [text(x[:140], 140, "Wish") for x in (d.get("wants") if isinstance(d.get("wants"), list) else [])[:8] if isinstance(x, str) and x.strip()],
+        "preview": "ai" if d.get("preview") == "ai" else "paint",
     }
     if out["price"] is None or len(out["range"]) != 2 or None in out["range"]:
         raise Refused("The job file has no estimate in it")
