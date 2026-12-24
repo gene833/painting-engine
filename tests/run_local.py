@@ -16,6 +16,7 @@ os.environ.setdefault("BETA_DAILY_CALLS", "500")   # local stand-ins cost nothin
 import tempfile
 os.environ.setdefault("DATABASE_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(prefix="paint-match-"), "match.db"))
 os.environ.setdefault("ADMIN_PASSWORD", "local-owner-password")
+os.environ.setdefault("GOOGLE_PLACES_KEY", "local-google-key-000000000000")
 from PIL import Image
 import fake_providers as F, room_scene as scene
 from ai_beta import app as A
@@ -95,8 +96,17 @@ class Room:
         return F.make({}, removed_image=self.room(gone)[0])(url, headers=headers, json=json, **kw)
 
 
-A.requests.post = Room().post
-from ai_beta import scan as _scan
-_scan.requests.post = A.requests.post
+# Google's Places service is stood in for too: five listings near the test zip, with made-up numbers.
+from fake_google import Google, listing
+GOOGLE = Google([listing("local-brightside-0001", "Brightside Painting Co", 4.8, 212, phone="(609) 555-0171"),
+                 listing("local-windsor-000002", "Windsor Pro Painters", 4.9, 31, at=(40.29, -74.58), phone="(609) 555-0172", credit="Example Data Co"),
+                 listing("local-fivestar-00003", "Five Star Finish", 5.0, 3, at=(40.24, -74.50), phone="(609) 555-0173"),
+                 listing("local-millstone-0004", "Millstone Painting", 4.6, 131, at=None, phone="(609) 555-0174"),
+                 listing("local-hightstown-005", "Hightstown House Painters", 4.7, 38, at=(40.27, -74.52), phone="(609) 555-0175"),
+                 listing("local-builder-000006", "Not A Painter Builders", 4.9, 400, types=("general_contractor",)),
+                 listing("local-faraway-000007", "Far Away Painting", 5.0, 900, at=(41.3, -74.5))], zips={z: (40.2590, -74.5240) for z in ("08520", "08998", "08999")})
+_room = Room()
+A.requests.post = lambda url, **kw: GOOGLE.post(url, **kw) if "places.googleapis.com" in url else _room.post(url, **kw)
+A.requests.get = GOOGLE.get
 if __name__ == "__main__":
     A.app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "8765")), threaded=True)

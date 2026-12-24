@@ -30,6 +30,7 @@
   <section id="panel" hidden>
     <div class="tabs">
       <button class="btn plain small" type="button" data-tab="painters" aria-pressed="true">Painters</button>
+      <button class="btn plain small" type="button" data-tab="outreach" aria-pressed="false">Outreach</button>
       <button class="btn plain small" type="button" data-tab="jobs" aria-pressed="false">Jobs</button>
       <span style="flex-grow:1"></span>
       <button class="btn text small" type="button" id="refresh">Refresh</button>
@@ -42,6 +43,7 @@
 
       <form class="card" id="painterForm" hidden>
         <h3 id="formTitle">Add a painter</h3>
+        <p class="note" id="joinNote" hidden style="margin-top:10px"></p>
         <div class="grid2" style="margin-top:12px">
           <label class="field">Business name<input id="f-business" required maxlength="120"></label>
           <label class="field">Contact name<input id="f-contact" maxlength="80"></label>
@@ -61,7 +63,26 @@
       </form>
 
       <div class="card" style="padding:6px 12px;overflow-x:auto"><table><thead><tr><th>Business</th><th>Covers</th><th>Reach</th><th>Alerts</th><th></th></tr></thead><tbody id="painterRows"></tbody></table></div>
-      <p class="fine">Alerts are not being sent yet. For now, copy a painter’s job link from the Jobs tab and send it yourself.</p>
+      <p class="fine">Alerts are not being sent yet. For now, copy a painter’s job link from the Jobs tab and send it yourself. Painters that customers pick from Google’s list are on the Outreach tab.</p>
+    </div>
+
+    <div id="tab-outreach" hidden>
+      <h1 style="margin-top:18px">Outreach</h1>
+      <p class="sub">Painters from Google’s list that customers picked. They have not agreed to hear from us, so the app never contacts them. Call or text them yourself and send the job link.</p>
+      <p class="msg" id="outMsg" role="alert" hidden></p>
+      <div id="outList"></div>
+      <p class="gcredit" id="outCredit" hidden style="margin-top:12px"><span class="gmaps" translate="no">Google Maps</span><span id="outCredits"></span> · names and phone numbers are looked up live and never saved</p>
+
+      <form class="card" id="checkForm">
+        <h3>Check the Google list</h3>
+        <p class="fine" style="margin-top:4px">See what customers in a zip would be shown, or Google’s reason if the list is not working. Each check uses two of the day’s Google lookups.</p>
+        <div class="row" style="margin-top:10px;align-items:flex-end">
+          <label class="field" style="margin:0;flex:1 1 140px">Zip code<input id="checkZip" inputmode="numeric" maxlength="5" placeholder="08520"></label>
+          <button class="btn small" type="submit" id="checkGo" style="min-height:48px">Check</button>
+        </div>
+        <p class="msg" id="checkMsg" role="alert" hidden></p>
+        <div id="checkList"></div>
+      </form>
     </div>
 
     <div id="tab-jobs" hidden>
@@ -77,7 +98,7 @@ const $ = (id) => document.getElementById(id);
 const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
 const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const when = (t) => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-let secret = '', painters = [], jobs = [], editing = null;
+let secret = '', painters = [], jobs = [], editing = null, outreach = null, joining = null;
 
 async function call(path, method, body) {
   const res = await fetch(API + '/api/match/admin/' + path, { method: method || 'GET', headers: Object.assign({ 'Authorization': 'Bearer ' + secret }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
@@ -99,11 +120,13 @@ async function loadAll() {
   jobs = (await call('jobs')).jobs;
   renderPainters(); renderJobs();
 }
-$('refresh').onclick = async () => { try { note('panelMsg', ''); await loadAll(); } catch (err) { note('panelMsg', err.message); } };
-document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => {
-  document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-  $('tab-painters').hidden = b.dataset.tab !== 'painters'; $('tab-jobs').hidden = b.dataset.tab !== 'jobs';
-}; });
+$('refresh').onclick = async () => { try { note('panelMsg', ''); await loadAll(); if (outreach) await loadOutreach(); } catch (err) { note('panelMsg', err.message); } };
+function showTab(name) {
+  document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.tab === name)));
+  for (const t of ['painters', 'outreach', 'jobs']) $('tab-' + t).hidden = t !== name;
+  if (name === 'outreach') loadOutreach();           // names and phone numbers come from Google each time this tab opens
+}
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
 
 // ---------------------------------------------------------------- painters
 function renderPainters() {
@@ -123,25 +146,31 @@ function renderPainters() {
     tr.append(name, covers, reach, alerts, act); host.append(tr);
   }
 }
-function openForm(p) {
-  editing = p || null;
-  $('formTitle').textContent = p ? 'Edit ' + p.business : 'Add a painter';
+function openForm(p, join) {
+  editing = p || null; joining = join || null;
+  $('formTitle').textContent = p ? 'Edit ' + p.business : join ? 'Add a painter who joined' : 'Add a painter';
+  // A painter joining from Google's list: Google's listing is shown for reference, and the owner types in what the painter gave them.
+  $('joinNote').hidden = !join;
+  $('joinNote').textContent = join ? 'Joining from Google’s list' + (join.name ? ': ' + join.name + (join.phone ? ', ' + join.phone : '') : '') + '. Type in the details the painter gave you. Google’s listing itself is not copied into your records.' : '';
   for (const k of ['business', 'contact', 'phone', 'email', 'reg_no', 'notes']) $('f-' + k).value = p ? p[k] : '';
   $('f-alerts').value = p ? p.alerts : 'none';
-  $('f-zips').value = p ? p.zips.join(', ') : ''; $('f-towns').value = p ? p.towns.join(', ') : '';
+  $('f-zips').value = p ? p.zips.join(', ') : join ? join.zip : ''; $('f-towns').value = p ? p.towns.join(', ') : '';
   $('f-insured').checked = !!(p && p.insured); $('f-verified').checked = !!(p && p.verified); $('f-active').checked = p ? p.active : true;
   note('formMsg', ''); $('painterForm').hidden = false; $('painterForm').scrollIntoView({ block: 'start' }); $('f-business').focus();
 }
 $('addPainter').onclick = () => openForm(null);
-$('cancelPainter').onclick = () => { $('painterForm').hidden = true; };
+$('cancelPainter').onclick = () => { $('painterForm').hidden = true; if (joining) { joining = null; showTab('outreach'); } };
 $('painterForm').onsubmit = async (e) => {
   e.preventDefault();
   const body = { alerts: $('f-alerts').value, zips: $('f-zips').value, towns: $('f-towns').value, insured: $('f-insured').checked, verified: $('f-verified').checked, active: $('f-active').checked };
   for (const k of ['business', 'contact', 'phone', 'email', 'reg_no', 'notes']) body[k] = $('f-' + k).value;
   $('savePainter').disabled = true; note('formMsg', '');
+  if (joining && !editing) body.place_id = joining.place;
   try {
     await (editing ? call('painters/' + editing.id, 'PUT', body) : call('painters', 'POST', body));
+    const joined = joining; joining = null;
     $('painterForm').hidden = true; await loadAll();
+    if (joined) showTab('outreach');
   } catch (err) { note('formMsg', err.message); }
   finally { $('savePainter').disabled = false; }
 };
@@ -158,6 +187,73 @@ function copyButton(label, text) {
   return b;
 }
 const STATE = { open: 'Open', matched: 'Matched', cancelled: 'Withdrawn', expired: 'Expired' };
+
+// ---------------------------------------------------------------- outreach
+// Painters from Google's list that customers picked. Only the place ID is stored; the name and
+// phone number shown here were looked up from Google when the tab opened.
+const OUT = { not_called: 'Not called', called: 'Called', joined: 'Joined', not_interested: 'Not interested' };
+async function loadOutreach() {
+  try {
+    const d = await call('outreach'); outreach = d;
+    note('outMsg', !d.google ? 'The Google list is off. Add GOOGLE_PLACES_KEY in Railway to turn it on.' : d.problem ? 'Google could not be asked for names and phone numbers. Google said: ' + d.problem : '');
+    renderOutreach();
+  } catch (err) { note('outMsg', err.message); }
+}
+function renderOutreach() {
+  const host = $('outList'), d = outreach, credits = []; host.replaceChildren();
+  $('outCredit').hidden = !Object.values(d.places).some(Boolean);
+  if (!d.outreach.length) { host.append(el('p', 'sub', 'Nothing here yet. When a customer picks a painter from the Google list, the request lands here with a job link for you to send.')); return; }
+  for (const o of d.outreach) {
+    const g = d.places[o.place], card = el('div', 'card'), head = el('div', 'row');
+    const name = o.business || (g && g.name) || (g === null ? 'Google no longer lists this business' : 'Name not loaded. Tap Refresh.');
+    head.append(el('h3', null, name), el('span', 'badge' + (o.status === 'joined' ? ' dark' : o.status === 'not_called' ? '' : ' grey'), OUT[o.status]));
+    card.append(head);
+    if (g) {
+      const reach = el('div', 'row'); reach.style.marginTop = '8px';
+      if (g.phone) { const a = el('a', 'btn plain small', 'Call ' + g.phone); a.href = 'tel:' + g.phone.replace(/\D/g, ''); reach.append(a); }
+      if (g.maps) { const a = el('a', 'btn text small', 'Open in Google Maps'); a.href = g.maps; a.target = '_blank'; a.rel = 'noopener noreferrer'; reach.append(a); }
+      card.append(reach);
+      for (const c of g.credits || []) if (!credits.includes(c)) credits.push(c);
+    }
+    card.append(el('p', 'fine', 'For ' + o.job.first_name + ', ' + o.job.town + ' ' + o.job.zip + ' · sent ' + when(o.job.sent) + ' · AI estimate ' + money(o.job.price) + ' · request ' + STATE[o.job.state].toLowerCase()));
+    card.append(el('p', 'sub', replyText(o, o.job.price) + (o.chosen ? '. The customer chose them.' : '')));
+    if (o.note) card.append(el('p', 'fine', '“' + o.note + '”'));
+    const act = el('div', 'row'); act.style.marginTop = '10px';
+    act.append(copyButton('Copy job link', link('job.html', o.token)));
+    if (o.status !== 'joined') {
+      const pick = el('select'); pick.setAttribute('aria-label', 'Outreach status for ' + name);
+      pick.style.cssText = 'min-height:40px;padding:6px 10px;border-radius:12px;border:1px solid #C9CEC6;background:#fff;font-size:14px';
+      for (const k of ['not_called', 'called', 'not_interested']) { const opt = el('option', null, OUT[k]); opt.value = k; pick.append(opt); }
+      pick.value = o.status;
+      pick.onchange = async () => { try { await call('outreach/' + o.id, 'PUT', { status: pick.value }); await loadOutreach(); } catch (err) { note('outMsg', err.message); pick.value = o.status; } };
+      const join = el('button', 'btn small', 'Joined'); join.type = 'button';
+      join.onclick = () => { showTabOnly('painters'); openForm(null, { place: o.place, name: g && g.name, phone: g && g.phone, zip: o.job.zip }); };
+      act.append(pick, join);
+    }
+    card.append(act); host.append(card);
+  }
+  $('outCredits').textContent = credits.length ? ' · listing data also from ' + credits.join(', ') : '';
+}
+function showTabOnly(name) {                           // switch tabs without asking Google again
+  document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.tab === name)));
+  for (const t of ['painters', 'outreach', 'jobs']) $('tab-' + t).hidden = t !== name;
+}
+$('checkForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const zip = $('checkZip').value.trim(), host = $('checkList'); host.replaceChildren(); note('checkMsg', '');
+  if (!/^\d{5}$/.test(zip)) return note('checkMsg', 'Enter a 5-digit zip code.');
+  $('checkGo').disabled = true;
+  try {
+    const d = await call('google?zip=' + zip);
+    if (!d.results.length) host.append(el('p', 'sub', 'Google returned no painters that pass the checks near ' + zip + '.'));
+    d.results.forEach((r, n) => host.append(el('div', 'line', (n + 1) + '. ' + r.name + ' · ' + r.rating.toFixed(1) + ' ★ from ' + r.reviews.toLocaleString('en-US') + ' reviews' + (r.miles === null ? '' : ' · ' + r.miles + ' mi'))));
+    const foot = el('p', 'gcredit'); foot.style.marginTop = '10px';
+    const mark = el('span', 'gmaps', 'Google Maps'); mark.setAttribute('translate', 'no');
+    foot.append(mark, document.createTextNode(' · ' + d.used_today + ' of ' + d.daily_limit + ' Google lookups used today'));
+    host.append(foot);
+  } catch (err) { note('checkMsg', err.message); }
+  finally { $('checkGo').disabled = false; }
+};
 function replyText(k, ai) {
   if (!k.answer) return k.opened ? 'Opened ' + when(k.opened) + ', no reply yet' : 'Not opened yet';
   if (k.answer === 'visit') return 'Needs to see it first';

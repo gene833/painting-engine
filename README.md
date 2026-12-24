@@ -17,6 +17,7 @@ Python backend (`ai_beta/`) that talks to two AI services.
 Both pages talk to the same backend. The price arithmetic in `index.html` is the same as the
 classic page's calculator.
 
+- `terms.html` and `privacy.html` are the plain-language terms and privacy notice.
 - `status.html`, `job.html`, `admin.html` (with `match.css`) are the painter-matching pages: the
   customer's status page, the painter's private job page, and the owner page. See below.
 
@@ -76,7 +77,8 @@ shape of the room and ceiling, whether the walls are dark, and visible damage.
 ## Connecting a customer with a local painter
 
 After the estimate, the customer can send the job file to up to three painters
-(`ai_beta/match.py`). Pass 1 covers painters the owner has marked Verified.
+(`ai_beta/match.py`). Painters the owner has marked Verified come first. When fewer than five
+cover the zip, top-rated painters from Google fill the list (`ai_beta/places.py`).
 
 1. **Customer.** Price screen → zip code → pick up to three Verified painters who cover that zip →
    first name, town, and a phone or email → a private status page (`status.html#code`).
@@ -104,8 +106,33 @@ Rules the server keeps:
   copies links from the jobs list.
 - Matching is by zip code. Towns are shown to customers but not used for matching yet.
 
-Still to come: the Google top-rated list and the owner's outreach list (pass 2), alerts (pass 3),
-painter stats and price differences by town (pass 4).
+Still to come: alerts (pass 3), painter stats and price differences by town (pass 4).
+
+### Top rated on Google
+
+Shown under its own heading, "Top rated on Google near [zip]", in its own box with "Google Maps"
+attribution. These businesses are never called "our painters".
+
+- **Google's official Places API (New) only.** One Text Search per list, restricted to the
+  `painter` type. Nothing is scraped.
+- **Live, and nothing kept but the place ID.** Ratings, names and phone numbers are looked up
+  each time they are shown. The database stores a Google place ID and nothing else from Google.
+  A zip code's centre point is held in memory for up to 25 days (Google allows 30).
+- **Ranking.** Rating and number of reviews together: 4.8 from 200 reviews ranks above 5.0 from 3.
+  Only open businesses Google lists as painters, rated 4.0 or higher with 3 or more reviews,
+  within 25 miles of the zip.
+- **Never messaged.** A painter from this list has not agreed to hear from anyone. A request for
+  one goes on the owner's Outreach tab with the painter's phone (live from Google) and the job
+  link to copy. The owner calls or texts them. Status: not called, called, not interested, joined.
+- **Joined** opens the add-painter form. The owner types in what the painter gave them (Google's
+  listing is shown for reference and is not copied). Saving makes a painter record and moves
+  every request waiting on that listing to it. **Not interested** takes them off customers' lists.
+- **Costs are capped.** Every call to Google counts against `GOOGLE_DAILY_LOOKUPS`. Past the cap,
+  or if Google refuses, the Google section is simply left out.
+- `terms.html` and `privacy.html` carry the statements Google's terms require. They are
+  plain-language preview text and should be reviewed before a public launch.
+- Google prefers its Maps logo for attribution. The text "Google Maps", styled to Google's rules,
+  is used until the official logo file is added.
 
 ## Settings (Railway variables)
 
@@ -120,6 +147,8 @@ painter stats and price differences by town (pass 4).
 | `OPENAI_REMOVE_MODEL` | same as `OPENAI_IMAGE_MODEL` | Model that redraws the whole photo when furniture is removed. |
 | `DATABASE_URL` | none | PostgreSQL connection for painter matching. On Railway: `${{Postgres.DATABASE_URL}}`. Without it, matching is off and the rest of the app works as before. |
 | `ADMIN_PASSWORD` | none | Owner password for `admin.html`, at least 12 characters. Without it the owner page is off. |
+| `GOOGLE_PLACES_KEY` | none | Google Cloud API key restricted to Places API (New). Without it there is no Google list. |
+| `GOOGLE_DAILY_LOOKUPS` | `150` | Most calls to Google in a day (resets at midnight UTC and on each deploy). |
 | `OPENAI_SCAN_MODEL` | `gpt-6.3-astra` | Vision model for the room scan. Falls back to `gpt-6-astra` if the key cannot use it. |
 | `FURNITURE_REMOVAL` | `whole` | `whole` redraws the whole photo for furniture. `patch` goes back to patching the spot, as before V13. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
@@ -131,10 +160,11 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 60 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan
+python -m pytest tests -q          # 75 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan, 15 on the Google list and outreach
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
+python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the
