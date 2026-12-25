@@ -131,22 +131,22 @@ async def phone(b):
     # floors are on a roll to scroll through; a floor swap changes the floor and nothing else; Undo and Redo step through it
     await pg.evaluate("T.save()")
     await part("floor")
-    assert await pg.evaluate("[S.target, S.marked]") == ["floor", True] and await pg.locator("#choiceRoll button.floor").count() == 15
+    assert await pg.evaluate("[S.target, S.marked]") == ["floor", True] and await pg.locator("#choiceRoll button.floor").count() == 13        # hardwood first: as it is, and twelve looks
     assert await pg.evaluate("(() => { const r = document.getElementById('choiceRoll'); return r.scrollWidth > r.clientWidth * 2 && getComputedStyle(r).overflowX === 'auto'; })()")
-    await pg.locator("#choiceRoll [data-floor=marble]").click()                                                  # far along the roll: it scrolls to it
+    await pg.locator("#choiceRoll [data-floor=espresso]").click()                                                # far along the roll: it scrolls to it
     assert await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") > 200 and await pg.evaluate("S.marked") is False
     on, off = await pg.evaluate("T.diff('floor')")
     assert on > 40 and off < 1.5, (on, off)
     left = await pg.evaluate("document.getElementById('choiceRoll').scrollLeft")
-    await pg.locator("#choiceRoll [data-floor=slate]").click()
+    await pg.locator("#choiceRoll [data-floor=ebony]").click()
     assert abs(await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") - left) < 140                # the roll stays where it was
-    assert await tags() == ["Dark slate floor"] and await pg.evaluate("H.length") == 2
+    assert await tags() == ["Ebony hardwood"] and await pg.evaluate("H.length") == 2
     turn = await pg.evaluate("S.turn"); await pg.click("#turn90")
     assert await pg.evaluate("S.turn") == (turn + 90) % 180
-    await undo(); assert await pg.evaluate("[S.turn, S.floorKey]") == [turn, "slate"]
-    await undo(); assert await pg.evaluate("S.floorKey") == "marble"
+    await undo(); assert await pg.evaluate("[S.turn, S.floorKey]") == [turn, "ebony"]
+    await undo(); assert await pg.evaluate("S.floorKey") == "espresso"
     await undo(); assert await pg.evaluate("S.floorKey") == "" and await pg.evaluate("T.diff('floor')") == [0, 0] and await pg.locator("#undoBtn").is_disabled()
-    await redo(); await redo(); assert await pg.evaluate("[S.floorKey, R.length]") == ["slate", 1]
+    await redo(); await redo(); assert await pg.evaluate("[S.floorKey, R.length]") == ["ebony", 1]
     await pg.locator("#choiceRoll [data-floor=oak]").click()                                                     # a new change ends what Redo could bring back
     assert await pg.evaluate("[S.floorKey, R.length]") == ["oak", 0] and await pg.locator("#redoBtn").is_disabled()
     for _ in range(3):
@@ -193,7 +193,39 @@ async def phone(b):
     await tap(await pg.evaluate("T.inside('floor')"))
     assert await pg.evaluate("[S.target, T.part()]") == ["floor", "Floor"]
     await pg.locator("#choiceRoll [data-floor=oak]").click()
-    assert await pg.evaluate("S.floorKey") == "oak" and (await tags())[0] == "Light oak floor"
+    assert await pg.evaluate("S.floorKey") == "oak" and (await tags())[0] == "Light oak hardwood"
+    # the floor library: four materials, each with its own looks and options, and each choice moves the floor's price
+    per = lambda: pg.evaluate("priced().floor.per.map(v => Math.round(v * 100) / 100)")
+    opt = lambda name, value: pg.locator("#floorOpts [data-opt=%s][data-value='%s']" % (name, value)).click()
+    assert await pg.evaluate("[...document.querySelectorAll('#matList .chip')].map(b => b.textContent)") == ["Hardwood", "Vinyl plank", "Tile", "Carpet"]
+    assert await pg.evaluate("document.querySelector('#matList [aria-pressed=true]').dataset.mat") == "wood" and await per() == [8, 15]
+    await pg.evaluate("T.save()")
+    await opt("layout", "herringbone")
+    assert (await pg.evaluate("T.diff('floor')"))[0] > 8 and await per() == [11.6, 21.75] and (await tags())[0] == "Light oak hardwood, herringbone"
+    await opt("width", "wide")
+    assert await per() == [15.95, 29] and "Light oak hardwood, wide plank, herringbone, about 168 sq ft installed" in await pg.inner_text("#priceLines")
+    await undo(); await undo()                                                                                   # an option is a change like any other
+    assert await per() == [8, 15] and (await tags())[0] == "Light oak hardwood" and (await pg.evaluate("T.diff('floor')"))[0] == 0
+    await pg.locator("#matList [data-mat=tile]").click()
+    assert await pg.locator("#choiceRoll button.floor").count() == 9 and await pg.evaluate("S.floorKey") == "oak"   # looking at another material changes nothing yet
+    await pg.locator("#choiceRoll [data-floor=slate]").click()
+    assert await per() == [10, 20] and (await tags())[0] == "Dark slate tile"
+    await opt("size", "24"); await opt("lay", "diagonal"); await opt("grout", "light")
+    assert await per() == [14, 29] and (await tags())[0] == "Dark slate tile, 24 × 24, diagonal, light grout"
+    assert await pg.evaluate("priced().floor.range") == [2350, 4870]                                             # 168 square feet at $14 to $29
+    await pg.locator("#matList [data-mat=vinyl]").click(); await pg.locator("#choiceRoll [data-floor=v_walnut]").click()
+    assert await per() == [5, 10] and (await tags())[0] == "Walnut vinyl plank"                                  # the same look as wood, at a lower price
+    await pg.locator("#matList [data-mat=carpet]").click()
+    assert await pg.locator("#choiceRoll button.floor").count() == 13
+    await pg.locator("#choiceRoll [data-floor=carpetgray]").click(); await opt("texture", "loop")
+    assert await per() == [3, 8] and (await tags())[0] == "Gray carpet, loop" and not await pg.locator("#turnRow").is_visible()
+    await pg.fill("#sayText", "walnut floor herringbone wide plank"); await pg.press("#sayText", "Enter")       # typed: a look and its options in one go
+    assert await pg.evaluate("[S.floorKey, S.floorOpt.layout, S.floorOpt.width, S.floorMat]") == ["walnut", "herringbone", "wide", "wood"]
+    assert "Done: walnut hardwood, wide plank, herringbone." in await pg.inner_text("#talk")
+    for _ in range(8):
+        await undo()
+    assert await pg.evaluate("[S.floorKey, JSON.stringify(S.floorOpt) === JSON.stringify(FLOOR_DEFAULTS), S.target]") == ["oak", True, "floor"]
+    await shot("lab-10-floor-library")
     # a tap on something that cannot be picked says how to change it anyway
     spot = await pg.evaluate("T.nothing()")
     if spot:
@@ -323,7 +355,7 @@ async def phone(b):
     assert await pg.locator("#finishBtn").is_disabled() and await pg.locator("#undoBtn").is_disabled()             # while the AI works
     await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
     talk = await pg.inner_text("#talk")
-    assert "Done: walnut floor, forest doors." in talk and "Your room was redrawn with: add a plant by the window." in talk
+    assert "Done: walnut hardwood, forest doors." in talk and "Your room was redrawn with: add a plant by the window." in talk
     assert await tags() == [] and await pg.evaluate("[S.looks.length, S.view, S.pic.emptying, H.length, R.length]") == [1, "room", "idle", before + 2, 0]
     assert "walnut" == await pg.evaluate("S.spec.floor") and await pg.evaluate("Object.keys(S.spec.colors)") == ["Wall 1", "Ceiling", "Trim", "Doors"]
     assert await pg.locator("#finishBtn").is_disabled() and "Make it real" == await pg.inner_text("#finishBtn")
@@ -338,7 +370,7 @@ async def phone(b):
     spent = await pg.evaluate("S.spent")
     await undo()
     assert await pg.evaluate("[S.pic.baked, S.floorKey, S.asked.length]") == [False, "walnut", 1]
-    assert await tags() == ["Walnut floor", "Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: forest", "“add a plant by the window”"]
+    assert await tags() == ["Walnut hardwood", "Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: forest", "“add a plant by the window”"]
     assert await pg.inner_text("#finishBtn") == "Make it real · 6 changes"
     await redo()
     assert await pg.evaluate("[S.pic.baked, S.spent, S.busy]") == [True, spent, False] and await tags() == []
@@ -374,7 +406,7 @@ async def phone(b):
     # the price follows the look, sized from the photo, and from there it goes to painters with the picture
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
     price = await pg.inner_text("#priceCard")
-    assert "Paint the walls, ceiling, trim and doors" in price and "New floor" in price and "Walnut look, about 168 sq ft" in price and "Sized from your photo: about 14 × 12 ft" in price and price.count("$") == 4
+    assert "Paint the walls, ceiling, trim and doors" in price and "New floor" in price and "Walnut hardwood, about 168 sq ft" in price and "Sized from your photo: about 14 × 12 ft" in price and price.count("$") == 4
     await pg.click("#proBtn"); await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     await pg.locator("#googleList .pickrow").first.click()
@@ -389,7 +421,7 @@ async def phone(b):
     job = await ctx.new_page(); job.on("pageerror", lambda e: errors.append(str(e)))
     await job.goto(BASE + "job.html#" + link); await job.wait_for_selector("#job:not([hidden])")
     text = await job.inner_text("main")
-    assert "the look they want (AI picture, not a photo)" in text and "The customer also wants" in text and "New flooring: Walnut look, about 168 sq ft" in text
+    assert "the look they want (AI picture, not a photo)" in text and "The customer also wants" in text and "New flooring: Walnut hardwood, about 168 sq ft" in text
     assert "Navy" in text and "Butter" in text and "Forest" in text and "An AI guess from the customer’s photos" in text
     # a color from our library arrives with its name and the numbers a paint counter can use
     pine = await job.evaluate("[...document.querySelectorAll('#colors > span')].map(e => e.innerText).find(t => t.includes('Pine 6'))")

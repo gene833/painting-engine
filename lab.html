@@ -69,6 +69,12 @@
 .strip>div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .lsw{position:relative;aspect-ratio:1/1;min-height:36px;border-radius:9px;border:0;padding:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}
 .lsw[aria-pressed=true]{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--brand);z-index:1}
+/* a floor's options: one row for each, under the roll */
+#matList{margin-top:12px}
+.optrow{display:flex;align-items:center;gap:8px;margin-top:8px;overflow-x:auto;scrollbar-width:none}
+.optrow::-webkit-scrollbar{display:none}
+.optrow>span{flex:none;width:50px;font-size:12px;font-weight:600;color:var(--muted)}
+.optrow .chip{flex:none;min-height:36px;padding:4px 12px;font-size:13px;white-space:nowrap}
 .rollwrap{position:relative}
 .rollwrap .nudge{display:none;position:absolute;top:32px;z-index:2;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:16px;line-height:1;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .rollwrap.colors .nudge{top:24px}
@@ -124,7 +130,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V21</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V22</span></span></div>
   <div id="intro">
     <h1>See your room in a new look</h1>
     <p class="sub">One photo is enough. Change the walls, the floor and the furniture, then see it as a real photo.</p>
@@ -201,7 +207,9 @@ details.owner .line{font-size:13px}
       <div class="card" id="changeCard">
         <h3>Colors and floor</h3>
         <div class="parts" id="partList" aria-label="What to change"></div>
+        <div class="parts" id="matList" aria-label="Floor material" hidden></div>
         <div class="rollwrap colors" id="choiceWrap"><button class="nudge l" type="button" data-nudge="choiceRoll" data-by="-1" aria-label="Back">‹</button><div class="roll" id="choiceRoll"></div><button class="nudge r" type="button" data-nudge="choiceRoll" data-by="1" aria-label="More">›</button></div>
+        <div id="floorOpts" hidden></div>
         <div class="chips" id="turnRow" hidden><button class="chip" type="button" id="turn90">Turn the boards</button><button class="chip" type="button" id="turnMore" aria-expanded="false">Fine-tune</button></div>
         <label class="field" id="turnField" style="margin:12px 0 0" hidden>Direction<input type="range" id="turn" min="0" max="175" step="5" value="0"></label>
         <p class="fine" id="choiceNote"></p>
@@ -308,28 +316,100 @@ const COLORS = [['#F5F4EF', 'Bright white'], ['#EFEAE0', 'Warm white'], ['#E9DFC
 // Words a customer might use, most specific first.
 const COLOR_WORDS = [[/bright white|pure white/, '#F5F4EF'], [/warm white|off.?white/, '#EFEAE0'], [/cream|ivory/, '#E9DFC8'], [/greige|beige|\btan\b/, '#C9BBA6'], [/charcoal|dark gr[ae]y/, '#474C52'], [/gr[ae]y/, '#A9ABA8'], [/black/, '#2A2B2D'],
                      [/sage/, '#B9C4A7'], [/forest|dark green/, '#4E6B50'], [/navy|dark blue/, '#2F4058'], [/sky|light blue/, '#BCD3E0'], [/blue/, '#8FA8B8'], [/clay|terra.?cotta|rust/, '#B9785C'], [/blush|pink/, '#E3C4BB'], [/butter|yellow/, '#EBD9A0'], [/green/, '#4E6B50'], [/white/, '#F5F4EF']];
-// Floors are drawn by the page itself, in the room's own perspective and light. Sizes are in feet.
-// rate: a sample installed price per square foot, until real flooring rates are set.
+// Floors are drawn by the page itself, in the room's own perspective and light. Four materials, each with its own
+// looks and its own options. Sizes are in feet.
+const MATERIALS = [['wood', 'Hardwood'], ['vinyl', 'Vinyl plank'], ['tile', 'Tile'], ['carpet', 'Carpet']];
+// What a floor costs installed, per square foot, low to high: typical U.S. figures from published cost guides
+// (read December 2026), until real local rates are set. Options add to these in floorRate().
+const FLOOR_RATES = { wood: [8, 15], vinyl: [5, 10], tile: [10, 20], carpet: [3, 8] };
+const plankOf = (name, colors, seam, grain) => ({ name, mat: 'wood', kind: 'plank', colors, seam, grain });
+const tileOf = (name, colors, seam, grain, checker) => ({ name, mat: 'tile', kind: 'tile', colors, seam, grain, checker: !!checker });
+const carpetOf = (name, rgb) => ({ name, mat: 'carpet', kind: 'carpet', colors: [rgb], grain: 0.085 });
 const FLOORS = {
-  oak: { label: 'Light oak', kind: 'plank', rate: 9, pw: 0.42, pl: 4, colors: [[201, 168, 124], [188, 152, 108], [212, 181, 138]], seam: [128, 98, 66], grain: 0.07 },
-  natural: { label: 'Natural oak', kind: 'plank', rate: 9, pw: 0.42, pl: 4, colors: [[181, 137, 92], [168, 124, 80], [193, 150, 104]], seam: [104, 74, 46], grain: 0.08 },
-  honey: { label: 'Honey maple', kind: 'plank', rate: 9, pw: 0.36, pl: 4, colors: [[214, 170, 110], [204, 158, 98], [222, 182, 124]], seam: [142, 104, 62], grain: 0.05 },
-  walnut: { label: 'Walnut', kind: 'plank', rate: 10, pw: 0.42, pl: 4, colors: [[98, 68, 48], [84, 57, 40], [112, 79, 56]], seam: [42, 28, 20], grain: 0.09 },
-  espresso: { label: 'Espresso', kind: 'plank', rate: 10, pw: 0.42, pl: 4, colors: [[62, 44, 34], [52, 36, 28], [72, 52, 40]], seam: [24, 16, 12], grain: 0.08 },
-  gray: { label: 'Gray wash', kind: 'plank', rate: 7, pw: 0.58, pl: 4, colors: [[168, 163, 154], [154, 149, 141], [180, 176, 168]], seam: [108, 104, 98], grain: 0.06 },
-  white: { label: 'Whitewashed', kind: 'plank', rate: 8, pw: 0.58, pl: 4, colors: [[214, 206, 192], [202, 194, 180], [224, 217, 205]], seam: [152, 145, 132], grain: 0.05 },
-  tile: { label: 'Stone tile', kind: 'tile', rate: 15, size: 2, colors: [[214, 207, 196], [204, 197, 186], [220, 214, 204]], seam: [168, 161, 150], grain: 0.035 },
-  marble: { label: 'Marble look', kind: 'tile', rate: 18, size: 2, colors: [[236, 234, 230], [226, 224, 220], [242, 240, 237]], seam: [196, 194, 190], grain: 0.05 },
-  slate: { label: 'Dark slate', kind: 'tile', rate: 17, size: 1, colors: [[86, 90, 94], [74, 78, 83], [95, 99, 103]], seam: [50, 52, 55], grain: 0.06 },
-  terracotta: { label: 'Terracotta', kind: 'tile', rate: 14, size: 1, colors: [[178, 104, 72], [166, 94, 64], [188, 114, 82]], seam: [206, 196, 182], grain: 0.06 },
-  checker: { label: 'Checkerboard', kind: 'tile', rate: 14, size: 1, checker: true, colors: [[236, 234, 228], [42, 42, 44]], seam: [120, 120, 118], grain: 0.03 },
-  carpet: { label: 'Beige carpet', kind: 'carpet', rate: 5, colors: [[176, 168, 155]], grain: 0.085 },
-  carpetgray: { label: 'Gray carpet', kind: 'carpet', rate: 5, colors: [[140, 142, 146]], grain: 0.085 },
+  oak: plankOf('Light oak', [[201, 168, 124], [188, 152, 108], [212, 181, 138]], [128, 98, 66], 0.07),
+  natural: plankOf('Natural oak', [[181, 137, 92], [168, 124, 80], [193, 150, 104]], [104, 74, 46], 0.08),
+  honey: plankOf('Honey', [[214, 170, 110], [204, 158, 98], [222, 182, 124]], [142, 104, 62], 0.05),
+  white: plankOf('Whitewashed', [[214, 206, 192], [202, 194, 180], [224, 217, 205]], [152, 145, 132], 0.05),
+  gray: plankOf('Gray wash', [[168, 163, 154], [154, 149, 141], [180, 176, 168]], [108, 104, 98], 0.06),
+  driftwood: plankOf('Driftwood', [[176, 160, 140], [162, 146, 127], [190, 175, 156]], [112, 100, 86], 0.06),
+  hickory: plankOf('Hickory', [[176, 134, 92], [140, 100, 66], [206, 170, 128]], [96, 66, 42], 0.1),
+  chestnut: plankOf('Chestnut', [[134, 96, 66], [120, 84, 56], [148, 108, 76]], [72, 48, 32], 0.08),
+  cherry: plankOf('Cherry', [[150, 84, 58], [138, 74, 50], [162, 94, 66]], [80, 40, 28], 0.07),
+  walnut: plankOf('Walnut', [[98, 68, 48], [84, 57, 40], [112, 79, 56]], [42, 28, 20], 0.09),
+  espresso: plankOf('Espresso', [[62, 44, 34], [52, 36, 28], [72, 52, 40]], [24, 16, 12], 0.08),
+  ebony: plankOf('Ebony', [[44, 38, 36], [36, 31, 30], [54, 47, 44]], [18, 15, 14], 0.06),
+  tile: tileOf('Stone', [[214, 207, 196], [204, 197, 186], [220, 214, 204]], [168, 161, 150], 0.035),
+  marble: tileOf('Marble look', [[236, 234, 230], [226, 224, 220], [242, 240, 237]], [196, 194, 190], 0.05),
+  porcelain: tileOf('White', [[240, 240, 238], [233, 233, 231], [246, 246, 245]], [190, 190, 188], 0.02),
+  concrete: tileOf('Concrete look', [[168, 168, 165], [158, 158, 156], [176, 176, 173]], [120, 120, 118], 0.05),
+  slate: tileOf('Dark slate', [[86, 90, 94], [74, 78, 83], [95, 99, 103]], [50, 52, 55], 0.06),
+  graphite: tileOf('Graphite', [[58, 60, 64], [50, 52, 56], [66, 68, 72]], [30, 31, 33], 0.04),
+  terracotta: tileOf('Terracotta', [[178, 104, 72], [166, 94, 64], [188, 114, 82]], [206, 196, 182], 0.06),
+  checker: tileOf('Checkerboard', [[236, 234, 228], [42, 42, 44]], [120, 120, 118], 0.03, true),
+  carpet: carpetOf('Beige', [176, 168, 155]), carpetcream: carpetOf('Cream', [214, 206, 190]), carpetoat: carpetOf('Oatmeal', [196, 186, 168]), carpetgreige: carpetOf('Greige', [168, 160, 148]),
+  carpettaupe: carpetOf('Taupe', [146, 134, 122]), carpetsilver: carpetOf('Silver', [178, 180, 184]), carpetgray: carpetOf('Gray', [140, 142, 146]), carpetcharcoal: carpetOf('Charcoal', [84, 86, 90]),
+  carpetbrown: carpetOf('Brown', [110, 88, 70]), carpetblue: carpetOf('Blue gray', [124, 138, 152]), carpetsage: carpetOf('Sage', [150, 160, 140]), carpetnavy: carpetOf('Navy', [52, 62, 84]),
 };
+// Vinyl comes in the same looks as wood and stone, at a lower price.
+for (const key of ['oak', 'natural', 'white', 'gray', 'driftwood', 'hickory', 'walnut', 'espresso']) FLOORS['v_' + key] = Object.assign({}, FLOORS[key], { mat: 'vinyl', grain: FLOORS[key].grain * 0.8 });
+for (const key of ['tile', 'concrete', 'slate', 'marble']) FLOORS['v_' + key] = Object.assign({}, FLOORS[key], { mat: 'vinyl' });
 for (const f of Object.values(FLOORS)) f.mean = [0, 1, 2].map((c) => f.colors.reduce((s, col) => s + col[c], 0) / f.colors.length);
-const FLOOR_WORDS = [[/natural oak|mid oak/, 'natural'], [/honey|maple/, 'honey'], [/espresso|dark brown/, 'espresso'], [/walnut|dark wood|dark floor/, 'walnut'], [/white.?wash|white oak|pale wood/, 'white'],
-                     [/gr[ae]y carpet/, 'carpetgray'], [/carpet/, 'carpet'], [/gr[ae]y/, 'gray'], [/checker/, 'checker'], [/marble/, 'marble'], [/terra.?cotta|saltillo/, 'terracotta'], [/slate|dark tile/, 'slate'], [/tile|stone/, 'tile'],
-                     [/oak|light wood|blonde|hardwood|wood|plank|board/, 'oak']];
+// The choices each kind of floor has: [what it sets, its label, [[value, label], ...]].
+const FLOOR_DEFAULTS = { width: 'std', layout: 'straight', size: '12', lay: 'grid', grout: 'match', texture: 'plush' };
+const FLOOR_OPTIONS = {
+  plank: [['width', 'Plank', [['narrow', 'Narrow'], ['std', 'Standard'], ['wide', 'Wide']]], ['layout', 'Layout', [['straight', 'Straight'], ['herringbone', 'Herringbone']]]],
+  tile: [['size', 'Size', [['12', '12 × 12'], ['12x24', '12 × 24'], ['24', '24 × 24']]], ['lay', 'Layout', [['grid', 'Grid'], ['brick', 'Brick'], ['diagonal', 'Diagonal']]], ['grout', 'Grout', [['match', 'Matching'], ['light', 'Light'], ['dark', 'Dark']]]],
+  carpet: [['texture', 'Texture', [['plush', 'Plush'], ['loop', 'Loop']]]],
+};
+// A look with its options worked in, ready to draw.
+function floorSpec(key, opt) {
+  const f = FLOORS[key]; if (!f) return null;
+  const s = Object.assign({ turned: 0 }, f), o = opt || FLOOR_DEFAULTS;
+  if (f.kind === 'plank') { s.pw = { narrow: 0.27, wide: 0.6 }[o.width] || 0.42; s.pl = 4; s.herring = o.layout === 'herringbone'; s.n = { narrow: 5, wide: 3 }[o.width] || 4; if (s.herring) s.turned = 45; }
+  else if (f.kind === 'tile') {
+    const d = { '12x24': [2, 1], '24': [2, 2] }[o.size] || [1, 1]; s.tw = d[0]; s.th = d[1]; s.offset = o.lay === 'brick' ? 0.5 : 0; s.sw = f.mat === 'vinyl' ? 0.008 : 0.02;
+    if (o.lay === 'diagonal') s.turned = 45;
+    if (o.grout === 'dark') s.seam = [64, 64, 66]; else if (o.grout === 'light') s.seam = [214, 212, 206];
+  } else s.loop = o.texture === 'loop';
+  return s;
+}
+// A floor in words, for the list of changes, the price and the painter: "Walnut hardwood, wide plank, herringbone".
+function floorDesc(key, opt) {
+  const f = FLOORS[key], o = opt || FLOOR_DEFAULTS, out = [f.name + (f.mat === 'wood' ? ' hardwood' : f.mat === 'carpet' ? ' carpet' : f.mat === 'tile' ? ' tile' : f.kind === 'plank' ? ' vinyl plank' : ' vinyl tile')];
+  if (f.kind === 'plank') { if (o.width !== 'std') out.push(o.width + ' plank'); if (o.layout === 'herringbone') out.push('herringbone'); }
+  if (f.kind === 'tile') { if (o.size !== '12') out.push(o.size === '24' ? '24 × 24' : '12 × 24'); if (o.lay !== 'grid') out.push(o.lay); if (o.grout !== 'match') out.push(o.grout + ' grout'); }
+  if (f.kind === 'carpet' && o.texture === 'loop') out.push('loop');
+  return out.join(', ');
+}
+// What a floor costs installed, per square foot, low and high. The look does not change it; the material and the options do:
+// wide hardwood planks cost more, herringbone takes about half again as long to lay, and bigger or diagonal tile adds labor.
+function floorRate(key, opt) {
+  const f = FLOORS[key], o = opt || FLOOR_DEFAULTS; let [lo, hi] = FLOOR_RATES[f.mat];
+  if (f.kind === 'plank') { if (f.mat === 'wood' && o.width === 'wide') { lo += 3; hi += 5; } if (o.layout === 'herringbone') { const k = f.mat === 'wood' ? 1.45 : 1.3; lo *= k; hi *= k; } }
+  if (f.kind === 'tile' && f.mat === 'tile') { if (o.size === '12x24') { lo += 1; hi += 2; } else if (o.size === '24') { lo += 3; hi += 6; } if (o.lay === 'diagonal') { lo += 1; hi += 3; } }
+  return [lo, hi];
+}
+// What a typed request says about the floor: a look, and any options.
+function floorWords(c) {
+  const vinyl = /vinyl|\blvp\b|\blvt\b|laminate/.test(c), pick = (list, or) => (list.find(([re]) => re.test(c)) || [0, or])[1];
+  let key = '';
+  if (/carpet/.test(c)) key = pick([[/cream|ivory|white/, 'carpetcream'], [/oat/, 'carpetoat'], [/greige/, 'carpetgreige'], [/taupe/, 'carpettaupe'], [/silver|light gr[ae]y/, 'carpetsilver'], [/charcoal|dark gr[ae]y|black/, 'carpetcharcoal'],
+                                    [/blue gr[ae]y/, 'carpetblue'], [/gr[ae]y/, 'carpetgray'], [/brown/, 'carpetbrown'], [/navy/, 'carpetnavy'], [/blue/, 'carpetblue'], [/sage|green/, 'carpetsage']], 'carpet');
+  else {
+    key = pick([[/natural oak|mid oak/, 'natural'], [/honey|maple/, 'honey'], [/espresso|dark brown/, 'espresso'], [/ebony|black wood/, 'ebony'], [/walnut|dark wood|dark floor/, 'walnut'], [/cherry/, 'cherry'], [/hickory/, 'hickory'],
+                [/chestnut/, 'chestnut'], [/driftwood/, 'driftwood'], [/white.?wash|white oak|pale wood/, 'white'], [/checker/, 'checker'], [/marble/, 'marble'], [/terra.?cotta|saltillo/, 'terracotta'], [/graphite/, 'graphite'],
+                [/slate|dark tile/, 'slate'], [/concrete|cement|gr[ae]y tile/, 'concrete'], [/white tile|porcelain/, 'porcelain'], [/gr[ae]y/, 'gray'], [/tile|stone/, 'tile'], [/oak|light wood|blonde|hardwood|wood|plank|board/, 'oak']], vinyl ? 'oak' : '');
+    if (vinyl && key) key = FLOORS['v_' + key] ? 'v_' + key : FLOORS[key].kind === 'plank' ? 'v_oak' : 'v_tile';
+  }
+  const opt = {};
+  if (/herringbone/.test(c)) opt.layout = 'herringbone'; else if (/straight/.test(c)) opt.layout = 'straight';
+  if (/\bwide/.test(c)) opt.width = 'wide'; else if (/narrow|thin/.test(c)) opt.width = 'narrow';
+  if (/diagonal/.test(c)) opt.lay = 'diagonal'; else if (/brick|offset|stagger/.test(c)) opt.lay = 'brick';
+  if (/24 ?(x|by|×) ?24|large/.test(c)) opt.size = '24'; else if (/12 ?(x|by|×) ?24/.test(c)) opt.size = '12x24';
+  if (/dark grout/.test(c)) opt.grout = 'dark'; else if (/(light|white) grout/.test(c)) opt.grout = 'light';
+  if (/loop|berber/.test(c)) opt.texture = 'loop'; else if (/plush/.test(c)) opt.texture = 'plush';
+  return { key, opt };
+}
 const THING_WORDS = [[/picture|painting|frame|\bart\b/, 'art'], [/blind/, 'blinds'], [/curtain|drape/, 'curtain'], [/\btv\b|television/, 'tv']];
 const CAMERA_FT = 5, EYE_SHARE = 0.62;      // a phone held at about 5 ft in a room with an 8 ft ceiling
 const ROUGH = { L: 12, W: 14, H: 8, D: 2, V: 1 };
@@ -337,8 +417,8 @@ const ROUGH = { L: 12, W: 14, H: 8, D: 2, V: 1 };
 // S.pic is the picture being worked on and everything found in it. It is replaced as a whole each time the AI
 // redraws the room. The rest of S is what has been changed on top of it and not yet made real.
 const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
-            paint: {}, floorKey: '', turn: 0, turnSet: false, asked: [], staged: false,
-            sel: [], marked: false, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '' },
+            paint: {}, floorKey: '', floorOpt: Object.assign({}, FLOOR_DEFAULTS), floorMat: 'wood', floorSeen: '', turn: 0, turnSet: false, asked: [], staged: false,
+            sel: [], marked: false, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '', floorOpt: null },
             looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
             recent: [], lib: { open: false, family: 0, q: '' } };
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
@@ -456,7 +536,7 @@ $('setup').onsubmit = async (e) => {
     const seg = await call('segment', { photo: S.photo });
     done('done'); log('Found walls, floor and things', seg._seconds, segUnits(seg));
     const pic = await readPicture(seg, false);
-    H.length = 0; R.length = 0; Object.assign(S, { first: pic.canvas, spec: { colors: {}, floor: '' }, looks: [], look: -1, view: 'room', scan: null });
+    H.length = 0; R.length = 0; Object.assign(S, { first: pic.canvas, spec: { colors: {}, floor: '', floorOpt: null }, looks: [], look: -1, view: 'room', scan: null });
     M.picked = []; $('proCard').hidden = true; $('talk').replaceChildren();
     S.busy = false; use(pic); showSetup(false); renderAll(); scrollTo(0, 0);
     // The rest carries on in the background: the room is already usable for floors and colors.
@@ -636,33 +716,51 @@ function floorRGB(spec, u, v, near, hx, hy, out) {
   const mean = spec.mean, n = spec.colors.length;
   let a = mean, b = mean, m = 0, seam = 0, g = 0;
   if (spec.kind === 'plank') {
-    const i = Math.floor(u / spec.pw), vv = v + hash(i, 7) * spec.pl, j = Math.floor(vv / spec.pl), t = hash(i, j) * (n - 1), c0 = Math.floor(t);
+    let id1, id2;                                                 // which board this point is on
+    if (spec.herring) {
+      // Herringbone: boards k times as long as wide, each row stepped one width along, alternately lying and standing.
+      const x = u / spec.pw, y = v / spec.pw, ix = Math.floor(x), iy = Math.floor(y), k = spec.n, d = (((ix - iy) % (2 * k)) + 2 * k) % (2 * k);
+      let along, across;
+      if (d < k) { id1 = ix - d; id2 = iy * 2; along = (d + x - ix) * spec.pw; across = (y - iy) * spec.pw; }
+      else { const j = 2 * k - 1 - d; id1 = ix * 2 + 1; id2 = iy - j; along = (j + y - iy) * spec.pw; across = (x - ix) * spec.pw; }
+      seam = Math.min(across, spec.pw - across, along, k * spec.pw - along) < 0.012 ? 1 : 0;
+      g = (grainAt(across * 34 + id1 * 3.1, along * 1.6 + id2 * 7.7) - 0.5) * 2 * spec.grain + (grainAt(across * 6 + id2, along * 0.5 + id1) - 0.5) * spec.grain;
+    } else {
+      const i = Math.floor(u / spec.pw), vv = v + hash(i, 7) * spec.pl, j = Math.floor(vv / spec.pl), fu = u / spec.pw - i, fv = vv / spec.pl - j;
+      id1 = i; id2 = j;
+      seam = Math.min(fu, 1 - fu) * spec.pw < 0.014 || Math.min(fv, 1 - fv) * spec.pl < 0.014 ? 1 : 0;
+      g = (grainAt(u * 34, vv * 1.6) - 0.5) * 2 * spec.grain + (grainAt(u * 6, vv * 0.5) - 0.5) * spec.grain;
+    }
+    const t = hash(id1, id2) * (n - 1), c0 = Math.floor(t);
     a = spec.colors[c0]; b = spec.colors[Math.min(n - 1, c0 + 1)]; m = t - c0;
-    const fu = u / spec.pw - i, fv = vv / spec.pl - j;
-    seam = Math.min(fu, 1 - fu) * spec.pw < 0.014 || Math.min(fv, 1 - fv) * spec.pl < 0.014 ? 1 : 0;
-    g = (grainAt(u * 34, vv * 1.6) - 0.5) * 2 * spec.grain + (grainAt(u * 6, vv * 0.5) - 0.5) * spec.grain;
   } else if (spec.kind === 'tile') {
-    const i = Math.floor(u / spec.size), j = Math.floor(v / spec.size);
+    const j = Math.floor(v / spec.th), uu = u + (spec.offset && (j & 1) ? spec.tw * spec.offset : 0), i = Math.floor(uu / spec.tw);     // brick: every other row half a tile along
     if (spec.checker) { a = b = spec.colors[(i + j) & 1]; } else { const t = hash(i, j) * (n - 1), c0 = Math.floor(t); a = spec.colors[c0]; b = spec.colors[Math.min(n - 1, c0 + 1)]; m = t - c0; }
-    const fu = u / spec.size - i, fv = v / spec.size - j;
-    seam = Math.min(fu, 1 - fu, fv, 1 - fv) * spec.size < 0.02 ? 1 : 0;
+    const fu = uu - i * spec.tw, fv = v - j * spec.th;
+    seam = Math.min(fu, spec.tw - fu, fv, spec.th - fv) < spec.sw ? 1 : 0;
     g = (grainAt(u * 5, v * 5) - 0.5) * 2 * spec.grain;
-  } else { g = (hash(hx, hy) - 0.5) * 2 * spec.grain; near = 1; }                 // carpet: fine pile, no boards
+  } else if (spec.loop) { g = (hash(hx >> 1, hy >> 1) - 0.5) * 2.6 * spec.grain - (hash(hx * 3 + 1, hy * 5 + 2) > 0.94 ? spec.grain * 1.6 : 0); near = 1; }      // loop carpet: a coarser weave with flecks
+  else { g = (hash(hx, hy) - 0.5) * 2 * spec.grain; near = 1; }                   // plush carpet: fine pile, no boards
   for (let c = 0; c < 3; c++) {
     let val = mean[c] + (a[c] + (b[c] - a[c]) * m - mean[c]) * near;
     if (seam) val += (spec.seam[c] - val) * near * 0.8;
     out[c] = val * (1 + g * near);
   }
 }
-// A small sample of a floor, seen from above, for the roll.
+// A small sample of a floor with its options, seen from above, for the roll.
 const thumbs = {};
-function floorThumb(key) {
-  if (thumbs[key]) return thumbs[key];
-  const c = document.createElement('canvas'), w = 184, h = 136, x = c.getContext('2d'), im = x.createImageData(w, h), out = [0, 0, 0], spec = FLOORS[key];
+function floorThumb(key, opt) {
+  const spec = floorSpec(key, opt), sig = key + '|' + (spec.kind === 'plank' ? opt.width + opt.layout : spec.kind === 'tile' ? opt.size + opt.lay + opt.grout : opt.texture);
+  if (thumbs[sig]) return thumbs[sig];
+  const c = document.createElement('canvas'), w = 184, h = 136, x = c.getContext('2d'), im = x.createImageData(w, h), out = [0, 0, 0], turn = spec.turned * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
   c.width = w; c.height = h;
-  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { floorRGB(spec, xx / w * 4.4 + 0.2, y / h * 3.3 + 0.2, 1, xx, y, out); const k = (y * w + xx) * 4; im.data[k] = out[0]; im.data[k + 1] = out[1]; im.data[k + 2] = out[2]; im.data[k + 3] = 255; }
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    const U = xx / w * 4.4 + 0.2, V = y / h * 3.3 + 0.2;
+    floorRGB(spec, U * cos - V * sin, U * sin + V * cos, 1, xx, y, out);
+    const k = (y * w + xx) * 4; im.data[k] = out[0]; im.data[k + 1] = out[1]; im.data[k + 2] = out[2]; im.data[k + 3] = 255;
+  }
   x.putImageData(im, 0, 0);
-  return (thumbs[key] = c);
+  return (thumbs[sig] = c);
 }
 // The picture everything is drawn on: the photo as it is, or the emptied room once something has been moved or removed.
 const cur = () => (S.staged && S.pic.empty ? S.pic.empty : S.pic.room);
@@ -677,7 +775,7 @@ function rebuildBase() {
     const k = p * 4, shade = clamp(lumOf(src, k) / job.ref, 0.3, 1.5), a = st.cover[p] / 255;
     for (let c = 0; c < 3; c++) d[k + c] = src[k + c] + (clamp(job.rgb[c] * shade, 0, 255) - src[k + c]) * a;
   }
-  const spec = FLOORS[S.floorKey];
+  const spec = floorSpec(S.floorKey, S.floorOpt);
   if (spec) {
     // The room's light on the floor, without the old floor's pattern: a heavily smoothed copy of the floor alone.
     // Everything that is not floor is left see-through first, so bright baseboards and walls cannot bleed into it.
@@ -692,8 +790,8 @@ function rebuildBase() {
     for (let p = 0; p < n; p += 7) if (st.floor[p] && light[p * 4 + 3] > 200) sample.push(lumOf(light, p * 4));
     sample.sort((a, b) => a - b);
     const ref = Math.max(20, sample[Math.floor(sample.length * 0.6)] || 120), rgb = [0, 0, 0];
-    const th = S.turn * Math.PI / 180, cos = Math.cos(th), sin = Math.sin(th), cx = w / 2, y0 = pic.horizon, f = pic.focal;
-    const feature = spec.kind === 'plank' ? spec.pw : spec.kind === 'tile' ? spec.size : 0.2;
+    const th = (S.turn + spec.turned) * Math.PI / 180, cos = Math.cos(th), sin = Math.sin(th), cx = w / 2, y0 = pic.horizon, f = pic.focal;      // herringbone and diagonal tile sit at 45 degrees
+    const feature = spec.kind === 'plank' ? spec.pw : spec.kind === 'tile' ? Math.min(spec.tw, spec.th) : 0.2;
     for (let y = Math.max(0, Math.ceil(y0 + 2)); y < h; y++) {
       const dy = y - y0, depth = CAMERA_FT * f / dy, per = CAMERA_FT / dy;
       const near = clamp(feature / (2.5 * Math.max(per, depth / dy)), 0, 1);         // far away, boards blend into one tone
@@ -720,8 +818,8 @@ function rebuildBase() {
 function snap() {
   const pic = S.pic;
   return { pic, list: pic.things.slice(), props: pic.things.map((t) => [t, t.ax, t.ay, t.grow, t.flip, t.hidden, t.moved, t.sprite, t.fit]),
-           paint: Object.assign({}, S.paint), floorKey: S.floorKey, turn: S.turn, turnSet: S.turnSet, asked: S.asked.slice(), staged: S.staged,
-           spec: { colors: Object.assign({}, S.spec.colors), floor: S.spec.floor } };
+           paint: Object.assign({}, S.paint), floorKey: S.floorKey, floorOpt: Object.assign({}, S.floorOpt), turn: S.turn, turnSet: S.turnSet, asked: S.asked.slice(), staged: S.staged,
+           spec: { colors: Object.assign({}, S.spec.colors), floor: S.spec.floor, floorOpt: S.spec.floorOpt } };
 }
 // At most four pictures are kept to step through, so a phone does not run out of memory.
 function trim() { while (H.length && new Set(H.concat(R).map((h) => h.pic)).add(S.pic).size > 4) H.shift(); }
@@ -731,8 +829,8 @@ function restore(s) {
   const pic = s.pic;
   pic.things = s.list.slice();
   for (const [t, ax, ay, grow, flip, hidden, moved, sprite, fit] of s.props) Object.assign(t, { ax, ay, grow, flip, hidden, moved, sprite, fit });
-  Object.assign(S, { pic, paint: Object.assign({}, s.paint), floorKey: s.floorKey, turn: s.turn, turnSet: s.turnSet, asked: s.asked.slice(), staged: s.staged && !!pic.empty,
-                     spec: { colors: Object.assign({}, s.spec.colors), floor: s.spec.floor }, sel: [], marked: false, view: 'room', glowKey: '' });
+  Object.assign(S, { pic, paint: Object.assign({}, s.paint), floorKey: s.floorKey, floorOpt: Object.assign({}, s.floorOpt), turn: s.turn, turnSet: s.turnSet, asked: s.asked.slice(), staged: s.staged && !!pic.empty,
+                     spec: { colors: Object.assign({}, s.spec.colors), floor: s.spec.floor, floorOpt: s.spec.floorOpt }, sel: [], marked: false, view: 'room', glowKey: '' });
   pic.queue = []; clearTimeout(flashTimer); note('flashMsg', '');
   const c = $('room'); if (c.width !== pic.w || c.height !== pic.h) { c.width = pic.w; c.height = pic.h; S.base.width = pic.w; S.base.height = pic.h; }
   rebuildBase();
@@ -757,7 +855,7 @@ const isMoved = (t) => t.moved || t.grow !== 1 || t.flip;
 function putBack(t) { t.ax = t.ax0; t.ay = t.ay0; t.grow = 1; t.flip = false; t.moved = false; }
 function tags() {
   const out = [], pic = S.pic, gone = {};
-  if (S.floorKey) out.push({ text: FLOORS[S.floorKey].label + ' floor', undo: () => { S.floorKey = ''; } });
+  if (S.floorKey) out.push({ text: floorDesc(S.floorKey, S.floorOpt), undo: () => { S.floorKey = ''; } });
   if (S.paint.walls) out.push({ text: colorName(S.paint.walls) + ' walls', undo: () => { delete S.paint.walls; } });
   for (const id of pic.surfaces) if (S.paint[id]) out.push({ text: surfName(id) + ': ' + colorName(S.paint[id]).toLowerCase(), undo: () => { delete S.paint[id]; } });
   for (const t of pic.things) {
@@ -901,7 +999,7 @@ document.querySelectorAll('[data-nudge]').forEach((b) => { b.onclick = () => $(b
 function fillFloors(host) {
   const pic = S.pic; host.replaceChildren();
   const item = (key, label, thumb) => {
-    const b = document.createElement('button'), s = document.createElement('span'); b.type = 'button'; b.className = 'floor'; b.setAttribute('aria-pressed', String(S.floorKey === key)); b.dataset.floor = key;
+    const b = document.createElement('button'), s = document.createElement('span'); b.type = 'button'; b.className = 'floor'; b.setAttribute('aria-pressed', String(S.floorKey === key)); b.dataset.floor = key; b.title = label;
     s.textContent = label; b.append(thumb, s); b.onclick = () => setFloor(key); host.append(b);
   };
   // "As it is": a piece of the floor itself, from the part of the picture nearest the camera
@@ -915,7 +1013,7 @@ function fillFloors(host) {
   }
   if (best > 0.3) ox.drawImage(pic.canvas, bx, by, cw, ch, 0, 0, 184, 136);
   item('', 'As it is', orig);
-  for (const key of Object.keys(FLOORS)) { const c = document.createElement('canvas'); c.width = 184; c.height = 136; c.getContext('2d').drawImage(floorThumb(key), 0, 0); item(key, FLOORS[key].label, c); }
+  for (const key of Object.keys(FLOORS)) if (FLOORS[key].mat === S.floorMat) { const c = document.createElement('canvas'); c.width = 184; c.height = 136; c.getContext('2d').drawImage(floorThumb(key, S.floorOpt), 0, 0); item(key, FLOORS[key].name, c); }
 }
 // A roll of named colors for one part of the room: 'walls' (every wall) or one surface.
 function fillColors(host, target) {
@@ -968,7 +1066,30 @@ function renderChange() {
   if (pressed && (pressed.offsetLeft < host.scrollLeft || pressed.offsetLeft + pressed.offsetWidth > host.scrollLeft + host.clientWidth)) host.scrollLeft = Math.max(0, pressed.offsetLeft - 20);
   // one roll of choices for the picked part: floors for the floor, colors for everything else
   // (the roll keeps its place while one part is being tried on; for another part it opens at that part's own choice)
-  const roll = $('choiceRoll'), floor = S.target === 'floor', key = pic.id + ':' + S.target, same = roll.dataset.key === key, left = roll.scrollLeft;
+  const roll = $('choiceRoll'), floor = S.target === 'floor';
+  // the floor's material: the roll shows that material's looks, and follows the floor when it changes some other way (typed, undone)
+  if (S.floorKey && S.floorSeen !== S.floorKey) S.floorMat = FLOORS[S.floorKey].mat;
+  S.floorSeen = S.floorKey;
+  const mats = $('matList'); mats.hidden = !floor;
+  if (!mats.children.length) for (const [mat, label] of MATERIALS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.dataset.mat = mat; b.textContent = label;
+    b.onclick = () => { S.floorMat = mat; renderAll(); };
+    mats.append(b);
+  }
+  [...mats.children].forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mat === S.floorMat)));
+  // its options: those of the floor that is laid if it is of this material, else those the material starts with
+  const laid = S.floorKey && FLOORS[S.floorKey].mat === S.floorMat ? FLOORS[S.floorKey] : null, kind = laid ? laid.kind : S.floorMat === 'tile' ? 'tile' : S.floorMat === 'carpet' ? 'carpet' : 'plank';
+  const opts = $('floorOpts'); opts.hidden = !floor; opts.replaceChildren();
+  if (floor) for (const [name, label, values] of FLOOR_OPTIONS[kind]) {
+    const row = document.createElement('div'), tag = document.createElement('span'); row.className = 'optrow'; tag.textContent = label; row.append(tag);
+    for (const [value, text] of values) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.dataset.opt = name; b.dataset.value = value; b.textContent = text; b.setAttribute('aria-pressed', String(S.floorOpt[name] === value));
+      b.onclick = () => setFloorOpt(name, value);
+      row.append(b);
+    }
+    opts.append(row);
+  }
+  const key = pic.id + ':' + S.target + (floor ? ':' + S.floorMat : ''), same = roll.dataset.key === key, left = roll.scrollLeft;
   $('choiceWrap').className = 'rollwrap ' + (floor ? 'floors' : 'colors'); $('choiceWrap').hidden = !list.length;
   if (floor) fillFloors(roll); else fillColors(roll, S.target);
   roll.dataset.key = key;
@@ -976,10 +1097,11 @@ function renderChange() {
   roll.scrollLeft = same ? left : chosen ? Math.max(0, chosen.offsetLeft - (roll.clientWidth - chosen.offsetWidth) / 2) : 0;
   const boards = floor && !!S.floorKey && FLOORS[S.floorKey].kind !== 'carpet';
   $('turnRow').hidden = !boards; if (!boards) $('turnField').hidden = true;
+  if (boards) $('turn90').textContent = FLOORS[S.floorKey].kind === 'tile' ? 'Turn the tiles' : 'Turn the boards';
   $('turn').value = S.turn;
   const name = floor || S.target === 'walls' ? '' : surfName(+S.target), many = pic.surfaces.filter((s) => s <= 6).length > 1;
   $('choiceNote').textContent = !list.length ? 'No walls or floor were found in this picture. Try another photo, or type what you want changed.'
-    : floor ? 'Swipe for more floors.'
+    : floor ? 'Swipe for more. The material and each option change the price of the floor.'
     : S.target === 'walls' ? (many ? 'Every wall gets this color. To paint one wall, tap it in the picture or pick it here.' : 'One wall was found in this photo, so all of it gets this color.')
     : 'Only ' + (/^Wall/.test(name) ? name : 'the ' + name.toLowerCase()) + (name === 'Doors' ? ' get' : ' gets') + ' this color.';
 }
@@ -1055,7 +1177,12 @@ function setFloor(key) {
   if ((FLOORS[key] ? key : '') === S.floorKey) return;
   const t0 = performance.now();
   act(() => { S.floorKey = FLOORS[key] ? key : ''; });
-  log(S.floorKey ? 'Floor: ' + FLOORS[S.floorKey].label : 'Floor: as it is', S.floorKey ? (performance.now() - t0) / 1000 : null, 0);
+  log(S.floorKey ? 'Floor: ' + floorDesc(S.floorKey, S.floorOpt) : 'Floor: as it is', S.floorKey ? (performance.now() - t0) / 1000 : null, 0);
+}
+// One option of the floor. It is a change to undo only if a floor of this material is laid; otherwise it just sets up the samples.
+function setFloorOpt(name, value) {
+  if (S.floorOpt[name] === value) return;
+  if (S.floorKey && FLOORS[S.floorKey].mat === S.floorMat) act(() => { S.floorOpt[name] = value; }); else { S.floorOpt[name] = value; renderAll(); }
 }
 function setPaint(target, hex) {
   remember(hex);
@@ -1175,7 +1302,7 @@ async function say(text) {
     let where = /\bceiling\b/.test(c) ? '7' : /\btrim\b|baseboard|molding|moulding/.test(c) ? '8' : /\bdoors?\b/.test(c) ? '9' : /\b(this|that|accent) wall\b/.test(c) && /^[1-6]$/.test(S.target) ? S.target : /\bwalls?\b|\bpaint/.test(c) ? 'walls' : '';
     const nth = c.match(/\bwall (\d)\b/), single = nth && pic.surfaces.filter((id) => id <= 6)[+nth[1] - 1];
     if (single) where = String(single);                           // "wall 2" is that one wall
-    const floorish = /\bfloor|plank|board|hardwood|carpet|\btile/.test(c) || (!where && /\boak\b|walnut|slate|marble|checker/.test(c));
+    const floorish = /\bfloor|plank|board|hardwood|carpet|\btile|vinyl|herringbone/.test(c) || (!where && /\boak\b|walnut|slate|marble|checker/.test(c)) || (!!S.floorKey && /\bgrout|diagonal/.test(c));
     // a color from the library by its name, such as "fern 4": on the part that was named, or else on the part that is picked
     const named = [...c.matchAll(/\b([a-z]+) ?([1-7])\b/g)].map((m) => LIB.byName.get(m[1] + ' ' + m[2])).find(Boolean);
     if (named && !floorish && !/\b(remove|add|move|replace)\b/.test(c)) {
@@ -1184,7 +1311,10 @@ async function say(text) {
       S.paint[to] = named; remember(named); done.push(colorName(named).toLowerCase() + ' ' + (to === 'walls' ? 'walls' : surfName(+to).toLowerCase())); continue;
     }
     if (/\b(original|old) floor|floor back\b/.test(c)) { S.floorKey = ''; done.push('floor as it was'); continue; }
-    if (floorish) { const f = FLOOR_WORDS.find(([re]) => re.test(c)); if (f) { S.floorKey = f[1]; done.push(FLOORS[f[1]].label.toLowerCase() + ' floor'); continue; } }
+    if (floorish) {                                             // a look, an option, or both; an option alone changes the floor that is laid
+      const said = floorWords(c), key = said.key || (Object.keys(said.opt).length ? S.floorKey : '');
+      if (key) { S.floorKey = key; Object.assign(S.floorOpt, said.opt); done.push(floorDesc(key, S.floorOpt).toLowerCase()); continue; }
+    }
     if (where && !/\b(remove|add|move|replace|bigger|smaller|wallpaper|panel|stripe)/.test(c) && (where === 'walls' || pic.surfaces.includes(+where))) {
       const col = COLOR_WORDS.find(([re]) => re.test(c));
       if (col) { if (where === 'walls') for (let id = 1; id <= 6; id++) delete S.paint[id]; S.paint[where] = col[1]; done.push(colorName(col[1]).toLowerCase() + ' ' + (where === 'walls' ? 'walls' : surfName(+where).toLowerCase())); continue; }
@@ -1287,7 +1417,7 @@ function lookSpec() {
   const colors = Object.assign({}, S.spec.colors);
   if (S.paint.walls) { for (const w of Object.keys(colors)) if (/^Wall/.test(w)) delete colors[w]; colors.Walls = { name: colorName(S.paint.walls), hex: S.paint.walls }; }
   for (const [k, hex] of Object.entries(S.paint)) if (k !== 'walls') colors[surfName(+k)] = { name: colorName(hex), hex };
-  return { colors, floor: S.floorKey || S.spec.floor };
+  return { colors, floor: S.floorKey || S.spec.floor, floorOpt: S.floorKey ? Object.assign({}, S.floorOpt) : S.spec.floorOpt };
 }
 // The AI redraws the room with every change in it. That picture is then read like a new photo and becomes the
 // room, so the next change builds on it. Undo goes back to the picture before.
@@ -1365,9 +1495,9 @@ function priced() {
     const parts = [scope.walls && 'walls', scope.ceiling && 'ceiling', scope.trim && 'trim', scope.doors && 'doors'].filter(Boolean);
     out.paint = { scope, est: estimate(d, scope, loadRates(), 55), parts, names: [...new Set(where.map((w) => spec.colors[w].name))] };
   }
-  if (spec.floor) {
-    const f = FLOORS[spec.floor], area = Math.round(z.L * z.W), mid = area * 1.1 * f.rate;        // a tenth extra for cuts and waste
-    out.floor = { label: f.label, area, range: [to5(mid * 0.8), to5(mid * 1.2)] };
+  if (spec.floor && FLOORS[spec.floor]) {                          // the floor: its area times what that material, with those options, costs installed
+    const area = Math.round(z.L * z.W), per = floorRate(spec.floor, spec.floorOpt);
+    out.floor = { label: floorDesc(spec.floor, spec.floorOpt), area, per, range: [to5(area * per[0]), to5(area * per[1])] };
   }
   return out;
 }
@@ -1376,12 +1506,12 @@ function renderPrice() {
   const p = priced(), host = $('priceLines'); host.replaceChildren();
   const line = (title, sub, range) => { const row = document.createElement('div'), a = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'); row.className = 'priceline'; a.textContent = title; s.textContent = sub; a.append(s); b.textContent = money(range[0]) + ' – ' + money(range[1]); row.append(a, b); host.append(row); };
   if (p.paint) line('Paint the ' + p.paint.parts.join(', ').replace(/, ([^,]*)$/, ' and $1'), p.paint.names.join(', ') + (p.paint.scope.primer ? ', with a primer coat over the dark walls' : '') + ', two coats', p.paint.est.range);
-  if (p.floor) line('New floor', p.floor.label + ' look, about ' + p.floor.area + ' sq ft installed', p.floor.range);
+  if (p.floor) line('New floor', p.floor.label + ', about ' + p.floor.area + ' sq ft installed', p.floor.range);
   const z = p.d, size = 'about ' + z.L + ' × ' + z.W + ' ft with a ' + z.H + ' ft ceiling';
   $('priceNote').textContent = !p.paint && !p.floor ? 'Pick a color or a floor to see what it could cost.'
     : (S.scan === 'running' ? 'Sizing your room from the photo. Until then this uses a mid-size room, ' + size + '. '
       : p.sized ? 'Sized from your photo: ' + size + '. An AI guess, so a pro confirms it. '
-      : 'Based on a mid-size room, ' + size + '. ') + 'Estimates at sample rates, not quotes.';
+      : 'Based on a mid-size room, ' + size + '. ') + 'Estimates at typical published rates, not quotes.';
   $('proBtn').disabled = !p.paint;
   $('proNote').textContent = p.paint ? '' : p.floor ? 'Painters are the first trade here. Pick a paint color too and this can go to painters; flooring installers come later.' : '';
 }
@@ -1457,7 +1587,7 @@ $('contactForm').onsubmit = async (e) => {
     // The picture they send is the room as it stands now, and the photo it started from.
     const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
     const est = p.paint.est, wants = [], rearranged = pic.baked || tags().some((g) => g.said || /( moved| removed| turned)$|^Added /.test(g.text));
-    if (p.floor) wants.push('New flooring: ' + p.floor.label + ' look, about ' + p.floor.area + ' sq ft (AI estimate ' + money(p.floor.range[0]) + ' to ' + money(p.floor.range[1]) + ')');
+    if (p.floor) wants.push('New flooring: ' + p.floor.label + ', about ' + p.floor.area + ' sq ft (AI estimate ' + money(p.floor.range[0]) + ' to ' + money(p.floor.range[1]) + ')');
     if (rearranged) wants.push('The picture shows the room the way they would like it, which may include things moved, added or taken out');
     const d = await call('match/jobs', { zip: M.zip, first_name: first, town, phone, email, agree: true,
       painters: M.picked.filter((k) => k[0] === 'p').map((k) => +k.slice(1)), places: M.picked.filter((k) => k[0] === 'g').map((k) => k.slice(1)),
