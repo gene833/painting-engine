@@ -190,12 +190,26 @@ instantly, then let AI finish the picture. One photo is enough.
    room. 2 units.
 10. **Compare and share.** A before/after slider against the original photo, a Share button (an
     AI picture carries an "AI preview" strip), and the last four AI pictures kept as looks.
-11. **Price under the picture.** Painting uses the same math as the customer page
+11. **Price at the end.** No price shows while the room is being changed. "See my price" (next
+    to "Make it real", on once a color or a floor is chosen) asks the few things a photo cannot
+    tell, only the ones that fit: who moves the furniture, who buys the paint (with paint), and
+    for a floor whether an old floor comes out and whether stairs are covered too. Then the
+    price shows line by line with a total. Painting uses the same math as the customer page
     (`estimate.js`, shared by both pages) with the room scan's size and whichever of walls,
-    ceiling, trim and doors got a color; flooring uses the rates under the floor library
-    above. From there the look can go to painters with the same zip, pick and contact steps
-    and rules as the customer page. The job file carries the picture (marked as an AI picture
-    when it is one), each color with its place, and the flooring wish (`wants`, `preview`).
+    ceiling, trim and doors got a color; the furniture and paint answers go into that math.
+    Flooring uses the rates under the floor library above, plus:
+    - taking out the old floor, per square foot: carpet $0.70 to $1.60, wood or vinyl $1 to $3,
+      tile $2 to $5;
+    - stairs in the same material, per step (13 steps a flight): carpet $15 to $55, vinyl plank
+      $55 to $180, hardwood $100 to $250. Tile stairs show "On site";
+    - moving furniture for a floor-only job: $50 to $150 a room. With paint it is already in
+      the painter's line.
+    These are typical U.S. figures from published cost guides, not local quotes. "Change my
+    answers" and "Back to the room" lead back; the picture cannot be changed from the questions
+    or the price. From the price the look can go to painters with the same zip, pick and
+    contact steps and rules as the customer page. The job file carries the picture (marked as
+    an AI picture when it is one), each color with its place, who moves furniture and who buys
+    paint, and the flooring wish with its extras (`wants`, `preview`).
 
 12. **Our own color library** (`palette.js`, 1,610 colors). Under the quick colors, "All colors"
     opens families of strips, seven steps each from light to dark, like a fan deck. A tap paints
