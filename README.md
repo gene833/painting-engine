@@ -207,6 +207,14 @@ Looks (the ready-made looks and the pictures the AI has made), Colors & floor, a
 in words). "Make it real" and "See my price" stay just above the bar. A tap on a wall or the
 floor in the picture goes to Colors & floor. With a mouse all the tools are on the page at once.
 
+**Making it real.** "Make it real" (and any typed request the AI has to draw) opens a screen of
+its own while it works: the picture being redrawn with a light passing over it, a bar, and the
+two things being done, each explained in a sentence and ticked off as it finishes: redrawing the
+room as one real photo (`/api/lab/finish`), then reading the new photo so it can be changed
+further (`/api/segment`). The bar is an estimate: it moves toward the end of the step it is in
+and waits there. The screen also lists what is going into the photo and says that it stays their
+room, that it is an AI picture, and that Undo takes them back.
+
 Then the room:
 
 1. **The room opens fast.** As soon as walls, floor and things are found, the room is shown on
