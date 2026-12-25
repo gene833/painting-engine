@@ -31,6 +31,7 @@ HELP = """window.T = {
       for (const [dx, dy] of [[0, 0], [-14, 0], [14, 0], [0, -14], [0, 14]]) { const p = (y + dy) * w + x + dx; if (id === 'floor' ? !st.floor[p] : st.ids[p] !== id || st.cover[p] < 200) ok = false; }
       if (ok) return [x, y]; }
     return null; },
+  // a point that is no surface, no floor and no thing
   nothing: () => { const w = S.pic.w, h = S.pic.h, st = cur();
     for (let y = 20; y < h - 20; y += 4) for (let x = 20; x < w - 20; x += 4) {
       let ok = !hit(x, y);
@@ -40,6 +41,14 @@ HELP = """window.T = {
   thing: (label) => S.pic.things.find((t) => t.label === label),
   center: (label) => { const r = placed(T.thing(label)); return [r.x + r.w / 2, r.y + r.h * 0.6]; },
   tags: () => [...document.querySelectorAll('#tagList button')].map((b) => b.firstChild.textContent),
+  picked: () => S.sel.map((t) => t.label),
+  part: () => { const b = document.querySelector('#partList [aria-pressed=true]'); return b ? b.firstChild.textContent : ''; },
+  drops: () => [...document.querySelectorAll('#drops button')].filter((b) => !b.hidden).length,
+  // the emptied room numbers its walls afresh: swapped, merged into one, or given new numbers, they must come back as the photo's own
+  walls: () => { const room = S.pic.room, n = room.ids.length, ws = S.pic.surfaces.filter((s) => s <= 6), a = ws[0], b = ws[1];
+    const mk = (f) => ({ ids: Uint8Array.from(room.ids, f), cover: room.cover, floor: room.floor, px: room.px, ref: {} });
+    const same = (st) => { let ok = 0, all = 0; for (let p = 0; p < n; p += 3) if (room.ids[p] >= 1 && room.ids[p] <= 6 && room.cover[p] > 127) { all++; if (st.ids[p] === room.ids[p]) ok++; } return ok / all; };
+    return [(v) => v === a ? b : v === b ? a : v, (v) => v === b ? a : v, (v) => v === a ? 5 : v === b ? 6 : v].map((f) => { const st = mk(f); matchWalls(room, st); return same(st); }); },
 };"""
 
 
@@ -78,95 +87,118 @@ async def phone(b):
         await touch("touchEnd")
 
     tags = lambda: pg.evaluate("T.tags()")
+    picked = lambda: pg.evaluate("T.picked()")
     undo = lambda: pg.click("#undoBtn")
+    redo = lambda: pg.click("#redoBtn")
+    color = lambda name: pg.locator("#choiceRoll .color[title='%s']" % name).click()
+    part = lambda key: pg.locator("#partList [data-part='%s']" % key).click()
     await open_room(pg)
 
-    # the room opens on the customer's own photo, before the background work is done, and nothing can be undone yet
+    # what a customer sees: no test-bench boxes, no prices of AI steps; the owner's time and cost is tucked away, closed
+    seen = await pg.inner_text("#main")
+    assert "Scorecard" not in seen and "Things" not in seen and "¢" not in seen and "Colors and floor" in seen and "Tell it what to change" in seen
+    assert await pg.evaluate("[!!document.getElementById('thingList'), document.querySelector('details.owner').open]") == [False, False]
+    assert "about" in await pg.evaluate("document.getElementById('logList').textContent")                        # the owner's log is still kept
+    # the room opens on the customer's own photo, before the background work is done; nothing to undo or redo yet
     early = await pg.evaluate("[S.pic.emptying, S.staged, S.pic.baked]")
     assert early[0] in ("running", "ready") and early[1] is False and early[2] is False, early
-    assert await pg.evaluate("T.fromPhoto()") < 0.5 and await pg.locator("#finishBtn").is_disabled() and await pg.locator("#undoBtn").is_disabled()
-    assert await pg.locator("#sayGo").is_enabled() and "Change something" in await pg.inner_text("#finishBtn")
+    assert await pg.evaluate("T.fromPhoto()") < 0.5 and await pg.locator("#finishBtn").is_disabled() and await pg.inner_text("#finishBtn") == "Make it real"
+    assert await pg.locator("#undoBtn").is_disabled() and await pg.locator("#redoBtn").is_disabled() and await pg.locator("#sayGo").is_enabled()
     assert await pg.evaluate("S.pic.things.map(t => t.label)") == ["Blinds 1", "Furniture 1", "Picture 1"] and await pg.evaluate("S.turn % 5 === 0")
+    # the parts of the room are one row of chips, the choices for the picked part one roll, both in view under the picture
+    assert await pg.evaluate("[...document.querySelectorAll('#partList .chip')].map(b => b.firstChild.textContent)") == ["All walls", "Wall 1", "Wall 2", "Ceiling", "Trim", "Doors", "Floor"]
+    assert await pg.evaluate("T.part()") == "All walls" and await pg.locator("#choiceRoll .color").count() == 17
+    assert await pg.evaluate("(() => { const r = document.getElementById('choiceRoll').getBoundingClientRect(), a = document.getElementById('actionBar').getBoundingClientRect(); return r.top > 0 && r.bottom < a.top; })()")
+    await shot("lab-1-open")
 
     # the × on a picked thing, tapped before the room is ready: it is taken out the moment the room is ready
-    waited = early[0] == "running"
+    waited = early[0] == "running" and await pg.evaluate("S.pic.emptying") == "running"
     if waited:
-        await pg.locator("#thingList .chip", has_text="Furniture 1").click()
-        assert await pg.locator("#dropBtn").is_visible()
-        await pg.click("#dropBtn")
-        assert await pg.evaluate("S.pic.queue.length") == 1 and "as soon as the room is ready" in await pg.inner_text("#flashMsg")
+        await tap(await pg.evaluate("T.center('Furniture 1')"))
+        assert await picked() == ["Furniture 1"] and await pg.evaluate("T.drops()") == 1
+        await pg.locator("#drops button").first.click()
+        assert await pg.evaluate("S.pic.queue.length") == 1 and "as soon as the room is ready" in await pg.inner_text("#flashMsg") and await picked() == []
     await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)
     if waited:
         await pg.wait_for_function("T.thing('Furniture 1').hidden", timeout=5000)
         assert await tags() == ["Furniture 1 removed"] and await pg.evaluate("S.staged")
         await undo()
         assert await tags() == [] and await pg.evaluate("[T.thing('Furniture 1').hidden, S.staged]") == [False, False]
+        await redo(); assert await tags() == ["Furniture 1 removed"]                                           # Redo brings back what Undo took away
+        await undo(); assert await tags() == [] and await pg.locator("#redoBtn").is_enabled()
     assert await pg.locator("#undoBtn").is_disabled()
 
-    # floors are on a roll to scroll through; a floor swap changes the floor and nothing else; Undo takes it back
+    # floors are on a roll to scroll through; a floor swap changes the floor and nothing else; Undo and Redo step through it
     await pg.evaluate("T.save()")
-    assert await pg.locator("#floorRoll button.floor").count() == 15
-    assert await pg.evaluate("(() => { const r = document.getElementById('floorRoll'); return r.scrollWidth > r.clientWidth * 2 && getComputedStyle(r).overflowX === 'auto'; })()")
-    await pg.locator("#floorRoll [data-floor=marble]").click()                                                   # far along the roll: it scrolls to it
-    assert await pg.evaluate("document.getElementById('floorRoll').scrollLeft") > 200
+    await part("floor")
+    assert await pg.evaluate("[S.target, S.marked]") == ["floor", True] and await pg.locator("#choiceRoll button.floor").count() == 15
+    assert await pg.evaluate("(() => { const r = document.getElementById('choiceRoll'); return r.scrollWidth > r.clientWidth * 2 && getComputedStyle(r).overflowX === 'auto'; })()")
+    await pg.locator("#choiceRoll [data-floor=marble]").click()                                                  # far along the roll: it scrolls to it
+    assert await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") > 200 and await pg.evaluate("S.marked") is False
     on, off = await pg.evaluate("T.diff('floor')")
     assert on > 40 and off < 1.5, (on, off)
-    left = await pg.evaluate("document.getElementById('floorRoll').scrollLeft")
-    await pg.locator("#floorRoll [data-floor=slate]").click()
-    assert abs(await pg.evaluate("document.getElementById('floorRoll').scrollLeft") - left) < 140                # the roll stays where it was
+    left = await pg.evaluate("document.getElementById('choiceRoll').scrollLeft")
+    await pg.locator("#choiceRoll [data-floor=slate]").click()
+    assert abs(await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") - left) < 140                # the roll stays where it was
     assert await tags() == ["Dark slate floor"] and await pg.evaluate("H.length") == 2
     turn = await pg.evaluate("S.turn"); await pg.click("#turn90")
     assert await pg.evaluate("S.turn") == (turn + 90) % 180
     await undo(); assert await pg.evaluate("[S.turn, S.floorKey]") == [turn, "slate"]
     await undo(); assert await pg.evaluate("S.floorKey") == "marble"
     await undo(); assert await pg.evaluate("S.floorKey") == "" and await pg.evaluate("T.diff('floor')") == [0, 0] and await pg.locator("#undoBtn").is_disabled()
-    await shot("lab-1-floor-roll")
+    await redo(); await redo(); assert await pg.evaluate("[S.floorKey, R.length]") == ["slate", 1]
+    await pg.locator("#choiceRoll [data-floor=oak]").click()                                                     # a new change ends what Redo could bring back
+    assert await pg.evaluate("[S.floorKey, R.length]") == ["oak", 0] and await pg.locator("#redoBtn").is_disabled()
+    for _ in range(3):
+        await undo()
+    assert await pg.evaluate("[S.floorKey, H.length, T.diff('floor')[0]]") == ["", 0, 0]
 
-    # tap anything in the picture to pick it: each wall, the ceiling, the trim, the doors and the floor take their own change
+    # tap a wall to pick it: it gets a line around it and its own chip, and only that wall takes the color
     walls = await pg.evaluate("S.pic.surfaces.filter(s => s <= 6)")
     assert len(walls) == 2 and await pg.evaluate("S.pic.surfaces") == walls + [7, 8, 9]
     await tap(await pg.evaluate("T.inside(%d)" % walls[0]))
-    assert await pg.evaluate("S.target") == str(walls[0]) and await pg.inner_text("#pickedName") == "Wall 1"
+    assert await pg.evaluate("[S.target, S.marked, T.part()]") == [str(walls[0]), True, "Wall 1"]
     on, off = await pg.evaluate("T.diff(%d)" % walls[0])
-    assert 1 < on < 60 and off < 0.6, (on, off)                                                                    # the picked wall is marked, and only it
+    assert 0.2 < on < 30 and off < 0.6, (on, off)                                                                  # a line around the picked wall, and only there
+    assert "Only Wall 1 gets this color." in await pg.inner_text("#choiceNote")
     await shot("lab-2-wall-picked")
-    await pg.locator("#surfRoll .sw[title=Navy]").click()
+    await color("Navy")
     on, off = await pg.evaluate("T.diff(%d)" % walls[0])
     other = (await pg.evaluate("T.diff(%d)" % walls[1]))[0]
-    assert on > 100 and other < 1.5, (on, other)                                                                  # that wall is navy, the other wall is untouched
+    assert on > 100 and other < 1.5 and await pg.evaluate("S.marked") is False, (on, other)                       # that wall is navy, the other wall is untouched
+    # the line is gone once a color is chosen, so the color on the wall is the true one, with the room's own shading
+    tone = await pg.evaluate("(() => { const now = T.now(), st = S.pic.room; let r = 0, g = 0, b = 0, n = 0; for (let p = 0; p < st.ids.length; p += 7) if (st.ids[p] === %d && st.cover[p] > 250) { r += now[p * 4]; g += now[p * 4 + 1]; b += now[p * 4 + 2]; n++; } return [r / n, g / n, b / n]; })()" % walls[0])
+    assert tone[2] > tone[0] + 15 and tone[2] > tone[1] + 8 and tone[2] < 130, tone
+    assert await pg.evaluate("getComputedStyle(document.querySelector(\"#partList [data-part='%d'] .dot\")).backgroundColor" % walls[0]) == "rgb(47, 64, 88)"
     await tap(await pg.evaluate("T.inside(7)"))
-    assert await pg.evaluate("S.target") == "7" and await pg.inner_text("#pickedName") == "Ceiling"
-    await pg.locator("#surfRoll .sw[title=Sage]").click()
-    await pg.locator("#targetList .chip", has_text="Trim").click()                                                # thin things are easier to pick from the list
-    assert await pg.evaluate("S.target") == "8"
-    await pg.locator("#swatchRoll .sw[title=Black]").click()
+    assert await pg.evaluate("[S.target, T.part()]") == ["7", "Ceiling"]
+    await color("Sage")
+    await part("8")                                                                                              # thin things are easier to pick from the chips
+    assert await pg.evaluate("[S.target, S.marked]") == ["8", True]
+    await color("Black")
     await tap(await pg.evaluate("T.inside(9)"))
-    assert await pg.inner_text("#pickedName") == "Doors"
-    await pg.locator("#surfRoll .sw[title=Clay]").click()
+    assert await pg.evaluate("T.part()") == "Doors" and "Only the doors get this color." in await pg.inner_text("#choiceNote")
+    await color("Clay")
     assert await tags() == ["Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: clay"]
     assert await pg.evaluate("[7, 8, 9].map(id => T.diff(id)[0] > 25)") == [True, True, True]
     await shot("lab-3-each-its-own-color")
     # "All walls" replaces the single-wall choices; one wall can then be picked out again
-    await pg.locator("#targetList .chip", has_text="All walls").click()
-    await pg.locator("#swatchRoll .sw[title=Cream]").click()
+    await part("walls"); await color("Cream")
     assert await tags() == ["Cream walls", "Ceiling: sage", "Trim: black", "Doors: clay"]
-    await tap(await pg.evaluate("T.inside(%d)" % walls[1]))
-    await pg.locator("#surfRoll .sw[title=Blue]").click()
+    await tap(await pg.evaluate("T.inside(%d)" % walls[1])); await color("Blue")
     assert await tags() == ["Cream walls", "Wall 2: blue", "Ceiling: sage", "Trim: black", "Doors: clay"]
     price = await pg.inner_text("#priceLines")
     assert "Paint the walls, ceiling, trim and doors" in price and "Cream" in price and "Blue" in price
-    # the floor is picked the same way, and gets the roll of floors right under the picture
+    # the floor is picked the same way, and the roll turns into floors
     await tap(await pg.evaluate("T.inside('floor')"))
-    assert await pg.evaluate("S.target") == "floor" and await pg.inner_text("#pickedName") == "Floor"
-    await pg.locator("#surfRoll [data-floor=oak]").click()
+    assert await pg.evaluate("[S.target, T.part()]") == ["floor", "Floor"]
+    await pg.locator("#choiceRoll [data-floor=oak]").click()
     assert await pg.evaluate("S.floorKey") == "oak" and (await tags())[0] == "Light oak floor"
-    assert await pg.evaluate("(() => { const a = document.getElementById('pickedCard').getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(); return a.top >= c.bottom && a.bottom <= innerHeight; })()")
     # a tap on something that cannot be picked says how to change it anyway
     spot = await pg.evaluate("T.nothing()")
     if spot:
         await tap(spot)
-        assert await pg.evaluate("S.target") == "walls" and "Type what you want instead" in await pg.inner_text("#flashMsg")
-        await tap(await pg.evaluate("T.inside('floor')"))
+        assert await pg.evaluate("S.target") == "floor" and "Type what you want instead" in await pg.inner_text("#flashMsg")
     # a tag's × takes back that one change, and Undo brings it back
     await pg.locator("#tagList button", has_text="Trim: black").click()
     assert "Trim: black" not in await tags()
@@ -174,27 +206,55 @@ async def phone(b):
     for _ in range(3):                                                                                           # the floor, the one wall, all walls
         await undo()
     assert await tags() == ["Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: clay"]
+    assert await pg.evaluate("T.walls()") == [1, 1, 1]                                                          # walls keep their numbers in the emptied room
 
-    # a picked thing carries an × on its corner; the × takes it out, and Undo puts it back
+    # things: a tap picks one, a tap on another adds it, and each picked thing carries an × on its corner
     top = await pg.evaluate("scrollY")
     await tap(await pg.evaluate("T.center('Furniture 1')"))
-    assert await pg.evaluate("S.sel && S.sel.label") == "Furniture 1" and await pg.evaluate("S.staged") is False
-    spot = await pg.evaluate("(() => { const b = document.getElementById('dropBtn').getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(), r = placed(S.sel), k = c.width / S.pic.w; return [b.left + b.width / 2 - c.left - (r.x + r.w) * k, b.top + b.height / 2 - c.top - r.y * k, b.width]; })()")
-    assert await pg.locator("#dropBtn").is_visible() and abs(spot[0]) < 3 and abs(spot[1]) < 3 and spot[2] >= 36, spot
-    assert "× to remove" in await pg.inner_text("#pickedName")
-    await shot("lab-4-thing-picked")
-    await pg.click("#dropBtn")
-    assert await pg.evaluate("[T.thing('Furniture 1').hidden, S.staged, S.sel]") == [True, True, None] and "Furniture 1 removed" in await tags()
-    assert not await pg.locator("#dropBtn").is_visible()
+    assert await picked() == ["Furniture 1"] and await pg.evaluate("S.staged") is False and await pg.locator("#thingBar").is_visible()
+    spot = await pg.evaluate("(() => { const b = document.querySelector('#drops button').getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(), r = placed(S.sel[0]), k = c.width / S.pic.w; return [b.left + b.width / 2 - c.left - (r.x + r.w) * k, b.top + b.height / 2 - c.top - r.y * k, b.width]; })()")
+    assert abs(spot[0]) < 3 and abs(spot[1]) < 3 and spot[2] >= 34, spot
+    assert "Furniture 1 picked" in await pg.inner_text("#pickedName") and await pg.inner_text("#removeBtn") == "Remove"
+    await tap(await pg.evaluate("T.center('Picture 1')"))
+    assert await picked() == ["Furniture 1", "Picture 1"] and await pg.evaluate("T.drops()") == 2
+    assert "2 things picked" in await pg.inner_text("#pickedName") and await pg.inner_text("#removeBtn") == "Remove all 2"
+    await shot("lab-4-two-picked")
+    await tap(await pg.evaluate("T.center('Furniture 1')"))                                                      # a tap on a picked one lets it go
+    assert await picked() == ["Picture 1"]
+    await tap(await pg.evaluate("T.center('Furniture 1')"))
+    await tap(await pg.evaluate("T.inside(%d)" % walls[1]))                                                      # a stray tap on a wall does not lose what is picked
+    assert await picked() == ["Picture 1", "Furniture 1"] and "Tap Clear first" in await pg.inner_text("#flashMsg")
+    before = await pg.evaluate("H.length")
+    await pg.click("#removeBtn")                                                                                  # both go at once, as one step
+    assert await pg.evaluate("[T.thing('Furniture 1').hidden, T.thing('Picture 1').hidden, S.staged, S.sel.length, H.length]") == [True, True, True, 0, before + 1]
+    assert await tags() == ["Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: clay", "Furniture 1 removed", "Picture 1 removed"]
+    assert not await pg.locator("#thingBar").is_visible() and await pg.evaluate("T.drops()") == 0
+    # with things taken out the picture is the emptied room: a wall picked now is still the same wall
+    await pg.evaluate("T.save()")
+    await part(str(walls[1])); await color("Blush")
+    on = (await pg.evaluate("T.diff(%d)" % walls[1]))[0]; other = (await pg.evaluate("T.diff(%d)" % walls[0]))[0]
+    assert on > 40 and other < 1.5 and await pg.evaluate("S.staged"), (on, other)
     await undo()
-    assert await pg.evaluate("[T.thing('Furniture 1').hidden, S.staged]") == [False, False]
-    # dragging still moves a thing without scrolling the page, and Undo puts it back where it was
+    await undo(); assert await pg.evaluate("[T.thing('Furniture 1').hidden, T.thing('Picture 1').hidden, S.staged]") == [False, False, False]
+    await redo(); assert await pg.evaluate("[T.thing('Furniture 1').hidden, T.thing('Picture 1').hidden]") == [True, True]
+    await undo()
+    # one × takes out just that thing
+    await tap(await pg.evaluate("T.center('Furniture 1')")); await tap(await pg.evaluate("T.center('Picture 1')"))
+    await pg.locator("#drops button").nth(1).click()
+    assert await pg.evaluate("[T.thing('Furniture 1').hidden, T.thing('Picture 1').hidden]") == [False, True] and await picked() == ["Furniture 1"]
+    await undo(); assert await picked() == []
+    # Select all, and Clear
+    await tap(await pg.evaluate("T.center('Furniture 1')")); await pg.click("#allBtn")
+    assert len(await picked()) == 3 and not await pg.locator("#allBtn").is_visible() and await pg.inner_text("#removeBtn") == "Remove all 3"
+    await pg.click("#clearBtn"); assert await picked() == [] and not await pg.locator("#thingBar").is_visible()
+    # dragging one picked thing moves every picked thing, without scrolling the page; Undo puts them all back
+    await tap(await pg.evaluate("T.center('Picture 1')")); await tap(await pg.evaluate("T.center('Furniture 1')"))
     await drag(await pg.evaluate("T.center('Furniture 1')"), -96, 32)
-    moved = await pg.evaluate("(() => { const t = T.thing('Furniture 1'); return [t.moved, t.ax0 - t.ax > 100, placed(t).s > 1.05, S.sel === t, S.staged]; })()")
-    assert moved == [True, True, True, True, True], moved
-    assert abs(await pg.evaluate("scrollY") - top) < 2 and "Furniture 1 moved" in await tags()
+    moved = await pg.evaluate("(() => { const f = T.thing('Furniture 1'), p = T.thing('Picture 1'); return [f.moved, p.moved, f.ax0 - f.ax > 100, Math.abs((f.ax0 - f.ax) - (p.ax0 - p.ax)) < 2, placed(f).s > 1.05, S.sel.length, S.staged]; })()")
+    assert moved == [True, True, True, True, True, 2, True], moved
+    assert abs(await pg.evaluate("scrollY") - top) < 2 and "Furniture 1 moved" in await tags() and "Picture 1 moved" in await tags()
     await undo()
-    assert await pg.evaluate("(() => { const t = T.thing('Furniture 1'); return [t.moved, t.ax === t.ax0, S.staged]; })()") == [False, True, False]
+    assert await pg.evaluate("(() => { const f = T.thing('Furniture 1'), p = T.thing('Picture 1'); return [f.moved, p.moved, f.ax === f.ax0, S.staged]; })()") == [False, False, True, False]
     # typed, a removal the page can do itself is instant and free
     spent = await pg.evaluate("S.spent")
     await pg.fill("#sayText", "remove the picture"); await pg.press("#sayText", "Enter")
@@ -204,11 +264,10 @@ async def phone(b):
     assert "2 pictures removed" in await pg.evaluate("(() => { const a = T.thing('Picture 1'), b = T.thing('Blinds 1'), was = b.name; a.hidden = b.hidden = true; b.name = 'Picture'; const out = tags().map(g => g.text); a.hidden = b.hidden = false; b.name = was; return out; })()")
 
     # one thing in 3D still works, from under More
-    await pg.locator("#thingList .chip", has_text="Furniture 1").click()
-    if not await pg.evaluate("!!S.sel"):
-        await pg.locator("#thingList .chip", has_text="Furniture 1").click()
-    assert await pg.locator("#moreBtn").is_visible() and not await pg.locator("#copyBtn").is_visible()
-    await pg.click("#moreBtn"); await pg.click("#make3d")
+    await tap(await pg.evaluate("T.center('Furniture 1')"))
+    assert await picked() == ["Furniture 1"] and await pg.locator("#moreBtn").is_visible() and not await pg.locator("#copyBtn").is_visible()
+    await pg.click("#moreBtn"); assert await pg.inner_text("#make3d") == "See it in 3D"
+    await pg.click("#make3d")
     await pg.wait_for_selector("#viewerCard:not([hidden])", timeout=60000)
     try:
         await pg.wait_for_function("document.querySelector('model-viewer').loaded", timeout=20000)
@@ -220,38 +279,43 @@ async def phone(b):
     except Exception:
         three = "not drawn here (this browser has no 3D graphics)"
     await pg.click("#closeViewer")
+    await pg.evaluate("S.sel = []; renderAll()")
 
-    # say anything: floors and colors happen at once, anything else goes straight to the AI, whose picture becomes the room
+    # say anything: floors and colors happen at once, anything else is redrawn, and that picture becomes the room
     before = await pg.evaluate("H.length")
     await pg.fill("#sayText", "walnut floor, forest green doors and add a plant by the window"); await pg.press("#sayText", "Enter")
     assert await pg.evaluate("[S.floorKey, S.paint[9], S.asked.join('|')]") == ["walnut", "#4E6B50", "add a plant by the window"]
     assert await pg.locator("#finishBtn").is_disabled() and await pg.locator("#undoBtn").is_disabled()             # while the AI works
     await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
     talk = await pg.inner_text("#talk")
-    assert "Done: walnut floor, forest doors." in talk and "The AI redrew the room: add a plant by the window." in talk
-    assert await tags() == [] and await pg.evaluate("[S.looks.length, S.view, S.pic.emptying, H.length]") == [1, "room", "idle", before + 2]
+    assert "Done: walnut floor, forest doors." in talk and "Your room was redrawn with: add a plant by the window." in talk
+    assert await tags() == [] and await pg.evaluate("[S.looks.length, S.view, S.pic.emptying, H.length, R.length]") == [1, "room", "idle", before + 2, 0]
     assert "walnut" == await pg.evaluate("S.spec.floor") and await pg.evaluate("Object.keys(S.spec.colors)") == ["Wall 1", "Ceiling", "Trim", "Doors"]
-    assert await pg.locator("#finishBtn").is_disabled() and "Change something to render again" == await pg.inner_text("#finishBtn")
-    logged = await pg.inner_text("#logList")
-    assert "Made it real" in logged and "Read the new picture" in logged and "1 try" in await pg.inner_text("#t-time")
+    assert await pg.locator("#finishBtn").is_disabled() and "Make it real" == await pg.inner_text("#finishBtn")
+    assert "This is your room now" in await pg.inner_text("#flashMsg")
+    logged = await pg.evaluate("document.getElementById('logList').textContent")
+    assert "Made it real" in logged and "Read the new picture" in logged
     assert await pg.evaluate("S.pic.things.map(t => t.label)") == ["Blinds 1", "Furniture 1", "Picture 1"]         # the new picture was read like a photo
     await pg.wait_for_function("scrollY === 0", timeout=5000)                                                    # it glides back up to the picture
     assert await pg.evaluate("document.getElementById('room').getBoundingClientRect().top") > 0
     await shot("lab-5-said-it")
-    # Undo steps back to the picture before, with the changes still waiting; Make it real renders them again
+    # Undo steps back to the picture before, with the changes still waiting; Redo goes forward again without another render
+    spent = await pg.evaluate("S.spent")
     await undo()
     assert await pg.evaluate("[S.pic.baked, S.floorKey, S.asked.length]") == [False, "walnut", 1]
     assert await tags() == ["Walnut floor", "Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: forest", "“add a plant by the window”"]
-    assert "6 changes" in await pg.inner_text("#finishBtn") and "23¢" in await pg.inner_text("#finishBtn")
+    assert await pg.inner_text("#finishBtn") == "Make it real · 6 changes"
+    await redo()
+    assert await pg.evaluate("[S.pic.baked, S.spent, S.busy]") == [True, spent, False] and await tags() == []
+    await undo()
     await pg.click("#finishBtn"); await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
-    assert await pg.evaluate("S.looks.length") == 2 and "add a plant by the window" in await pg.evaluate("S.looks[1].label")
+    assert await pg.evaluate("S.looks.length") == 2 and "add a plant by the window" in await pg.evaluate("S.looks[1].label") and await pg.locator("#redoBtn").is_disabled()
     # the AI's picture can be changed like a photo: a new color on top of it, and a thing taken out once it is ready
     await pg.evaluate("T.save()")
-    await tap(await pg.evaluate("T.inside(7)"))
-    await pg.locator("#surfRoll .sw[title=Butter]").click()
+    await tap(await pg.evaluate("T.inside(7)")); await color("Butter")
     assert await tags() == ["Ceiling: butter"] and (await pg.evaluate("T.diff(7)"))[0] > 15
     await tap(await pg.evaluate("T.center('Picture 1')"))
-    await pg.click("#dropBtn")
+    await pg.locator("#drops button").first.click()
     assert await pg.evaluate("S.pic.emptying") == "running" and "as soon as the room is ready" in await pg.inner_text("#flashMsg")
     await pg.wait_for_function("T.thing('Picture 1').hidden", timeout=90000)
     assert await tags() == ["Ceiling: butter", "Picture 1 removed"]
@@ -278,8 +342,8 @@ async def phone(b):
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     await pg.locator("#googleList .pickrow").first.click()
     await pg.fill("#cFirst", "Dana"); await pg.fill("#cTown", "Labtown"); await pg.fill("#cPhone", "6095550142"); await pg.check("#cAgree")
-    for where in ("#main",):
-        assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
+    assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
+    assert "¢" not in await pg.inner_text("#main")
     await pg.click("#contactSend")
     await pg.wait_for_function("location.pathname.endsWith('status.html')", timeout=60000); await pg.wait_for_selector("#open:not([hidden])")
     assert await pg.inner_text("#title") == "Your request is in"
@@ -291,8 +355,6 @@ async def phone(b):
     assert "the look they want (AI picture, not a photo)" in text and "The customer also wants" in text and "New flooring: Walnut look, about 168 sq ft" in text
     assert "Navy" in text and "Butter" in text and "Forest" in text and "An AI guess from the customer’s photos" in text
     await job.wait_for_function("[...document.querySelectorAll('#photos img')].length === 2 && [...document.querySelectorAll('#photos img')].every(i => i.complete && i.naturalWidth > 100)", timeout=20000)
-    if SHOTS:
-        await job.screenshot(path=os.path.join(SHOTS, "lab-7-job-file.png"), full_page=True)
     for page in (pg, job):
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
     assert not errors, errors
@@ -301,7 +363,7 @@ async def phone(b):
 
 
 async def desktop(b):
-    """The same page with a mouse: click to pick, drag to move, arrows on the rolls, and the keyboard's undo."""
+    """The same page with a mouse: click to pick, drag to move, arrows on the roll, and the keyboard's undo and redo."""
     ctx = await b.new_context(viewport={"width": 1280, "height": 900})
     pg = await ctx.new_page(); errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
@@ -312,29 +374,40 @@ async def desktop(b):
         return box["x"] + at[0] * k, box["y"] + at[1] * k
 
     await pg.mouse.click(*await on_screen(await pg.evaluate("T.inside(7)")))
-    assert await pg.evaluate("S.target") == "7" and await pg.locator("#surfRoll").is_visible()
-    await pg.locator("#surfRoll .sw[title=Sky]").click()
+    assert await pg.evaluate("[S.target, S.marked, T.part()]") == ["7", True, "Ceiling"]
+    await pg.locator("#choiceRoll .color[title=Sky]").click()
     assert await pg.evaluate("T.tags()") == ["Ceiling: sky"]
     await pg.keyboard.press("Control+z")
     assert await pg.evaluate("T.tags()") == [] and await pg.locator("#undoBtn").is_disabled()
-    assert await pg.locator("[data-nudge=floorRoll][data-by='1']").is_visible()
-    await pg.locator("[data-nudge=floorRoll][data-by='1']").click(); await pg.wait_for_timeout(700)
-    assert await pg.evaluate("document.getElementById('floorRoll').scrollLeft") > 100
+    await pg.keyboard.press("Control+Shift+z")
+    assert await pg.evaluate("T.tags()") == ["Ceiling: sky"] and await pg.locator("#redoBtn").is_disabled()
+    await pg.keyboard.press("Control+z"); await pg.keyboard.press("Control+y")
+    assert await pg.evaluate("T.tags()") == ["Ceiling: sky"]
+    await pg.click("#undoBtn")
+    assert "Undo" in await pg.inner_text("#undoBtn") and "Redo" in await pg.inner_text("#redoBtn")              # with their words, where there is room
+    await pg.locator("#partList [data-part=floor]").click()
+    assert await pg.locator("[data-nudge=choiceRoll][data-by='1']").is_visible()
+    await pg.locator("[data-nudge=choiceRoll][data-by='1']").click(); await pg.wait_for_timeout(700)
+    assert await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") > 100
     await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)
     x, y = await on_screen(await pg.evaluate("T.center('Furniture 1')"))
     await pg.mouse.click(x, y)
-    assert await pg.evaluate("S.sel && S.sel.label") == "Furniture 1" and await pg.locator("#dropBtn").is_visible()
-    await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x + 60, y + 10, steps=6); await pg.mouse.move(x + 150, y + 30, steps=6); await pg.mouse.up()
-    assert await pg.evaluate("(() => { const t = T.thing('Furniture 1'); return t.moved && t.ax - t.ax0 > 100; })()") and await pg.evaluate("T.tags()") == ["Furniture 1 moved"]
-    await pg.click("#dropBtn")
-    assert await pg.evaluate("T.tags()") == ["Furniture 1 removed"]
+    assert await pg.evaluate("T.picked()") == ["Furniture 1"] and await pg.evaluate("T.drops()") == 1
+    await pg.mouse.click(*await on_screen(await pg.evaluate("T.center('Picture 1')")))
+    assert await pg.evaluate("T.picked()") == ["Furniture 1", "Picture 1"] and await pg.evaluate("T.drops()") == 2
+    await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x - 60, y + 10, steps=6); await pg.mouse.move(x - 150, y + 30, steps=6); await pg.mouse.up()
+    assert await pg.evaluate("(() => { const f = T.thing('Furniture 1'), p = T.thing('Picture 1'); return f.moved && p.moved && f.ax0 - f.ax > 100 && Math.abs((f.ax - f.ax0) - (p.ax - p.ax0)) < 2; })()")
+    assert await pg.evaluate("T.tags()") == ["Furniture 1 moved", "Picture 1 moved"]
+    await pg.click("#removeBtn")
+    assert await pg.evaluate("T.tags()") == ["Furniture 1 removed", "Picture 1 removed"]
     await pg.click("#undoBtn"); await pg.click("#undoBtn")
     assert await pg.evaluate("T.tags()") == [] and await pg.evaluate("S.staged") is False
     if SHOTS:
-        await pg.mouse.click(*await on_screen(await pg.evaluate("T.inside(%d)" % (await pg.evaluate("S.pic.surfaces[0]")))))
-        await pg.locator("#surfRoll .sw[title=Sage]").click()
-        await pg.locator("#floorRoll [data-floor=natural]").click()
+        await pg.locator("#partList [data-part='%d']" % (await pg.evaluate("S.pic.surfaces[0]"))).click()
+        await pg.locator("#choiceRoll .color[title=Sage]").click()
+        await pg.locator("#partList [data-part=floor]").click(); await pg.locator("#choiceRoll [data-floor=natural]").click()
         await pg.mouse.click(*await on_screen(await pg.evaluate("T.center('Furniture 1')")))
+        await pg.mouse.click(*await on_screen(await pg.evaluate("T.center('Picture 1')")))
         await pg.screenshot(path=os.path.join(SHOTS, "lab-8-desktop.png"))
     assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
     assert not errors, errors
