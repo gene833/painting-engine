@@ -144,31 +144,39 @@ instantly, then let AI finish the picture. One photo is enough.
 
 1. **The room opens fast.** As soon as walls, floor and things are found, the room is shown on
    the customer's own photo and floors and colors work. Two things carry on in the background:
-   "empty the room" (so things can be moved without leaving a ghost; 23 units) and the room
-   scan (size for a price; 8 units).
-2. **Floors and wall color, instantly, with no AI.** The page draws planks, tile or carpet in
-   the room's own perspective (a horizon worked out from the floor and ceiling lines) and under
-   the room's own light. Boards are aimed along the longer wall automatically. Every analysis
-   also returns a `floor` outline for this.
-3. **Say it.** A text bar: floors, the listed wall colors and "remove the pictures" happen on
-   the spot; anything else is kept in the customer's words and carried out by Make it real.
-4. **Move, remove, copy, resize, flip.** Dragging a thing switches the picture to the emptied
-   room with the things as cut-outs; with everything put back it is the plain photo again.
-   Less-used buttons sit under More.
-5. **Turn one into 3D** (`/api/lab/3d`, `ai_beta/lab.py`): Fal's SAM 3D Objects rebuilds the
-   thing as a 3D model, shown in a viewer that can be turned. "Use this angle" puts that view
-   back in the room. 2 units.
-6. **Changes are tags; one render does them all.** Each change shows as a tag with an ×.
-   **Make it real** (`/api/lab/finish`) sends the arrangement plus any spoken requests in one
-   pass and gets one photograph back. 7 units.
-7. **Compare and share.** Each render is kept as a look (up to three), with a before/after
-   slider against the original photo and a Share button (the picture carries an "AI preview"
-   strip).
-8. **Price under the picture.** Painting uses the same math as the customer page (`estimate.js`,
-   shared by both pages) with the room scan's size; flooring uses sample per-square-foot rates
-   in `lab.html`. From there the look can go to painters with the same zip, pick and contact
-   steps and rules as the customer page. The job file carries the finished picture (marked as
-   an AI picture) and the flooring wish (`wants`, `preview` in the job details).
+   "empty the room" (so things can be moved or removed without leaving a ghost; 23 units) and
+   the room scan (size for a price; 8 units).
+2. **Tap anything to pick it.** A tap on a wall, the ceiling, the trim, a door or the floor
+   picks that one surface (it is outlined) and puts its choices right under the picture. Each
+   wall, the ceiling, the trim and the doors can have their own color; "All walls" paints every
+   wall and replaces single-wall choices. A tap on a thing picks the thing.
+3. **Floors on a roll, with no AI.** Fourteen floors as samples to scroll through sideways. The
+   page draws planks, tile or carpet in the room's own perspective (a horizon worked out from
+   the floor and ceiling lines) and under the room's own light. Boards are aimed along the
+   longer wall automatically. Every analysis also returns a `floor` outline for this.
+4. **An × on the picked thing removes it.** Dragging moves it; copy, resize, flip and 3D sit
+   under More. Tapped before the emptied room is ready, the × is remembered and carried out the
+   moment it is.
+5. **Say anything.** Floors, the listed colors and removals of things the page knows happen on
+   the spot. Anything else goes straight to the AI in the customer's words.
+6. **Make it real, and keep going** (`/api/lab/finish`, `ai_beta/lab.py`). The AI redraws the
+   room with every change in it (7 units). The page then reads that picture like a new photo
+   (the ordinary analysis, about 16 units) and it becomes the room, so the next change builds
+   on it. With nothing arranged by hand, the step is a plain edit in the customer's words.
+   The emptied room for an AI picture is made only when a thing is first moved or removed.
+7. **Undo.** Every change can be stepped back, including an AI redraw (back to the picture
+   before it, with the changes still waiting). The last four pictures are kept for this.
+8. **Turn one thing into 3D** (`/api/lab/3d`): Fal's SAM 3D Objects rebuilds the thing as a 3D
+   model, shown in a viewer that can be turned. "Use this angle" puts that view back in the
+   room. 2 units.
+9. **Compare and share.** A before/after slider against the original photo, a Share button (an
+   AI picture carries an "AI preview" strip), and the last four AI pictures kept as looks.
+10. **Price under the picture.** Painting uses the same math as the customer page
+    (`estimate.js`, shared by both pages) with the room scan's size and whichever of walls,
+    ceiling, trim and doors got a color; flooring uses sample per-square-foot rates in
+    `lab.html`. From there the look can go to painters with the same zip, pick and contact steps
+    and rules as the customer page. The job file carries the picture (marked as an AI picture
+    when it is one), each color with its place, and the flooring wish (`wants`, `preview`).
 
 Every step shows its time and cost, and a scorecard on the device keeps pass or fail marks
 against goals set before testing. Nothing from the lab is stored on the server except a request
@@ -176,9 +184,11 @@ the customer chooses to send to painters. The 3D viewer is Google's `<model-view
 (Apache 2.0), kept in `vendor/model-viewer/` so no code is loaded from an outside site.
 
 Known limits: one photo at a time; the floor's perspective assumes a level camera at about
-5 ft; the lab's two AI steps do not take the one-at-a-time slot, so a render can run while the
-room is being emptied; a render redraws the whole photo, so it can change things nobody asked
-for; a 3D view used in the room is lit neutrally until "Make it real" relights it.
+5 ft; only what the analysis finds can be picked by tapping (a window or a light is changed by
+typing instead); a render redraws the whole photo, so it can change things nobody asked for,
+and each render builds on the last, so several in a row can drift from the real room; a render
+plus reading it back costs about 23 units against the daily limit; a 3D view used in the room
+is lit neutrally until "Make it real" relights it.
 
 ## Settings (Railway variables)
 
@@ -212,7 +222,7 @@ python tests/run_local.py          # whole app on http://localhost:8765 with sta
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
-python tests/browser_lab.py        # optional: the visualizer lab (floors, dragging, 3D, make it real)
+python tests/browser_lab.py        # optional: the visualizer lab on a phone and with a mouse (picking, floors, the ×, undo, say it, make it real)
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the

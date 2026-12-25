@@ -5,7 +5,8 @@ find the surfaces and things, then empty the room. Two more steps live here:
 
   POST /api/lab/3d       one object from the photo, rebuilt as a 3D model (Fal: SAM 3D Objects)
   POST /api/lab/finish   a hand-arranged picture of the room, re-rendered as one natural photograph;
-                         changes the customer asked for in words are made in the same pass
+                         changes the customer asked for in words are made in the same pass, and with
+                         nothing arranged by hand it is a plain edit of the picture in the customer's words
 
 Both need the access code and the customer's consent flag, count against the same daily budget,
 and say how long they took. They do not take the one-at-a-time slot the room analysis uses, so a
@@ -29,6 +30,9 @@ FINISH = ("This is a real photograph of a room that has been rearranged by hand:
           "Keep the camera, the framing, the room and every object exactly where they are now. Keep the wall colors and the flooring exactly as they are now. "
           "Give each thing a soft, natural contact shadow where it stands, match its lighting to the room, and clean up cut-out edges, halos and seams. "
           "Do not add, remove, move, resize, rotate or restyle anything.")
+# Nothing was arranged by hand and the customer only said what they want: a plain edit of the picture as it is.
+EDIT = ("This is a photograph of a room, and the customer has asked for changes to it. Make the changes listed next so they look real in this room, with natural light and shadows. "
+        "Keep everything else exactly as it is: the camera, the framing, the room, every other object, the wall colors and the flooring. Changes: ")
 # When the customer has also said what they want in words, the same pass carries those out.
 ASKED = (" One exception: the customer asked for the changes listed next. Make each of them so it looks real in this room, "
          "and change nothing else: ")
@@ -126,9 +130,11 @@ def init(A):
             notes = [n for n in notes if n]
             asked = [re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 ,'-]", "", n)).strip()[:120] for n in (j.get("requests") if isinstance(j.get("requests"), list) else [])[:20] if isinstance(n, str)]
             asked = [n for n in asked if len(n) >= 3][:5]
-            prompt = FINISH + (" What was changed by hand: " + "; ".join(notes) + "." if notes else "")
-            if asked:
-                prompt += ASKED + " ".join(f"({i}) {n}." for i, n in enumerate(asked, 1))
+            listed = " ".join(f"({i}) {n}." for i, n in enumerate(asked, 1))
+            if asked and not notes:
+                prompt = EDIT + listed
+            else:
+                prompt = FINISH + (" What was changed by hand: " + "; ".join(notes) + "." if notes else "") + (ASKED + listed if asked else "")
             if not A.reserve(COST_FINISH):
                 return A.error("Beta daily usage limit reached", 429)
             model = os.getenv("OPENAI_FINISH_MODEL") or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2.6-sunburst")

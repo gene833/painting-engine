@@ -113,7 +113,7 @@ def make(parts_by_prompt, edit_image=None, refuse_first_edit=False, scores=None,
             raw = base64.b64decode(json["images"][0]["image_url"].split(",", 1)[1])
             given = Image.open(io.BytesIO(raw)).convert("RGB")
             src = edit_image or given
-            if json["prompt"].startswith("This is a real photograph of a room that has been rearranged"):
+            if json["prompt"].startswith(("This is a real photograph of a room that has been rearranged", "This is a photograph of a room, and the customer has asked")):
                 # the lab's finishing pass: the same picture comes back, a touch different all over
                 done = Image.fromarray(np.clip(np.array(given).astype(np.int16) - 4, 0, 255).astype(np.uint8))
                 if finish_shape:
