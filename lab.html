@@ -12,38 +12,59 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="match.css">
 <style>
-.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:0 20px}      /* minmax(0, …): a long row of tags must scroll, not widen the page */
+.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:0 20px}      /* minmax(0, …): a long row must scroll, not widen the page */
 .cols,.cols *{overflow-anchor:none}      /* a card that appears under the room must push the page down, not slide away under it */
 @media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}.cols .left{position:sticky;top:8px}}
-#room{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 230px);margin:0 auto;border-radius:18px;background:#DADDD6;touch-action:pan-y;cursor:grab}
+#stage{position:relative}
+#room{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 250px);margin:0 auto;border-radius:18px;background:#DADDD6;touch-action:pan-y;cursor:pointer}
 #room.dragging{cursor:grabbing}
+#dropBtn{position:absolute;z-index:3;width:36px;height:36px;border-radius:50%;border:2px solid #fff;background:rgba(29,42,38,.92);color:#fff;font-size:20px;font-weight:700;line-height:1;padding:0;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.toolbar{margin-top:8px;justify-content:space-between;gap:6px;flex-wrap:nowrap}
+.toolbar .row{gap:6px;flex-wrap:nowrap}
 .action{margin-top:10px}
-.action .row{flex-wrap:nowrap}
-#finishBtn{flex:1;min-width:0}
 /* on a phone the room stays in view at the top while the tools scroll under it, and the main button stays at the bottom */
 @media(max-width:899px){.cols .left{display:contents}#stage{position:sticky;top:0;z-index:5;background:var(--bg);padding:2px 0 6px;box-shadow:0 10px 10px -10px rgba(0,0,0,.25)}#room{max-height:34vh}
-  /* one line each for the changes and the picked thing's buttons, scrolled sideways, so the room and the tools both stay in view */
-  #stage .tagrow,#stage .picked .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-20px;margin-right:-20px;padding:0 20px}
-  #stage .tagrow::-webkit-scrollbar,#stage .picked .chips::-webkit-scrollbar{display:none}
-  #stage .tagrow button,#stage .picked .chip{flex:none;white-space:nowrap}
-  #stage .picked{padding:8px 12px;border:0;background:transparent;margin-top:2px}#stage .picked strong{font-size:13px;color:var(--muted)}#stage .picked .chips{margin-top:4px}
+  #stage .tagrow{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-20px;margin-right:-20px;padding:0 20px}
+  #stage .tagrow::-webkit-scrollbar{display:none}
+  #stage .tagrow button{flex:none;white-space:nowrap}
+  #stage .picked{padding:6px 0 0;border:0;background:transparent;margin-top:2px}#stage .picked>strong{font-size:13px;color:var(--muted)}
+  #stage .picked .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#stage .picked .chip{flex:none;white-space:nowrap}
+  .toolbar .chip{padding:6px 11px;font-size:13px}
   .action{position:fixed;left:0;right:0;bottom:0;z-index:6;margin:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(247,246,242,.97);border-top:1px solid var(--line)}
   main.staged{padding-bottom:calc(96px + env(safe-area-inset-bottom))}}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chip{min-height:40px;padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:500}
 .chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .chip.off{opacity:.5;text-decoration:line-through}
-.chip:disabled{opacity:.45}
+.chip:disabled{opacity:.4}
 .tagrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .tagrow button{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border-radius:16px;border:0;background:var(--tint);color:var(--brand-ink);font-size:13px;font-weight:600;text-align:left}
 .tagrow button b{font-weight:700;font-size:15px;line-height:1}
 .picked{margin-top:8px;padding:10px 12px;border-radius:16px;background:#fff;border:1px solid var(--soft);font-size:15px}
 .picked .chips{margin-top:8px}
-.sw{width:40px;height:40px;border-radius:50%;border:1px solid rgba(0,0,0,.15);padding:0}
+/* rolls: one row to scroll through sideways */
+.roll{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 8px;margin-top:8px;scrollbar-width:thin}
+.roll button.floor{flex:none;scroll-snap-align:start;width:92px;padding:0;border:0;background:none;text-align:center;font-size:12px;font-weight:500;color:var(--ink)}
+.roll button.floor canvas{display:block;width:92px;height:68px;border-radius:12px;box-shadow:0 0 0 1px rgba(0,0,0,.14)}
+.roll button.floor[aria-pressed=true] canvas{box-shadow:0 0 0 3px var(--brand)}
+.roll button.floor span{display:block;margin-top:6px;line-height:1.2}
+.roll .sw{flex:none;scroll-snap-align:start}
+.roll .chip{flex:none}
+.roll input[type=color]{flex:none;width:44px;height:40px;border:0;background:none;padding:0}
+.rollwrap{position:relative}
+.rollwrap .nudge{display:none;position:absolute;top:26px;z-index:2;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:16px;line-height:1;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.rollwrap .nudge.l{left:-10px}.rollwrap .nudge.r{right:-10px}.rollwrap.low .nudge{top:16px}
+@media(hover:hover) and (min-width:900px){.rollwrap .nudge{display:block}}
+.sw{width:40px;height:40px;border-radius:50%;border:1px solid rgba(0,0,0,.18);padding:0}
 .sw[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
 .say{display:flex;gap:8px;margin-top:10px}
 .say input{flex:1;min-width:0;min-height:48px;padding:10px 14px;border-radius:14px;border:1px solid #C9CEC6;background:#fff;font-size:16px}
 .say button{flex:none;width:52px;min-height:48px;border-radius:14px;border:0;background:var(--brand);color:#fff;font-size:20px;font-weight:700}
+.say button:disabled{opacity:.5}
+.talk{margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.talk div{font-size:14px;line-height:1.35}
+.talk .me{align-self:flex-end;max-width:88%;padding:8px 12px;border-radius:14px 14px 4px 14px;background:var(--tint);color:var(--brand-ink);font-weight:500}
+.talk .it{align-self:flex-start;max-width:92%;color:var(--muted)}
 .steps .line span:last-child{font-size:13px;color:var(--muted);text-align:right;white-space:nowrap}
 .steps .line.doing span:first-child{font-weight:600}
 .tally{display:grid;grid-template-columns:1fr auto auto;gap:8px 8px;align-items:center;margin-top:10px;font-size:14px}
@@ -84,7 +105,7 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V18</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V19</span></span></div>
   <div id="intro">
     <h1>Visualizer lab</h1>
     <p class="sub">A test bench for the next visualizer. It is not part of the customer flow. Every step shows how long it took and about what it cost.</p>
@@ -113,39 +134,42 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 
       <!-- 2. the room -->
       <div id="stage" hidden>
-        <canvas id="room" width="16" height="12" aria-label="Your room. Tap a thing to pick it, drag it to move it."></canvas>
-        <div class="row" style="margin-top:8px;justify-content:space-between;min-height:40px">
-          <p class="fine" id="hint" style="margin:0">Tap a thing to pick it. Drag it to move it.</p>
-          <div class="row" id="viewToggle" hidden style="gap:6px">
-            <button class="chip" type="button" data-view="arranged">Arranged</button>
-            <button class="chip" type="button" data-view="look">Made real</button>
+        <canvas id="room" width="16" height="12" aria-label="Your room. Tap anything in it to pick it."></canvas>
+        <button type="button" id="dropBtn" aria-label="Remove this" hidden>×</button>
+        <div class="row toolbar">
+          <div class="row">
+            <button class="chip" type="button" data-view="room">Room</button>
             <button class="chip" type="button" data-view="compare">Before / after</button>
           </div>
+          <div class="row">
+            <button class="chip" type="button" id="undoBtn" disabled>↶ Undo</button>
+            <button class="chip" type="button" id="shareBtn">Share</button>
+          </div>
         </div>
+        <p class="fine" id="hint" style="margin:6px 0 0">Tap anything in the picture to pick it: a wall, the ceiling, the trim, the floor or a thing.</p>
         <p class="msg" id="flashMsg" role="status" hidden style="margin-top:4px"></p>
         <div class="tagrow" id="tagList" aria-label="Your changes"></div>
         <div class="picked" id="pickedCard" hidden>
           <strong id="pickedName">Picked</strong>
-          <div class="chips">
-            <button class="chip" type="button" id="hideBtn">Remove</button>
-            <button class="chip" type="button" id="backBtn">Put back</button>
-            <button class="chip" type="button" id="moreBtn" aria-expanded="false">More</button>
+          <div id="thingTools">
+            <div class="chips">
+              <button class="chip" type="button" id="backBtn">Put back</button>
+              <button class="chip" type="button" id="moreBtn" aria-expanded="false">More</button>
+            </div>
+            <div class="chips" id="moreRow" hidden>
+              <button class="chip" type="button" id="smallerBtn">Smaller</button>
+              <button class="chip" type="button" id="biggerBtn">Bigger</button>
+              <button class="chip" type="button" id="flipBtn">Flip</button>
+              <button class="chip" type="button" id="copyBtn">Add a copy</button>
+              <button class="chip" type="button" id="make3d">Turn into 3D · about 2¢</button>
+              <button class="chip" type="button" id="cutoutBtn" hidden>Use the photo cut-out again</button>
+            </div>
           </div>
-          <div class="chips" id="moreRow" hidden>
-            <button class="chip" type="button" id="smallerBtn">Smaller</button>
-            <button class="chip" type="button" id="biggerBtn">Bigger</button>
-            <button class="chip" type="button" id="flipBtn">Flip</button>
-            <button class="chip" type="button" id="copyBtn">Add a copy</button>
-            <button class="chip" type="button" id="make3d">Turn into 3D · about 2¢</button>
-            <button class="chip" type="button" id="cutoutBtn" hidden>Use the photo cut-out again</button>
-          </div>
+          <div class="roll" id="surfRoll" hidden></div>
           <p class="msg" id="pickedMsg" role="alert" hidden></p>
         </div>
         <div class="action" id="actionBar">
-          <div class="row">
-            <button class="btn" type="button" id="finishBtn" disabled>Make it real</button>
-            <button class="btn plain" type="button" id="shareBtn" hidden style="width:auto;flex:none;min-height:56px">Share</button>
-          </div>
+          <button class="btn" type="button" id="finishBtn" disabled>Make it real</button>
           <p class="msg" id="finishMsg" role="alert" hidden></p>
         </div>
       </div>
@@ -153,22 +177,25 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 
     <div class="right" id="tools" hidden>
       <div class="card">
-        <h3>Say what to change</h3>
-        <form class="say" id="sayForm"><input id="sayText" type="text" maxlength="200" autocomplete="off" placeholder="Oak floor, sage walls, move the dresser left" aria-label="Say what to change"><button type="submit" aria-label="Add">↑</button></form>
-        <p class="fine" id="sayNote">Floors and colors change right away. Anything else is added to your changes and done by Make it real.</p>
+        <h3>Tell it what to change</h3>
+        <div class="talk" id="talk" aria-live="polite"></div>
+        <form class="say" id="sayForm"><input id="sayText" type="text" maxlength="200" autocomplete="off" placeholder="Anything: add a plant, remove the window, oak floor" aria-label="Tell it what to change"><button type="submit" id="sayGo" aria-label="Send">↑</button></form>
+        <p class="fine" id="sayNote">Floors and colors change at once. Anything else goes to the AI, which redraws the room in a minute or two for about 23¢.</p>
       </div>
 
       <div class="card">
         <h3>Floor</h3>
-        <div class="chips" id="floorList"></div>
+        <div class="rollwrap"><button class="nudge l" type="button" data-nudge="floorRoll" data-by="-1" aria-label="Earlier floors">‹</button><div class="roll" id="floorRoll"></div><button class="nudge r" type="button" data-nudge="floorRoll" data-by="1" aria-label="More floors">›</button></div>
         <div class="chips" id="turnRow" hidden><button class="chip" type="button" id="turn90">Turn the boards</button><button class="chip" type="button" id="turnMore" aria-expanded="false">Fine-tune</button></div>
         <label class="field" id="turnField" style="margin:12px 0 0" hidden>Direction<input type="range" id="turn" min="0" max="175" step="5" value="0"></label>
-        <p class="fine" id="floorNote">Instant: no AI is used to swap a floor.</p>
+        <p class="fine" id="floorNote">Scroll sideways for more. Instant: no AI is used to swap a floor.</p>
       </div>
 
       <div class="card">
-        <h3>Walls</h3>
-        <div class="row" id="wallList" style="margin-top:10px"></div>
+        <h3>Colors</h3>
+        <div class="chips" id="targetList"></div>
+        <div class="rollwrap low"><button class="nudge l" type="button" data-nudge="swatchRoll" data-by="-1" aria-label="Earlier colors">‹</button><div class="roll" id="swatchRoll"></div><button class="nudge r" type="button" data-nudge="swatchRoll" data-by="1" aria-label="More colors">›</button></div>
+        <p class="fine">Pick what to color here, or tap it in the picture. Each wall, the ceiling, the trim and the doors can have their own color.</p>
       </div>
 
       <div class="card">
@@ -190,7 +217,7 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 
       <div class="card" id="looksCard" hidden>
         <h3>Your looks</h3>
-        <p class="fine" style="margin-top:4px">Each Make it real is kept here, up to three. Tap one to see it large.</p>
+        <p class="fine" style="margin-top:4px">Each picture the AI made is kept here, up to four. Tap one to see it large.</p>
         <div class="looks" id="lookList"></div>
       </div>
 
@@ -246,7 +273,7 @@ input[type=range]{width:100%;accent-color:var(--brand)}
         <div class="tally">
           <div>Floor edges clean<small id="t-floor"></small></div><button class="btn plain small" type="button" data-score="floor" data-ok="1">Yes</button><button class="btn plain small" type="button" data-score="floor" data-ok="0">No</button>
           <div>Moved thing believable after Make it real<small id="t-move"></small></div><button class="btn plain small" type="button" data-score="move" data-ok="1">Yes</button><button class="btn plain small" type="button" data-score="move" data-ok="0">No</button>
-          <div>Said it, and Make it real did it<small id="t-said"></small></div><button class="btn plain small" type="button" data-score="said" data-ok="1">Yes</button><button class="btn plain small" type="button" data-score="said" data-ok="0">No</button>
+          <div>Said it, and the AI did it<small id="t-said"></small></div><button class="btn plain small" type="button" data-score="said" data-ok="1">Yes</button><button class="btn plain small" type="button" data-score="said" data-ok="0">No</button>
           <div>3D model looks like the real thing<small id="t-three"></small></div><button class="btn plain small" type="button" data-score="three" data-ok="1">Yes</button><button class="btn plain small" type="button" data-score="three" data-ok="0">No</button>
           <div style="grid-column:1/-1">Make it real time<small id="t-time"></small></div>
         </div>
@@ -270,27 +297,45 @@ const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const note = (id, text) => { $(id).textContent = text || ''; $(id).hidden = !text; };
 const KIND = { furniture: 'Furniture', art: 'Picture', curtain: 'Curtains', blinds: 'Blinds', tv: 'TV' };
-const WALLS = [['', 'Original'], ['#B9C4A7', 'Sage'], ['#EFEAE0', 'Warm white'], ['#C9BBA6', 'Greige'], ['#8FA8B8', 'Blue'], ['#4E6B50', 'Forest'], ['#474C52', 'Charcoal'], ['#B9785C', 'Clay']];
+const MANY = { Furniture: 'pieces of furniture', Picture: 'pictures', Curtains: 'sets of curtains', Blinds: 'blinds', TV: 'TVs' };
+const COLORS = [['#F5F4EF', 'Bright white'], ['#EFEAE0', 'Warm white'], ['#E9DFC8', 'Cream'], ['#C9BBA6', 'Greige'], ['#A9ABA8', 'Gray'], ['#474C52', 'Charcoal'], ['#2A2B2D', 'Black'],
+                ['#B9C4A7', 'Sage'], ['#4E6B50', 'Forest'], ['#BCD3E0', 'Sky'], ['#8FA8B8', 'Blue'], ['#2F4058', 'Navy'], ['#B9785C', 'Clay'], ['#E3C4BB', 'Blush'], ['#EBD9A0', 'Butter']];
+// Words a customer might use, most specific first.
+const COLOR_WORDS = [[/bright white|pure white/, '#F5F4EF'], [/warm white|off.?white/, '#EFEAE0'], [/cream|ivory/, '#E9DFC8'], [/greige|beige|\btan\b/, '#C9BBA6'], [/charcoal|dark gr[ae]y/, '#474C52'], [/gr[ae]y/, '#A9ABA8'], [/black/, '#2A2B2D'],
+                     [/sage/, '#B9C4A7'], [/forest|dark green/, '#4E6B50'], [/navy|dark blue/, '#2F4058'], [/sky|light blue/, '#BCD3E0'], [/blue/, '#8FA8B8'], [/clay|terra.?cotta|rust/, '#B9785C'], [/blush|pink/, '#E3C4BB'], [/butter|yellow/, '#EBD9A0'], [/green/, '#4E6B50'], [/white/, '#F5F4EF']];
 // Floors are drawn by the page itself, in the room's own perspective and light. Sizes are in feet.
 // rate: a sample installed price per square foot, until real flooring rates are set.
 const FLOORS = {
   oak: { label: 'Light oak', kind: 'plank', rate: 9, pw: 0.42, pl: 4, colors: [[201, 168, 124], [188, 152, 108], [212, 181, 138]], seam: [128, 98, 66], grain: 0.07 },
+  natural: { label: 'Natural oak', kind: 'plank', rate: 9, pw: 0.42, pl: 4, colors: [[181, 137, 92], [168, 124, 80], [193, 150, 104]], seam: [104, 74, 46], grain: 0.08 },
+  honey: { label: 'Honey maple', kind: 'plank', rate: 9, pw: 0.36, pl: 4, colors: [[214, 170, 110], [204, 158, 98], [222, 182, 124]], seam: [142, 104, 62], grain: 0.05 },
   walnut: { label: 'Walnut', kind: 'plank', rate: 10, pw: 0.42, pl: 4, colors: [[98, 68, 48], [84, 57, 40], [112, 79, 56]], seam: [42, 28, 20], grain: 0.09 },
+  espresso: { label: 'Espresso', kind: 'plank', rate: 10, pw: 0.42, pl: 4, colors: [[62, 44, 34], [52, 36, 28], [72, 52, 40]], seam: [24, 16, 12], grain: 0.08 },
   gray: { label: 'Gray wash', kind: 'plank', rate: 7, pw: 0.58, pl: 4, colors: [[168, 163, 154], [154, 149, 141], [180, 176, 168]], seam: [108, 104, 98], grain: 0.06 },
+  white: { label: 'Whitewashed', kind: 'plank', rate: 8, pw: 0.58, pl: 4, colors: [[214, 206, 192], [202, 194, 180], [224, 217, 205]], seam: [152, 145, 132], grain: 0.05 },
   tile: { label: 'Stone tile', kind: 'tile', rate: 15, size: 2, colors: [[214, 207, 196], [204, 197, 186], [220, 214, 204]], seam: [168, 161, 150], grain: 0.035 },
+  marble: { label: 'Marble look', kind: 'tile', rate: 18, size: 2, colors: [[236, 234, 230], [226, 224, 220], [242, 240, 237]], seam: [196, 194, 190], grain: 0.05 },
   slate: { label: 'Dark slate', kind: 'tile', rate: 17, size: 1, colors: [[86, 90, 94], [74, 78, 83], [95, 99, 103]], seam: [50, 52, 55], grain: 0.06 },
-  carpet: { label: 'Carpet', kind: 'carpet', rate: 5, colors: [[176, 168, 155]], grain: 0.085 },
+  terracotta: { label: 'Terracotta', kind: 'tile', rate: 14, size: 1, colors: [[178, 104, 72], [166, 94, 64], [188, 114, 82]], seam: [206, 196, 182], grain: 0.06 },
+  checker: { label: 'Checkerboard', kind: 'tile', rate: 14, size: 1, checker: true, colors: [[236, 234, 228], [42, 42, 44]], seam: [120, 120, 118], grain: 0.03 },
+  carpet: { label: 'Beige carpet', kind: 'carpet', rate: 5, colors: [[176, 168, 155]], grain: 0.085 },
+  carpetgray: { label: 'Gray carpet', kind: 'carpet', rate: 5, colors: [[140, 142, 146]], grain: 0.085 },
 };
-// Words a customer might use, most specific first.
-const FLOOR_WORDS = [[/walnut|dark wood|dark floor|espresso/, 'walnut'], [/gr[ae]y/, 'gray'], [/slate|dark tile/, 'slate'], [/tile|stone/, 'tile'], [/carpet/, 'carpet'], [/oak|light wood|blonde|hardwood|wood|plank|board/, 'oak']];
-const WALL_WORDS = [[/sage/, '#B9C4A7'], [/greige|beige|tan\b/, '#C9BBA6'], [/warm white|off.?white|white|cream/, '#EFEAE0'], [/forest|green/, '#4E6B50'], [/charcoal|gr[ae]y/, '#474C52'], [/clay|terracotta|rust/, '#B9785C'], [/blue/, '#8FA8B8']];
+for (const f of Object.values(FLOORS)) f.mean = [0, 1, 2].map((c) => f.colors.reduce((s, col) => s + col[c], 0) / f.colors.length);
+const FLOOR_WORDS = [[/natural oak|mid oak/, 'natural'], [/honey|maple/, 'honey'], [/espresso|dark brown/, 'espresso'], [/walnut|dark wood|dark floor/, 'walnut'], [/white.?wash|white oak|pale wood/, 'white'],
+                     [/gr[ae]y carpet/, 'carpetgray'], [/carpet/, 'carpet'], [/gr[ae]y/, 'gray'], [/checker/, 'checker'], [/marble/, 'marble'], [/terra.?cotta|saltillo/, 'terracotta'], [/slate|dark tile/, 'slate'], [/tile|stone/, 'tile'],
+                     [/oak|light wood|blonde|hardwood|wood|plank|board/, 'oak']];
 const THING_WORDS = [[/picture|painting|frame|\bart\b/, 'art'], [/blind/, 'blinds'], [/curtain|drape/, 'curtain'], [/\btv\b|television/, 'tv']];
 const CAMERA_FT = 5, EYE_SHARE = 0.62;      // a phone held at about 5 ft in a room with an 8 ft ceiling
 const ROUGH = { L: 12, W: 14, H: 8, D: 2, V: 1 };
 
-const S = { photo: null, w: 0, h: 0, orig: null, origCanvas: null, room: null, empty: null, emptying: 'idle', emptied: false, emptyWhy: '', staged: false, horizon: 0, focal: 0, run: 0,
-            things: [], sel: null, floorKey: '', turn: 0, turnSet: false, wall: '', asked: [], base: null, looks: [], look: -1, view: 'arranged', split: 0.5, sig: '', lastSig: '',
-            scan: null, drag: null, spent: 0, busy: false, next: 1000, more: false };
+// S.pic is the picture being worked on and everything found in it. It is replaced as a whole each time the AI
+// redraws the room. The rest of S is what has been changed on top of it and not yet made real.
+const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
+            paint: {}, floorKey: '', turn: 0, turnSet: false, asked: [], staged: false,
+            sel: null, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '' },
+            looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false };
+const H = [];                                // what Undo steps back through
 const M = { zip: '', painters: [], google: [], picked: [], limit: 3 };
 
 // ---------------------------------------------------------------- small helpers
@@ -315,6 +360,13 @@ async function call(path, body, method) {
   d._seconds = (performance.now() - started) / 1000;
   return d;
 }
+// The room analysis and the emptying step run one at a time on the server. If one is still going, wait for it.
+async function callWhenFree(path, body) {
+  for (let tries = 0; ; tries++) {
+    try { return await call(path, body); }
+    catch (err) { if (err.status !== 429 || /limit/i.test(err.message) || tries >= 14) throw err; await new Promise((ok) => setTimeout(ok, 8000)); }
+  }
+}
 const cents = (n) => 'about ' + n + '¢';
 function log(what, seconds, units) {
   S.spent += units || 0;
@@ -325,7 +377,13 @@ function log(what, seconds, units) {
   $('logTotal').textContent = 'AI spend this session: ' + cents(S.spent) + '.';
 }
 let flashTimer = 0;
-function flash(text) { clearTimeout(flashTimer); note('flashMsg', text); flashTimer = setTimeout(() => note('flashMsg', ''), 4000); }
+function flash(text) { clearTimeout(flashTimer); note('flashMsg', text); flashTimer = setTimeout(() => note('flashMsg', ''), 5000); }
+const colorName = (hex) => (COLORS.find((c) => c[0].toLowerCase() === String(hex).toLowerCase()) || [0, 'Custom color'])[1];
+function surfName(id) {
+  if (id === 7) return 'Ceiling'; if (id === 8) return 'Trim'; if (id === 9) return 'Doors';
+  const walls = S.pic.surfaces.filter((s) => s <= 6);
+  return walls.length > 1 ? 'Wall ' + (walls.indexOf(id) + 1) : 'Wall';
+}
 
 // ---------------------------------------------------------------- 1. photo in
 $('takeBtn').onclick = () => $('camera').click();
@@ -361,6 +419,7 @@ function step(label) {
   const tick = setInterval(() => { b.textContent = Math.round((performance.now() - t0) / 1000) + ' s'; }, 500);
   return (text) => { clearInterval(tick); row.className = 'line'; b.textContent = text; };
 }
+const segUnits = (seg) => ((seg.quality && seg.quality.wall_attempts) || [1]).length + 15;
 $('setup').onsubmit = async (e) => {
   e.preventDefault();
   if (S.busy || $('buildBtn').disabled) return;
@@ -368,14 +427,14 @@ $('setup').onsubmit = async (e) => {
   const done = step('Finding walls, floor and things');
   try {
     const seg = await call('segment', { photo: S.photo });
-    const units = ((seg.quality && seg.quality.wall_attempts) || [1]).length + 15;
-    done(seg._seconds.toFixed(1) + ' s · ' + cents(units)); log('Found walls, floor and things', seg._seconds, units);
-    const first = await loadImage(seg.photo);
-    await assemble(seg, first.naturalWidth, first.naturalHeight);
-    showSetup(false); renderAll(); scrollTo(0, 0);
+    done(seg._seconds.toFixed(1) + ' s · ' + cents(segUnits(seg))); log('Found walls, floor and things', seg._seconds, segUnits(seg));
+    const pic = await readPicture(seg, false);
+    H.length = 0; Object.assign(S, { first: pic.canvas, spec: { colors: {}, floor: '' }, looks: [], look: -1, view: 'room', scan: null });
+    M.picked = []; $('proCard').hidden = true; $('talk').replaceChildren();
+    S.busy = false; use(pic); showSetup(false); renderAll(); scrollTo(0, 0);
     // The rest carries on in the background: the room is already usable for floors and colors.
     const run = ++S.run;
-    emptyRoom(seg, run); sizeRoom(run);
+    emptyRoom(pic); sizeRoom(run);
   } catch (err) { done('failed'); note('setupMsg', err.message); }
   finally { S.busy = false; ready(); }
 };
@@ -383,7 +442,7 @@ $('setup').onsubmit = async (e) => {
 // One "stage": a picture of the room with its surfaces and floor marked.
 async function stageFrom(photo, mask, soft, floor, w, h) {
   const [px, m, f] = await Promise.all([pixels(photo, w, h), pixels(mask, w, h, false), floor ? pixels(floor, w, h, false) : null]);
-  const n = w * h, st = { px, ids: new Uint8Array(n), cover: new Uint8Array(n), floor: new Uint8Array(n) };
+  const n = w * h, st = { px, ids: new Uint8Array(n), cover: new Uint8Array(n), floor: new Uint8Array(n), ref: {} };
   for (let p = 0; p < n; p++) {
     const id = m.data[p * 4] <= 9 ? m.data[p * 4] : 0;
     st.ids[p] = id; st.cover[p] = id ? (soft ? m.data[p * 4 + 1] : 255) : 0;
@@ -391,9 +450,18 @@ async function stageFrom(photo, mask, soft, floor, w, h) {
   }
   return st;
 }
+const lumOf = (d, k) => 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2];
+// How bright one surface is where it is well lit: new paint is shaded against this.
+function refOf(st, id) {
+  if (st.ref[id]) return st.ref[id];
+  const sample = [], src = st.px.data;
+  for (let p = 0; p < st.ids.length; p += 11) if (st.ids[p] === id && st.cover[p] > 250) sample.push(lumOf(src, p * 4));
+  sample.sort((a, b) => a - b);
+  return (st.ref[id] = Math.max(30, sample[Math.floor(sample.length * 0.65)] || 150));
+}
 // Where the horizon sits: between the far floor line and the far ceiling line, at eye height.
-function measure(st) {
-  const { w, h } = S, tops = [], bottoms = [];
+function measure(pic, st) {
+  const { w, h } = pic, tops = [], bottoms = [];
   for (let x = Math.round(w * 0.1); x < w * 0.9; x += 4) {
     let top = -1, bottom = -1;
     for (let y = 0; y < h; y++) { const p = y * w + x; if (top < 0 && st.floor[p]) top = y; if (st.ids[p] === 7) bottom = y; }
@@ -401,13 +469,13 @@ function measure(st) {
   }
   tops.sort((a, b) => a - b); bottoms.sort((a, b) => a - b);
   const far = tops.length ? tops[Math.floor(tops.length * 0.05)] : h * 0.62, lid = bottoms.length ? bottoms[Math.floor(bottoms.length * 0.95)] : null;
-  S.horizon = clamp(lid === null || lid >= far ? h * 0.45 : far - EYE_SHARE * (far - lid), h * 0.12, far - h * 0.03);
-  S.focal = 0.75 * Math.max(w, h);
-  if (!S.turnSet) S.turn = aim(st);
+  pic.horizon = clamp(lid === null || lid >= far ? h * 0.45 : far - EYE_SHARE * (far - lid), h * 0.12, far - h * 0.03);
+  pic.focal = 0.75 * Math.max(w, h);
+  pic.aim = aim(pic, st);
 }
 // Which way the boards should run: along the longer wall, read from the line where the floor meets it.
-function aim(st) {
-  const { w, h } = S, y0 = S.horizon, f = S.focal, cx = w / 2, pts = [];
+function aim(pic, st) {
+  const { w, h } = pic, y0 = pic.horizon, f = pic.focal, cx = w / 2, pts = [];
   for (let x = Math.round(w * 0.04); x < w * 0.96; x += 6) for (let y = Math.ceil(y0) + 6; y < h; y++) if (st.floor[y * w + x]) { pts.push([x, y]); break; }
   if (pts.length < 16) return 0;
   let apex = 0; for (let i = 1; i < pts.length; i++) if (pts[i][1] < pts[apex][1]) apex = i;
@@ -419,19 +487,23 @@ function aim(st) {
   const deg = ((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI) % 180 + 180) % 180;
   return Math.round(deg / 5) * 5 % 180;
 }
-
-async function assemble(seg, w, h) {
+// Everything the page needs to know about one picture of the room: its surfaces, its floor, and each thing as a cut-out.
+async function readPicture(seg, baked) {
+  const first = await loadImage(seg.photo), w = first.naturalWidth, h = first.naturalHeight;
   const room = await stageFrom(seg.photo, seg.mask, seg.mask_format === 2, seg.floor, w, h), map = await pixels(seg.object_map, w, h, false), orig = room.px;
-  Object.assign(S, { w, h, orig, room, empty: null, emptying: 'idle', emptied: false, staged: false, things: [], sel: null, floorKey: '', wall: '', asked: [], turnSet: false, looks: [], look: -1, view: 'arranged', lastSig: '', scan: null, more: false });
-  M.picked = []; $('proCard').hidden = true;
-  measure(room);
-  // One cut-out per thing, from the photo as it was taken.
+  const pic = { id: ++S.pid, w, h, baked, seg: { photo: seg.photo, labels: seg.labels, object_map: seg.object_map, objects: seg.objects || [] }, room, empty: null, emptying: 'idle', emptied: false, emptyWhy: '', queue: [],
+                things: [], surfaces: [], horizon: 0, focal: 0, aim: 0, canvas: document.createElement('canvas') };
+  pic.canvas.width = w; pic.canvas.height = h; pic.canvas.getContext('2d').putImageData(orig, 0, 0);
+  const seen = new Uint32Array(10);
+  for (let p = 0; p < w * h; p += 3) if (room.cover[p] > 127) seen[room.ids[p]]++;
+  for (let id = 1; id <= 9; id++) if (seen[id] * 3 > w * h * 0.003) pic.surfaces.push(id);
+  measure(pic, room);
   const boxes = new Map();
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const id = map.data[(y * w + x) * 4]; if (!id) continue;
     const b = boxes.get(id); if (!b) boxes.set(id, [x, y, x, y]); else { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
   }
-  for (const o of seg.objects || []) {
+  for (const o of pic.seg.objects) {
     const b = boxes.get(o.id); if (!b) continue;
     const bw = b[2] - b[0] + 1, bh = b[3] - b[1] + 1, c = document.createElement('canvas'); c.width = bw; c.height = bh;
     const x = c.getContext('2d', { willReadFrequently: true }), px = x.createImageData(bw, bh), a = new Uint8Array(bw * bh);
@@ -444,31 +516,44 @@ async function assemble(seg, w, h) {
     }
     x.putImageData(px, 0, 0);
     const stands = o.kind === 'furniture', ax = (b[0] + b[2] + 1) / 2, ay = stands ? b[3] + 1 : (b[1] + b[3] + 1) / 2;
-    S.things.push({ id: o.id, kind: o.kind, name: KIND[o.kind] || 'Thing', stands, sprite: c, cutout: c, box: b.slice(), ax, ay, ax0: ax, ay0: ay, grow: 1, fit: 1, flip: false, hidden: false, moved: false, copy: false });
+    pic.things.push({ id: o.id, kind: o.kind, name: KIND[o.kind] || 'Thing', stands, sprite: c, cutout: c, box: b.slice(), ax, ay, ax0: ax, ay0: ay, grow: 1, fit: 1, flip: false, hidden: false, moved: false, copy: false });
   }
   const count = {};
-  for (const t of S.things) { count[t.name] = (count[t.name] || 0) + 1; t.label = t.name + ' ' + count[t.name]; }
-  const c = $('room'); c.width = w; c.height = h;
-  S.base = document.createElement('canvas'); S.base.width = w; S.base.height = h;
-  S.origCanvas = document.createElement('canvas'); S.origCanvas.width = w; S.origCanvas.height = h; S.origCanvas.getContext('2d').putImageData(orig, 0, 0);
+  for (const t of pic.things) { count[t.name] = (count[t.name] || 0) + 1; t.label = t.name + ' ' + count[t.name]; }
+  return pic;
+}
+// Start working on a picture: nothing changed on it yet.
+function use(pic) {
+  Object.assign(S, { pic, paint: {}, floorKey: '', asked: [], staged: false, sel: null, target: 'walls', turnSet: false, turn: pic.aim, more: false, glowKey: '' });
+  const c = $('room'); c.width = pic.w; c.height = pic.h;
+  S.base = document.createElement('canvas'); S.base.width = pic.w; S.base.height = pic.h;
   rebuildBase();
 }
-// In the background: the room with nothing in it, so things can be moved without leaving a ghost behind.
-async function emptyRoom(seg, run) {
-  if (!(seg.objects || []).length) { S.empty = S.room; S.emptying = 'ready'; return; }
-  S.emptying = 'running'; renderThings();
+// The room with nothing in it, so things can be moved or removed without leaving a ghost behind. Runs in the
+// background for the first photo, and on first need after the AI has redrawn the room.
+async function emptyRoom(pic) {
+  if (pic.emptying !== 'idle') return;
+  if (!pic.seg.objects.length) { pic.empty = pic.room; pic.emptying = 'ready'; return; }
+  pic.emptying = 'running'; if (S.pic === pic) renderThings();
+  const run = S.run;
   try {
-    const d = await call('edit', { photo: seg.photo, labels: seg.labels, object_map: seg.object_map, kinds: Object.fromEntries(seg.objects.map((o) => [o.id, o.kind])), empty: true });
+    const d = await callWhenFree('edit', { photo: pic.seg.photo, labels: pic.seg.labels, object_map: pic.seg.object_map, kinds: Object.fromEntries(pic.seg.objects.map((o) => [o.id, o.kind])), empty: true });
     if (run !== S.run) return;
-    const st = await stageFrom(d.photo, d.mask, d.mask_format === 2, d.floor, S.w, S.h);
-    if (run !== S.run) return;
-    S.empty = st; S.emptied = true; S.emptying = 'ready'; log('Got the room ready to move things', d._seconds, 23);
-    if (!S.staged && !S.floorKey && !S.turnSet) measure(S.empty);              // more floor shows now, so the perspective can be read better
+    pic.empty = await stageFrom(d.photo, d.mask, d.mask_format === 2, d.floor, pic.w, pic.h);
+    pic.emptied = true; pic.emptying = 'ready'; log('Got the room ready to move things', d._seconds, 23);
+    if (S.pic === pic && !S.staged && !S.floorKey && !S.turnSet) { measure(pic, pic.empty); S.turn = pic.aim; }      // more floor shows now, so the perspective can be read better
   } catch (err) {
     if (run !== S.run) return;
-    S.empty = S.room; S.emptied = false; S.emptying = 'failed'; S.emptyWhy = err.message;
+    pic.empty = pic.room; pic.emptied = false; pic.emptying = 'failed'; pic.emptyWhy = err.message;
   }
-  renderAll();
+  if (S.pic !== pic) return;
+  if (pic.emptying === 'failed' && pic.queue.length) { pic.queue = []; flash(CANNOT_EMPTY); }
+  if (pic.queue.length) {                                    // things whose × was tapped while this was still running
+    keep(); S.staged = true;
+    for (const t of pic.queue) if (pic.things.includes(t)) t.hidden = true;
+    pic.queue = []; if (S.sel && S.sel.hidden) S.sel = null;
+    changed();
+  } else renderAll();
 }
 // In the background: the room's size, for the price.
 async function sizeRoom(run) {
@@ -481,28 +566,59 @@ async function sizeRoom(run) {
   renderPrice();
 }
 
-// ---------------------------------------------------------------- floors and wall color (no AI)
+// ---------------------------------------------------------------- floors and paint (no AI)
 const hash = (a, b) => { let v = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0; v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
 function grainAt(x, y) {
   const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
   const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
-const lumOf = (d, k) => 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2];
-// The picture everything is drawn on: the photo as taken, or the emptied room once something has been moved.
-const cur = () => (S.staged && S.empty ? S.empty : S.room);
+// The color of one point of a floor. u, v: where it is on the floor, in feet. near: 1 up close, 0 far off, where
+// boards blend into one tone. Writes red, green, blue into out.
+function floorRGB(spec, u, v, near, hx, hy, out) {
+  const mean = spec.mean, n = spec.colors.length;
+  let a = mean, b = mean, m = 0, seam = 0, g = 0;
+  if (spec.kind === 'plank') {
+    const i = Math.floor(u / spec.pw), vv = v + hash(i, 7) * spec.pl, j = Math.floor(vv / spec.pl), t = hash(i, j) * (n - 1), c0 = Math.floor(t);
+    a = spec.colors[c0]; b = spec.colors[Math.min(n - 1, c0 + 1)]; m = t - c0;
+    const fu = u / spec.pw - i, fv = vv / spec.pl - j;
+    seam = Math.min(fu, 1 - fu) * spec.pw < 0.014 || Math.min(fv, 1 - fv) * spec.pl < 0.014 ? 1 : 0;
+    g = (grainAt(u * 34, vv * 1.6) - 0.5) * 2 * spec.grain + (grainAt(u * 6, vv * 0.5) - 0.5) * spec.grain;
+  } else if (spec.kind === 'tile') {
+    const i = Math.floor(u / spec.size), j = Math.floor(v / spec.size);
+    if (spec.checker) { a = b = spec.colors[(i + j) & 1]; } else { const t = hash(i, j) * (n - 1), c0 = Math.floor(t); a = spec.colors[c0]; b = spec.colors[Math.min(n - 1, c0 + 1)]; m = t - c0; }
+    const fu = u / spec.size - i, fv = v / spec.size - j;
+    seam = Math.min(fu, 1 - fu, fv, 1 - fv) * spec.size < 0.02 ? 1 : 0;
+    g = (grainAt(u * 5, v * 5) - 0.5) * 2 * spec.grain;
+  } else { g = (hash(hx, hy) - 0.5) * 2 * spec.grain; near = 1; }                 // carpet: fine pile, no boards
+  for (let c = 0; c < 3; c++) {
+    let val = mean[c] + (a[c] + (b[c] - a[c]) * m - mean[c]) * near;
+    if (seam) val += (spec.seam[c] - val) * near * 0.8;
+    out[c] = val * (1 + g * near);
+  }
+}
+// A small sample of a floor, seen from above, for the roll.
+const thumbs = {};
+function floorThumb(key) {
+  if (thumbs[key]) return thumbs[key];
+  const c = document.createElement('canvas'), w = 184, h = 136, x = c.getContext('2d'), im = x.createImageData(w, h), out = [0, 0, 0], spec = FLOORS[key];
+  c.width = w; c.height = h;
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { floorRGB(spec, xx / w * 4.4 + 0.2, y / h * 3.3 + 0.2, 1, xx, y, out); const k = (y * w + xx) * 4; im.data[k] = out[0]; im.data[k + 1] = out[1]; im.data[k + 2] = out[2]; im.data[k + 3] = 255; }
+  x.putImageData(im, 0, 0);
+  return (thumbs[key] = c);
+}
+// The picture everything is drawn on: the photo as it is, or the emptied room once something has been moved or removed.
+const cur = () => (S.staged && S.pic.empty ? S.pic.empty : S.pic.room);
+const colorFor = (id) => S.paint[id] || (id >= 1 && id <= 6 ? S.paint.walls : '') || '';
 function rebuildBase() {
-  const { w, h } = S, st = cur(), n = w * h, src = st.px.data, out = new ImageData(new Uint8ClampedArray(src), w, h), d = out.data;
-  if (S.wall) {                                                     // walls: the new color under the room's own light and shade
-    const rgb = [1, 3, 5].map((i) => parseInt(S.wall.slice(i, i + 2), 16)), sample = [];
-    for (let p = 0; p < n; p += 11) if (st.ids[p] >= 1 && st.ids[p] <= 6 && st.cover[p] > 250) sample.push(lumOf(src, p * 4));
-    sample.sort((a, b) => a - b);
-    const ref = Math.max(30, sample[Math.floor(sample.length * 0.65)] || 150);
-    for (let p = 0; p < n; p++) {
-      if (st.ids[p] < 1 || st.ids[p] > 6) continue;
-      const k = p * 4, shade = clamp(lumOf(src, k) / ref, 0.3, 1.5), a = st.cover[p] / 255;
-      for (let c = 0; c < 3; c++) d[k + c] = src[k + c] + (clamp(rgb[c] * shade, 0, 255) - src[k + c]) * a;
-    }
+  const pic = S.pic, { w, h } = pic, st = cur(), n = w * h, src = st.px.data, out = new ImageData(new Uint8ClampedArray(src), w, h), d = out.data;
+  // paint: each chosen surface gets its new color under the room's own light and shade
+  const want = []; let any = false;
+  for (let id = 1; id <= 9; id++) { const hex = colorFor(id); want[id] = hex ? { rgb: [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), ref: refOf(st, id) } : null; if (hex) any = true; }
+  if (any) for (let p = 0; p < n; p++) {
+    const job = want[st.ids[p]]; if (!job) continue;
+    const k = p * 4, shade = clamp(lumOf(src, k) / job.ref, 0.3, 1.5), a = st.cover[p] / 255;
+    for (let c = 0; c < 3; c++) d[k + c] = src[k + c] + (clamp(job.rgb[c] * shade, 0, 255) - src[k + c]) * a;
   }
   const spec = FLOORS[S.floorKey];
   if (spec) {
@@ -518,38 +634,18 @@ function rebuildBase() {
     const light = bx.getImageData(0, 0, w, h).data, sample = [];
     for (let p = 0; p < n; p += 7) if (st.floor[p] && light[p * 4 + 3] > 200) sample.push(lumOf(light, p * 4));
     sample.sort((a, b) => a - b);
-    const ref = Math.max(20, sample[Math.floor(sample.length * 0.6)] || 120);
-    const mean = [0, 1, 2].map((c) => spec.colors.reduce((s, col) => s + col[c], 0) / spec.colors.length);
-    const th = S.turn * Math.PI / 180, cos = Math.cos(th), sin = Math.sin(th), cx = w / 2, y0 = S.horizon, f = S.focal;
+    const ref = Math.max(20, sample[Math.floor(sample.length * 0.6)] || 120), rgb = [0, 0, 0];
+    const th = S.turn * Math.PI / 180, cos = Math.cos(th), sin = Math.sin(th), cx = w / 2, y0 = pic.horizon, f = pic.focal;
     const feature = spec.kind === 'plank' ? spec.pw : spec.kind === 'tile' ? spec.size : 0.2;
     for (let y = Math.max(0, Math.ceil(y0 + 2)); y < h; y++) {
       const dy = y - y0, depth = CAMERA_FT * f / dy, per = CAMERA_FT / dy;
-      const detail = clamp(feature / (2.5 * Math.max(per, depth / dy)), 0, 1);       // far away, boards blend into one tone
+      const near = clamp(feature / (2.5 * Math.max(per, depth / dy)), 0, 1);         // far away, boards blend into one tone
       for (let x = 0; x < w; x++) {
         const p = y * w + x; if (!st.floor[p]) continue;
-        const X = (x - cx) * per, u = X * cos - depth * sin, v = X * sin + depth * cos;
-        let col = mean, seam = 0, g = 0;
-        if (spec.kind === 'plank') {
-          const i = Math.floor(u / spec.pw), vv = v + hash(i, 7) * spec.pl, j = Math.floor(vv / spec.pl), t = hash(i, j) * (spec.colors.length - 1), c0 = Math.floor(t), m = t - c0;
-          const a = spec.colors[c0], b = spec.colors[Math.min(spec.colors.length - 1, c0 + 1)];
-          col = [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m, a[2] + (b[2] - a[2]) * m];
-          const fu = u / spec.pw - i, fv = vv / spec.pl - j;
-          seam = Math.min(fu, 1 - fu) * spec.pw < 0.014 || Math.min(fv, 1 - fv) * spec.pl < 0.014 ? 1 : 0;
-          g = (grainAt(u * 34, vv * 1.6) - 0.5) * 2 * spec.grain + (grainAt(u * 6, vv * 0.5) - 0.5) * spec.grain;
-        } else if (spec.kind === 'tile') {
-          const i = Math.floor(u / spec.size), j = Math.floor(v / spec.size), t = hash(i, j) * (spec.colors.length - 1), c0 = Math.floor(t), m = t - c0;
-          const a = spec.colors[c0], b = spec.colors[Math.min(spec.colors.length - 1, c0 + 1)];
-          col = [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m, a[2] + (b[2] - a[2]) * m];
-          const fu = u / spec.size - i, fv = v / spec.size - j;
-          seam = Math.min(fu, 1 - fu, fv, 1 - fv) * spec.size < 0.02 ? 1 : 0;
-          g = (grainAt(u * 5, v * 5) - 0.5) * 2 * spec.grain;
-        } else g = (hash(x, y) - 0.5) * 2 * spec.grain;                                 // carpet: fine pile, no boards
-        const k = p * 4, shade = light[k + 3] > 8 ? clamp(lumOf(light, k) / ref, 0.4, 1.45) : 1, near = spec.kind === 'carpet' ? 1 : detail;
-        for (let c = 0; c < 3; c++) {
-          let val = mean[c] + (col[c] - mean[c]) * near;
-          if (seam) val += (spec.seam[c] - val) * near * 0.8;
-          d[k + c] = clamp(val * (1 + g * near) * shade, 0, 255);
-        }
+        const X = (x - cx) * per;
+        floorRGB(spec, X * cos - depth * sin, X * sin + depth * cos, near, x, y, rgb);
+        const k = p * 4, shade = light[k + 3] > 8 ? clamp(lumOf(light, k) / ref, 0.4, 1.45) : 1;
+        d[k] = clamp(rgb[0] * shade, 0, 255); d[k + 1] = clamp(rgb[1] * shade, 0, 255); d[k + 2] = clamp(rgb[2] * shade, 0, 255);
       }
     }
     // soften the floor's edge by one pixel so it does not look cut with scissors
@@ -562,48 +658,116 @@ function rebuildBase() {
   S.base.getContext('2d').putImageData(out, 0, 0);
 }
 
+// ---------------------------------------------------------------- undo
+// A snapshot of everything that can change: which picture, what is changed on it, and where each thing is.
+function snap() {
+  const pic = S.pic;
+  return { pic, list: pic.things.slice(), props: pic.things.map((t) => [t, t.ax, t.ay, t.grow, t.flip, t.hidden, t.moved, t.sprite, t.fit]),
+           paint: Object.assign({}, S.paint), floorKey: S.floorKey, turn: S.turn, turnSet: S.turnSet, asked: S.asked.slice(), staged: S.staged,
+           spec: { colors: Object.assign({}, S.spec.colors), floor: S.spec.floor } };
+}
+function keep(s) {
+  H.push(s || snap()); if (H.length > 40) H.shift();
+  while (new Set(H.map((h) => h.pic)).add(S.pic).size > 4) H.shift();
+}
+function undo() {
+  if (S.busy || !H.length) return;
+  const s = H.pop(), pic = s.pic;
+  pic.things = s.list.slice();
+  for (const [t, ax, ay, grow, flip, hidden, moved, sprite, fit] of s.props) Object.assign(t, { ax, ay, grow, flip, hidden, moved, sprite, fit });
+  Object.assign(S, { pic, paint: Object.assign({}, s.paint), floorKey: s.floorKey, turn: s.turn, turnSet: s.turnSet, asked: s.asked.slice(), staged: s.staged && !!pic.empty,
+                     spec: { colors: Object.assign({}, s.spec.colors), floor: s.spec.floor }, sel: null, target: 'walls', view: 'room', glowKey: '' });
+  pic.queue = []; clearTimeout(flashTimer); note('flashMsg', '');
+  const c = $('room'); if (c.width !== pic.w || c.height !== pic.h) { c.width = pic.w; c.height = pic.h; S.base.width = pic.w; S.base.height = pic.h; }
+  rebuildBase(); renderAll();
+}
+$('undoBtn').onclick = undo;
+addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && S.pic && !$('stage').hidden) { e.preventDefault(); undo(); } });
+// Make one change, remembering how things were so Undo can go back. needsEmpty: the change moves or removes a thing.
+function act(fn, needsEmpty) {
+  const before = snap();
+  if (needsEmpty && !needStage()) return false;
+  keep(before); fn(); changed(); return true;
+}
+
 // ---------------------------------------------------------------- the list of changes
-const wallName = (hex) => (WALLS.find((w) => w[0].toLowerCase() === hex.toLowerCase()) || [0, 'New color'])[1];
 const isMoved = (t) => t.moved || t.grow !== 1 || t.flip;
 function putBack(t) { t.ax = t.ax0; t.ay = t.ay0; t.grow = 1; t.flip = false; t.moved = false; }
 function tags() {
-  const out = [];
-  if (S.floorKey) out.push({ text: FLOORS[S.floorKey].label + ' floor', undo: () => { S.floorKey = ''; rebuildBase(); } });
-  if (S.wall) out.push({ text: wallName(S.wall) + ' walls', undo: () => { S.wall = ''; rebuildBase(); } });
-  for (const t of S.things) {
-    if (t.copy) { out.push({ text: 'Added ' + t.label.replace(/ copy$/, ''), undo: () => { S.things.splice(S.things.indexOf(t), 1); if (S.sel === t) S.sel = null; } }); continue; }
-    if (t.hidden) { out.push({ text: t.label + ' removed', undo: () => { t.hidden = false; } }); continue; }
+  const out = [], pic = S.pic, gone = {};
+  if (S.floorKey) out.push({ text: FLOORS[S.floorKey].label + ' floor', undo: () => { S.floorKey = ''; } });
+  if (S.paint.walls) out.push({ text: colorName(S.paint.walls) + ' walls', undo: () => { delete S.paint.walls; } });
+  for (const id of pic.surfaces) if (S.paint[id]) out.push({ text: surfName(id) + ': ' + colorName(S.paint[id]).toLowerCase(), undo: () => { delete S.paint[id]; } });
+  for (const t of pic.things) {
+    if (t.copy) { out.push({ text: 'Added ' + t.label.replace(/ copy$/, ''), undo: () => { pic.things.splice(pic.things.indexOf(t), 1); if (S.sel === t) S.sel = null; } }); continue; }
+    if (t.hidden) { (gone[t.name] = gone[t.name] || []).push(t); continue; }
     if (isMoved(t)) out.push({ text: t.label + ' moved', undo: () => putBack(t) });
     if (t.sprite !== t.cutout) out.push({ text: t.label + ' turned', undo: () => { t.sprite = t.cutout; t.fit = 1; } });
   }
+  for (const [name, list] of Object.entries(gone))                  // many of a kind removed read as one change
+    out.push({ text: list.length === 1 ? list[0].label + ' removed' : list.length + ' ' + (MANY[name] || 'things') + ' removed', undo: () => { for (const t of list) t.hidden = false; } });
   S.asked.forEach((a, i) => out.push({ text: '“' + a + '”', said: a, undo: () => { S.asked.splice(i, 1); } }));
   return out;
 }
-// Moving, removing, copying or turning a thing needs the emptied room under it.
+// Moving or removing a thing needs the emptied room under it.
 function needStage() {
   if (S.staged) return true;
-  if (S.emptying === 'running' || S.emptying === 'idle') { flash('Still getting the room ready to move things. A few more seconds.'); return false; }
-  S.staged = true; rebuildBase(); return true;
+  const pic = S.pic;
+  if (pic.emptying === 'idle') emptyRoom(pic);
+  if (pic.emptying === 'running') { flash('Getting the room ready to move things. About a minute, then try again.'); return false; }
+  S.staged = true; return true;
 }
-// With every thing back where it was, the picture is the customer's own photo again.
-function settle() {
-  if (S.staged && !S.drag && !S.things.some((t) => t.copy || t.hidden || isMoved(t) || t.sprite !== t.cutout)) { S.staged = false; rebuildBase(); }
+// With every thing back where it was, the picture is the photo itself again.
+function settle() { if (S.staged && !S.drag && !S.pic.things.some((t) => t.copy || t.hidden || isMoved(t) || t.sprite !== t.cutout)) S.staged = false; }
+function changed() { settle(); rebuildBase(); S.view = 'room'; clearTimeout(flashTimer); note('flashMsg', ''); renderAll(); }
+// The × on a picked thing.
+const CANNOT_EMPTY = 'The room could not be emptied, so things cannot be taken out by hand right now. Type it instead, like “remove the dresser”.';
+function drop(t) {
+  if (!t) return;
+  const pic = S.pic;
+  if (t.copy) return act(() => { pic.things.splice(pic.things.indexOf(t), 1); S.sel = null; });
+  if (pic.emptying === 'failed' && !pic.emptied) return flash(CANNOT_EMPTY);
+  if (!S.staged && pic.emptying !== 'ready' && pic.emptying !== 'failed') {      // not ready yet: remember it and take it out the moment the room is ready
+    if (!pic.queue.includes(t)) pic.queue.push(t);
+    emptyRoom(pic); S.sel = null; renderAll();
+    return flash(t.label + ' will be removed as soon as the room is ready. About a minute.');
+  }
+  act(() => { t.hidden = true; S.sel = null; }, true);
 }
-function changed() { settle(); S.view = 'arranged'; renderAll(); }
+$('dropBtn').onclick = () => drop(S.sel);
 
 // ---------------------------------------------------------------- drawing
 function placed(t) {
-  const depth = t.stands && t.ay0 - S.horizon > 8 ? clamp((t.ay - S.horizon) / (t.ay0 - S.horizon), 0.25, 4) : 1;
+  const pic = S.pic, depth = t.stands && t.ay0 - pic.horizon > 8 ? clamp((t.ay - pic.horizon) / (t.ay0 - pic.horizon), 0.25, 4) : 1;
   const s = depth * t.grow * t.fit, w = t.sprite.width * s, h = t.sprite.height * s;
   return { s, w, h, x: t.ax - w / 2, y: t.stands ? t.ay - h : t.ay - h / 2 };
 }
-const order = () => S.things.filter((t) => !t.hidden).sort((a, b) => (a.stands - b.stands) || (a.ay - b.ay));
+const order = () => S.pic.things.filter((t) => !t.hidden).sort((a, b) => (a.stands - b.stands) || (a.ay - b.ay));
+// A soft highlight with a firm edge over the surface that is picked.
+function glowOf(st, target) {
+  const pic = S.pic, key = pic.id + (S.staged ? 'e' : 'r') + target;
+  if (S.glowKey === key) return S.glow;
+  const { w, h } = pic, c = document.createElement('canvas'), im = new ImageData(w, h), d = im.data, id = +target;
+  const on = target === 'floor' ? (p) => st.floor[p] === 1 : (p) => st.ids[p] === id && st.cover[p] >= 128;
+  c.width = w; c.height = h;
+  const t = Math.max(2, Math.round(w / 500)), t2 = t * 2;
+  for (let y = t2; y < h - t2; y++) for (let x = t2; x < w - t2; x++) {
+    const p = y * w + x; if (!on(p)) continue;
+    const k = p * 4, outer = !(on(p - t) && on(p + t) && on(p - t * w) && on(p + t * w)), inner = !outer && !(on(p - t2) && on(p + t2) && on(p - t2 * w) && on(p + t2 * w));
+    if (outer) { d[k] = 29; d[k + 1] = 42; d[k + 2] = 38; d[k + 3] = 235; }
+    else { d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = inner ? 250 : 40; }
+  }
+  c.getContext('2d').putImageData(im, 0, 0); S.glow = c; S.glowKey = key;
+  return c;
+}
 function draw(x, marks) {
-  x.clearRect(0, 0, S.w, S.h); x.drawImage(S.base, 0, 0);
+  const pic = S.pic;
+  x.clearRect(0, 0, pic.w, pic.h); x.drawImage(S.base, 0, 0);
+  if (marks && !S.sel && S.target !== 'walls') x.drawImage(glowOf(cur(), S.target), 0, 0);
   for (const t of order()) {
     const r = placed(t);
     if (S.staged) {
-      if (t.stands && (S.emptied || t.moved || t.copy)) {               // a simple shadow where it stands; Make it real replaces it with a true one
+      if (t.stands && (pic.emptied || t.moved || t.copy)) {             // a simple shadow where it stands; Make it real replaces it with a true one
         const cy = r.y + r.h - Math.max(2, r.h * 0.015), rx = r.w * 0.56, ry = Math.max(5, r.w * 0.09);
         x.save(); x.translate(t.ax, cy); x.scale(1, ry / rx);
         const g = x.createRadialGradient(0, 0, rx * 0.2, 0, 0, rx); g.addColorStop(0, 'rgba(0,0,0,.34)'); g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -614,90 +778,131 @@ function draw(x, marks) {
       x.imageSmoothingQuality = 'high'; x.drawImage(t.sprite, r.x, r.y, r.w, r.h); x.restore();
     }
     if (marks && S.sel === t) {
-      x.save(); x.lineWidth = Math.max(2, S.w / 400); x.setLineDash([10, 7]);
+      x.save(); x.lineWidth = Math.max(2, pic.w / 400); x.setLineDash([10, 7]);
       x.strokeStyle = 'rgba(255,255,255,.95)'; x.strokeRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
       x.lineDashOffset = 8; x.strokeStyle = 'rgba(29,42,38,.9)'; x.strokeRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6); x.restore();
     }
   }
 }
 function badge(x, text, left) {
-  const size = Math.max(13, S.w * 0.024); x.font = '600 ' + size + 'px Inter, system-ui, sans-serif';
-  const pad = size * 0.6, tw = x.measureText(text).width, bw = tw + pad * 2, bh = size * 1.9, bx = left ? size * 0.7 : S.w - bw - size * 0.7, by = size * 0.7;
+  const W = S.pic.w, size = Math.max(13, W * 0.024); x.font = '600 ' + size + 'px Inter, system-ui, sans-serif';
+  const pad = size * 0.6, tw = x.measureText(text).width, bw = tw + pad * 2, bh = size * 1.9, bx = left ? size * 0.7 : W - bw - size * 0.7, by = size * 0.7;
   x.fillStyle = 'rgba(29,42,38,.78)'; x.beginPath(); if (x.roundRect) x.roundRect(bx, by, bw, bh, bh / 2); else x.rect(bx, by, bw, bh); x.fill();
   x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(text, bx + pad, by + bh / 2 + 1);
 }
+const narrow = matchMedia('(max-width:899px)');
 function render() {
-  const x = $('room').getContext('2d'), look = S.looks[S.look], view = look ? S.view : 'arranged';
-  if (view === 'look') { x.clearRect(0, 0, S.w, S.h); x.drawImage(look.img, 0, 0, S.w, S.h); }
-  else if (view === 'compare') {
-    const cut = Math.round(S.w * S.split);
-    x.clearRect(0, 0, S.w, S.h); x.drawImage(look.img, 0, 0, S.w, S.h);
-    x.save(); x.beginPath(); x.rect(0, 0, cut, S.h); x.clip(); x.drawImage(S.origCanvas, 0, 0); x.restore();
-    const lw = Math.max(3, S.w / 300), r = Math.max(16, S.w * 0.026);
-    x.fillStyle = '#fff'; x.fillRect(cut - lw / 2, 0, lw, S.h);
-    x.beginPath(); x.arc(cut, S.h / 2, r, 0, Math.PI * 2); x.fill(); x.strokeStyle = 'rgba(29,42,38,.35)'; x.lineWidth = 1.5; x.stroke();
-    x.fillStyle = '#1D2A26'; x.font = '700 ' + r * 0.9 + 'px system-ui, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText('‹ ›', cut, S.h / 2 + 1); x.textAlign = 'left';
+  const pic = S.pic, canvas = $('room'), x = canvas.getContext('2d'), look = S.looks[S.look], view = S.view === 'look' && !look ? 'room' : S.view, W = pic.w, Hh = pic.h;
+  if (view === 'look') { x.clearRect(0, 0, W, Hh); x.drawImage(look.img, 0, 0, W, Hh); }
+  else if (view === 'compare') {                                    // the photo as it was taken, against the room as it is now
+    const cut = Math.round(W * S.split);
+    draw(x, false);
+    x.save(); x.beginPath(); x.rect(0, 0, cut, Hh); x.clip(); x.drawImage(S.first, 0, 0, W, Hh); x.restore();
+    const lw = Math.max(3, W / 300), r = Math.max(16, W * 0.026);
+    x.fillStyle = '#fff'; x.fillRect(cut - lw / 2, 0, lw, Hh);
+    x.beginPath(); x.arc(cut, Hh / 2, r, 0, Math.PI * 2); x.fill(); x.strokeStyle = 'rgba(29,42,38,.35)'; x.lineWidth = 1.5; x.stroke();
+    x.fillStyle = '#1D2A26'; x.font = '700 ' + r * 0.9 + 'px system-ui, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText('‹ ›', cut, Hh / 2 + 1); x.textAlign = 'left';
     if (S.split > 0.18) badge(x, 'Before', true);
     if (S.split < 0.82) badge(x, 'After', false);
   } else draw(x, true);
-  $('viewToggle').hidden = !S.looks.length; $('hint').hidden = !!S.looks.length;
-  clearance();
-  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-  $('shareBtn').hidden = !(look && view !== 'arranged');
-}
-// On a phone the room is pinned at the top and the main button at the bottom: tell the browser, so anything it
-// scrolls to (a field being typed in, a card that opens) lands in the clear part between them.
-const narrow = matchMedia('(max-width:899px)');
-function clearance() {
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === (view === 'look' ? '' : view))));
+  $('hint').textContent = view === 'look' ? 'An earlier look. Tap Room to go back to the one you are working on.' : view === 'compare' ? 'Drag the line. Left is your photo, right is the room now.'
+    : 'Tap anything in the picture to pick it: a wall, the ceiling, the trim, the floor or a thing.';
+  $('hint').hidden = view === 'room' && (!!S.sel || S.target !== 'walls' || H.length > 0);
+  $('undoBtn').disabled = S.busy || !H.length;
+  // the × sits on the corner of the picked thing
+  const btn = $('dropBtn'), t = S.sel;
+  if (t && view === 'room' && !S.drag && !t.hidden && !S.busy) {
+    const r = placed(t), c = canvas.getBoundingClientRect(), st = $('stage').getBoundingClientRect(), k = c.width / W;
+    btn.style.left = Math.round(c.left - st.left + clamp((r.x + r.w) * k, 20, c.width - 20) - 18) + 'px';
+    btn.style.top = Math.round(c.top - st.top + clamp(r.y * k, 20, c.height - 20) - 18) + 'px';
+    btn.setAttribute('aria-label', 'Remove ' + t.label); btn.hidden = false;
+  } else btn.hidden = true;
+  // On a phone the room is pinned at the top and the main button at the bottom: tell the browser, so anything it
+  // scrolls to (a field being typed in, a card that opens) lands in the clear part between them.
   const root = document.documentElement.style;
-  if (!narrow.matches || $('stage').hidden) { root.scrollPaddingTop = root.scrollPaddingBottom = ''; return; }
-  root.scrollPaddingTop = Math.round($('stage').getBoundingClientRect().height + 10) + 'px';
-  root.scrollPaddingBottom = Math.round($('actionBar').getBoundingClientRect().height + 10) + 'px';
+  if (!narrow.matches || $('stage').hidden) root.scrollPaddingTop = root.scrollPaddingBottom = '';
+  else { root.scrollPaddingTop = Math.round($('stage').getBoundingClientRect().height + 10) + 'px'; root.scrollPaddingBottom = Math.round($('actionBar').getBoundingClientRect().height + 10) + 'px'; }
 }
-document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { S.view = b.dataset.view; if (S.view !== 'arranged') S.sel = null; renderAll(); }; });
+addEventListener('resize', () => { if (S.pic && !$('stage').hidden) render(); });
+document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => { S.view = b.dataset.view; if (S.view !== 'room') S.sel = null; renderAll(); }; });
+document.querySelectorAll('[data-nudge]').forEach((b) => { b.onclick = () => $(b.dataset.nudge).scrollBy({ left: +b.dataset.by * 300, behavior: 'smooth' }); });
 
+// ---------------------------------------------------------------- the panels
 function renderThings() {
-  const things = $('thingList'); things.replaceChildren();
-  for (const t of S.things) {
+  const things = $('thingList'), pic = S.pic; things.replaceChildren();
+  for (const t of pic.things) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (t.hidden ? ' off' : ''); b.textContent = t.label; b.setAttribute('aria-pressed', String(S.sel === t));
-    b.onclick = () => { S.sel = S.sel === t ? null : t; S.view = 'arranged'; renderAll(); };
+    b.onclick = () => { if (t.hidden) return act(() => { t.hidden = false; S.sel = t; }); S.sel = S.sel === t ? null : t; S.view = 'room'; renderAll(); };
     things.append(b);
   }
-  $('thingNote').textContent = !S.things.length ? 'Nothing movable was found in this photo. Floors and wall colors still work.'
-    : S.emptying === 'running' || S.emptying === 'idle' ? 'Getting the room ready to move things. Floors and colors work now.'
-    : S.emptying === 'failed' ? 'The room could not be emptied (' + (S.emptyWhy || 'that step failed') + ') A moved thing will also still show where it was.'
-    : 'Tap one here or in the picture. Drag it in the picture to move it.';
+  $('thingNote').textContent = !pic.things.length ? 'Nothing movable was found in this picture.'
+    : pic.emptying === 'running' ? 'Getting the room ready to move things. Floors and colors work now.'
+    : pic.emptying === 'failed' ? 'The room could not be emptied (' + (pic.emptyWhy || 'that step failed') + ') A moved thing will also still show where it was.'
+    : 'Tap one here or in the picture. Drag it to move it, or tap its × to remove it. Tap a removed one to bring it back.';
+}
+// A roll of floor samples to scroll through.
+function fillFloors(host) {
+  const pic = S.pic, keepLeft = host.scrollLeft; host.replaceChildren();
+  const item = (key, label, thumb) => {
+    const b = document.createElement('button'), s = document.createElement('span'); b.type = 'button'; b.className = 'floor'; b.setAttribute('aria-pressed', String(S.floorKey === key)); b.dataset.floor = key;
+    s.textContent = label; b.append(thumb, s); b.onclick = () => setFloor(key); host.append(b);
+  };
+  // "Original": a piece of the floor as it is in the picture
+  const orig = document.createElement('canvas'); orig.width = 184; orig.height = 136;
+  const ox = orig.getContext('2d'), fl = pic.room.floor, cw = Math.min(pic.w, 150), ch = Math.round(cw * 136 / 184); let best = -1, bx = 0, by = 0;
+  ox.fillStyle = '#D8D5CD'; ox.fillRect(0, 0, 184, 136);
+  for (let y = pic.h - ch; y >= 0 && best < 0.98; y -= 24) for (let x = 0; x + cw <= pic.w; x += 24) {      // the window with the most floor in it
+    let hit = 0, all = 0;
+    for (let v = y; v < y + ch; v += 8) for (let u = x; u < x + cw; u += 8) { all++; hit += fl[v * pic.w + u]; }
+    if (hit / all > best) { best = hit / all; bx = x; by = y; }
+  }
+  if (best > 0.3) ox.drawImage(pic.canvas, bx, by, cw, ch, 0, 0, 184, 136);
+  item('', 'As it is', orig);
+  for (const key of Object.keys(FLOORS)) { const c = document.createElement('canvas'); c.width = 184; c.height = 136; c.getContext('2d').drawImage(floorThumb(key), 0, 0); item(key, FLOORS[key].label, c); }
+  host.scrollLeft = keepLeft;
+}
+// A roll of colors for one target: 'walls' (every wall) or one surface.
+function fillSwatches(host, target) {
+  const keepLeft = host.scrollLeft, now = target === 'walls' ? S.paint.walls || '' : S.paint[target] || ''; host.replaceChildren();
+  const plain = document.createElement('button'); plain.type = 'button'; plain.className = 'chip'; plain.textContent = 'As it is'; plain.setAttribute('aria-pressed', String(!now)); plain.onclick = () => setPaint(target, ''); host.append(plain);
+  for (const [hex, label] of COLORS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw'; b.style.background = hex; b.title = label; b.setAttribute('aria-label', label); b.setAttribute('aria-pressed', String(now.toLowerCase() === hex.toLowerCase()));
+    b.onclick = () => setPaint(target, hex); host.append(b);
+  }
+  const custom = document.createElement('input'); let fresh = true; custom.type = 'color'; custom.value = now || '#B9C4A7'; custom.setAttribute('aria-label', 'Any color');
+  custom.oninput = () => { if (fresh) { keep(); fresh = false; } if (target === 'walls') { for (let id = 1; id <= 6; id++) delete S.paint[id]; } S.paint[target] = custom.value; rebuildBase(); S.view = 'room'; renderTags(); renderPrice(); render(); };
+  custom.onchange = () => { fresh = true; renderAll(); };
+  host.append(custom); host.scrollLeft = keepLeft;
 }
 function renderAll() {
+  const pic = S.pic;
   renderThings();
-  const floors = $('floorList'); floors.replaceChildren();
-  for (const [key, label] of [['', 'Original']].concat(Object.keys(FLOORS).map((k) => [k, FLOORS[k].label]))) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', String(S.floorKey === key));
-    b.onclick = () => setFloor(key);
-    floors.append(b);
-  }
+  fillFloors($('floorRoll'));
   const boards = !!S.floorKey && FLOORS[S.floorKey].kind !== 'carpet';
   $('turnRow').hidden = !boards; if (!boards) $('turnField').hidden = true;
   $('turn').value = S.turn;
-  $('floorNote').textContent = S.room.floor.some((v) => v) ? 'Instant: no AI is used to swap a floor.' : 'No floor was found in this photo, so there is nothing to swap.';
-  const walls = $('wallList'); walls.replaceChildren();
-  for (const [hex, label] of WALLS) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = hex ? 'sw' : 'chip'; b.setAttribute('aria-label', label); b.title = label; b.setAttribute('aria-pressed', String(S.wall === hex));
-    if (hex) b.style.background = hex; else b.textContent = label;
-    b.onclick = () => setWall(hex);
-    walls.append(b);
+  $('floorNote').textContent = pic.room.floor.some((v) => v) ? 'Scroll sideways for more. Instant: no AI is used to swap a floor.' : 'No floor was found in this picture, so there is nothing to swap.';
+  // what to color: every wall at once, or one surface
+  const paintTarget = S.target === 'floor' ? 'walls' : S.target, targets = $('targetList'); targets.replaceChildren();
+  for (const [key, label] of [['walls', pic.surfaces.filter((s) => s <= 6).length > 1 ? 'All walls' : 'Walls']].concat(pic.surfaces.filter((s) => s > 6 || pic.surfaces.filter((q) => q <= 6).length > 1).map((id) => [String(id), surfName(id)]))) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', String(paintTarget === key));
+    b.onclick = () => { S.target = key; S.sel = null; S.view = 'room'; renderAll(); };
+    targets.append(b);
   }
-  const custom = document.createElement('input'); custom.type = 'color'; custom.value = S.wall || '#B9C4A7'; custom.setAttribute('aria-label', 'Any wall color'); custom.style.cssText = 'width:44px;height:40px;border:0;background:none;padding:0';
-  custom.oninput = () => { S.wall = custom.value; rebuildBase(); S.view = 'arranged'; renderTags(); renderPrice(); render(); };
-  walls.append(custom);
-  const t = S.sel;
-  $('pickedCard').hidden = !t;
+  fillSwatches($('swatchRoll'), paintTarget);
+  // under the picture: what is picked, and what can be done with it
+  const t = S.sel, surf = !t && S.target !== 'walls' && S.view === 'room';
+  $('pickedCard').hidden = !(t || surf) || S.view !== 'room';
+  $('thingTools').hidden = !t; $('surfRoll').hidden = !surf;
   if (t) {
-    $('pickedName').textContent = t.label + (t.sprite !== t.cutout ? ' (3D view)' : '');
-    $('hideBtn').textContent = t.hidden ? 'Bring back' : 'Remove';
+    $('pickedName').textContent = t.label + (t.sprite !== t.cutout ? ' (3D view)' : '') + ' · drag to move, × to remove';
     $('backBtn').hidden = !isMoved(t);
     $('moreRow').hidden = !S.more; $('moreBtn').setAttribute('aria-expanded', String(S.more)); $('moreBtn').textContent = S.more ? 'Less' : 'More';
     $('cutoutBtn').hidden = t.sprite === t.cutout;
+  } else if (surf) {
+    $('pickedName').textContent = S.target === 'floor' ? 'Floor' : surfName(+S.target);
+    if (S.target === 'floor') fillFloors($('surfRoll')); else fillSwatches($('surfRoll'), S.target);
   }
   renderTags(); renderLooks(); renderPrice(); render();
 }
@@ -706,41 +911,43 @@ function renderTags() {
   for (const g of list) {
     const b = document.createElement('button'), x = document.createElement('b'); b.type = 'button'; b.append(document.createTextNode(g.text)); x.textContent = '×'; b.append(x);
     b.setAttribute('aria-label', 'Undo: ' + g.text);
-    b.onclick = () => { g.undo(); changed(); };
+    b.onclick = () => act(g.undo);
     host.append(b);
   }
-  S.sig = JSON.stringify([list.map((g) => g.text), S.floorKey ? S.turn : 0, S.wall, S.things.map((t) => [Math.round(t.ax), Math.round(t.ay), t.grow, t.flip])]);
   const n = list.length, b = $('finishBtn');
-  if (!S.busy) { b.disabled = !n; b.textContent = !n ? 'Change something, then make it real' : S.sig === S.lastSig ? 'Render it again · about 7¢' : 'Make it real · ' + n + (n === 1 ? ' change' : ' changes') + ' · about 7¢'; }
+  if (!S.busy) { b.disabled = !n; b.textContent = !n ? (S.pic.baked ? 'Change something to render again' : 'Change something, then make it real') : 'Make it real · ' + n + (n === 1 ? ' change' : ' changes') + ' · about 23¢'; }
+  $('sayGo').disabled = S.busy;
 }
 function setFloor(key) {
-  const t0 = performance.now(); S.floorKey = FLOORS[key] ? key : ''; rebuildBase(); S.view = 'arranged'; renderAll();
-  log(S.floorKey ? 'Floor: ' + FLOORS[S.floorKey].label : 'Floor: original', S.floorKey ? (performance.now() - t0) / 1000 : null, 0);
+  if ((FLOORS[key] ? key : '') === S.floorKey) return;
+  const t0 = performance.now();
+  act(() => { S.floorKey = FLOORS[key] ? key : ''; });
+  log(S.floorKey ? 'Floor: ' + FLOORS[S.floorKey].label : 'Floor: as it is', S.floorKey ? (performance.now() - t0) / 1000 : null, 0);
 }
-function setWall(hex) { S.wall = hex; rebuildBase(); S.view = 'arranged'; renderAll(); }
-$('turn').oninput = () => { S.turn = +$('turn').value; S.turnSet = true; rebuildBase(); S.view = 'arranged'; renderTags(); render(); };
-$('turn90').onclick = () => { S.turn = (S.turn + 90) % 180; S.turnSet = true; rebuildBase(); S.view = 'arranged'; renderAll(); };
+function setPaint(target, hex) {
+  if ((S.paint[target] || '') === hex && !(target === 'walls' && [1, 2, 3, 4, 5, 6].some((id) => S.paint[id]))) return;
+  act(() => {
+    if (target === 'walls') for (let id = 1; id <= 6; id++) delete S.paint[id];        // "all walls" replaces single-wall choices
+    if (hex) S.paint[target] = hex; else delete S.paint[target];
+  });
+}
+$('turn').onpointerdown = () => keep();
+$('turn').oninput = () => { S.turn = +$('turn').value; S.turnSet = true; rebuildBase(); S.view = 'room'; render(); };
+$('turn90').onclick = () => act(() => { S.turn = (S.turn + 90) % 180; S.turnSet = true; });
 $('turnMore').onclick = () => { $('turnField').hidden = !$('turnField').hidden; $('turnMore').setAttribute('aria-expanded', String(!$('turnField').hidden)); };
 $('moreBtn').onclick = () => { S.more = !S.more; renderAll(); };
-$('hideBtn').onclick = () => {
-  const t = S.sel; if (!t) return;
-  if (!t.hidden && !needStage()) return;
-  if (t.copy) { S.things.splice(S.things.indexOf(t), 1); S.sel = null; } else t.hidden = !t.hidden;
-  changed();
-};
-$('backBtn').onclick = () => { putBack(S.sel); changed(); };
-$('smallerBtn').onclick = () => { if (!needStage()) return; S.sel.grow = clamp(S.sel.grow / 1.1, 0.3, 3); changed(); };
-$('biggerBtn').onclick = () => { if (!needStage()) return; S.sel.grow = clamp(S.sel.grow * 1.1, 0.3, 3); changed(); };
-$('flipBtn').onclick = () => { if (!needStage()) return; S.sel.flip = !S.sel.flip; changed(); };
-$('copyBtn').onclick = () => {
-  if (!needStage()) return;
-  const t = S.sel, c = Object.assign({}, t, { id: S.next++, copy: true, source: t.source || t, moved: true, ax: clamp(t.ax + S.w * 0.12, 20, S.w - 20), box: t.box.slice() });
+$('backBtn').onclick = () => act(() => putBack(S.sel));
+$('smallerBtn').onclick = () => act(() => { S.sel.grow = clamp(S.sel.grow / 1.1, 0.3, 3); }, true);
+$('biggerBtn').onclick = () => act(() => { S.sel.grow = clamp(S.sel.grow * 1.1, 0.3, 3); }, true);
+$('flipBtn').onclick = () => act(() => { S.sel.flip = !S.sel.flip; }, true);
+$('copyBtn').onclick = () => act(() => {
+  const pic = S.pic, t = S.sel, c = Object.assign({}, t, { id: S.next++, copy: true, source: t.source || t, moved: true, ax: clamp(t.ax + pic.w * 0.12, 20, pic.w - 20), box: t.box.slice() });
   c.ax0 = c.ax; c.label = t.label.replace(/ copy$/, '') + ' copy';
-  S.things.push(c); S.sel = c; changed();
-};
+  pic.things.push(c); S.sel = c;
+}, true);
 
 // ---------------------------------------------------------------- picking and dragging
-function at(ev) { const r = $('room').getBoundingClientRect(), p = ev.touches ? ev.touches[0] || ev.changedTouches[0] : ev; return [(p.clientX - r.left) * S.w / r.width, (p.clientY - r.top) * S.h / r.height]; }
+function at(ev) { const r = $('room').getBoundingClientRect(), p = ev.touches ? ev.touches[0] || ev.changedTouches[0] : ev; return [(p.clientX - r.left) * S.pic.w / r.width, (p.clientY - r.top) * S.pic.h / r.height, p.clientX, p.clientY]; }
 function hit(px, py) {
   for (const t of order().reverse()) {
     const r = placed(t); if (px < r.x || py < r.y || px >= r.x + r.w || py >= r.y + r.h) continue;
@@ -751,70 +958,99 @@ function hit(px, py) {
   return null;
 }
 function down(ev) {
-  const look = S.looks[S.look], view = look ? S.view : 'arranged', [px, py] = at(ev);
-  if (view === 'compare') { if (ev.cancelable) ev.preventDefault(); S.drag = { split: true }; S.split = clamp(px / S.w, 0.02, 0.98); render(); return; }
-  if (view === 'look') return;
+  if (S.busy) return;
+  const [px, py, cx, cy] = at(ev);
+  if (S.view === 'compare') { if (ev.cancelable) ev.preventDefault(); S.drag = { split: true }; S.split = clamp(px / S.pic.w, 0.02, 0.98); render(); return; }
+  if (S.view === 'look') return;
   const t = hit(px, py);
-  if (!t) { if (S.sel) { S.sel = null; renderAll(); } return; }
+  if (!t) { S.press = { px, py, cx, cy }; return; }                // not a thing: on release, pick the wall, ceiling, trim or floor under the finger
   if (ev.cancelable) ev.preventDefault();                         // on a thing: this touch drags it and does not scroll the page
-  S.sel = t; S.drag = { t, dx: t.ax - px, dy: t.ay - py, went: false }; $('room').classList.add('dragging'); renderAll();
+  S.press = null; S.sel = t; S.drag = { t, dx: t.ax - px, dy: t.ay - py, went: false }; $('room').classList.add('dragging'); renderAll();
 }
 function move(ev) {
   const g = S.drag; if (!g) return;
   if (ev.cancelable) ev.preventDefault();
-  const [px, py] = at(ev);
-  if (g.split) { S.split = clamp(px / S.w, 0.02, 0.98); render(); return; }
-  const t = g.t, nx = clamp(px + g.dx, 4, S.w - 4), ny = clamp(py + g.dy, t.stands ? S.horizon + S.h * 0.04 : 4, S.h - 2);
+  const [px, py] = at(ev), pic = S.pic;
+  if (g.split) { S.split = clamp(px / pic.w, 0.02, 0.98); render(); return; }
+  const t = g.t, nx = clamp(px + g.dx, 4, pic.w - 4), ny = clamp(py + g.dy, t.stands ? pic.horizon + pic.h * 0.04 : 4, pic.h - 2);
   if (!g.went) {
     if (Math.abs(nx - t.ax) + Math.abs(ny - t.ay) <= 3) return;
-    if (!needStage()) { S.drag = null; $('room').classList.remove('dragging'); return; }      // not ready to move things yet
-    g.went = true;
+    const before = snap();
+    if (!needStage()) { S.drag = null; $('room').classList.remove('dragging'); render(); return; }      // not ready to move things yet
+    keep(before); rebuildBase(); g.went = true;
   }
   t.ax = nx; t.ay = ny; t.moved = Math.abs(t.ax - t.ax0) + Math.abs(t.ay - t.ay0) > 3 || t.copy;
   render();
 }
-function up() {
-  const g = S.drag; if (!g) return;
-  S.drag = null; $('room').classList.remove('dragging');
-  if (g.went) changed();
+function up(ev) {
+  const g = S.drag, press = S.press; S.press = null;
+  if (g) { S.drag = null; $('room').classList.remove('dragging'); if (g.went) changed(); else render(); return; }
+  if (!press || !ev || S.view !== 'room' || !S.pic || $('stage').hidden) return;
+  const p = ev.changedTouches ? ev.changedTouches[0] : ev;
+  if (!p || Math.abs(p.clientX - press.cx) + Math.abs(p.clientY - press.cy) > 10) return;         // the finger moved: that was a scroll, not a tap
+  const pic = S.pic, st = cur(), q = clamp(press.py | 0, 0, pic.h - 1) * pic.w + clamp(press.px | 0, 0, pic.w - 1);
+  S.sel = null; S.target = st.ids[q] && st.cover[q] > 80 ? String(st.ids[q]) : st.floor[q] ? 'floor' : 'walls';
+  renderAll();
+  if (S.target === 'walls') flash('That one cannot be picked by tapping. Type what you want instead, like “remove the window”.');
 }
 const canvas = $('room');
-canvas.addEventListener('mousedown', down); window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+canvas.addEventListener('mousedown', down); addEventListener('mousemove', move); addEventListener('mouseup', up);
 canvas.addEventListener('touchstart', down, { passive: false }); canvas.addEventListener('touchmove', move, { passive: false });
-canvas.addEventListener('touchend', up); canvas.addEventListener('touchcancel', up);
+canvas.addEventListener('touchend', up); canvas.addEventListener('touchcancel', () => { S.press = null; up(); });
 
-// ---------------------------------------------------------------- say what to change
-// Floors, the listed wall colors and taking out whole kinds of things are done on the spot.
-// Anything else is kept in the customer's own words and carried out by Make it real.
-function say(text) {
-  const done = [], later = [];
+// ---------------------------------------------------------------- tell it what to change
+function talk(who, text) {
+  const d = document.createElement('div'); d.className = who; d.textContent = text; $('talk').append(d);
+  while ($('talk').children.length > 8) $('talk').firstChild.remove();
+  return d;
+}
+// Floors, listed colors and taking out whole kinds of things are done on the spot. Anything else at all goes to
+// the AI in the customer's own words: it redraws the room, and that picture becomes the room.
+async function say(text) {
+  const pic = S.pic, before = snap(), done = [], later = [], soon = [];
   for (const raw of text.split(/,|;|\.|\band\b|\bthen\b|\balso\b/i).map((c) => c.trim()).filter((c) => c.length >= 3)) {
     const c = raw.toLowerCase();
-    const wallish = /\bwalls?\b|\bpaint/.test(c), floorish = /\bfloor|plank|board|hardwood|carpet|\btile/.test(c) || (!wallish && /\boak\b|walnut|slate/.test(c));
-    if (/\b(original|old) floor|floor back\b/.test(c)) { setFloor(''); done.push('original floor'); continue; }
-    if (floorish) {
-      const f = FLOOR_WORDS.find(([re]) => re.test(c));
-      if (f) { setFloor(f[1]); done.push(FLOORS[f[1]].label.toLowerCase() + ' floor'); continue; }
+    const where = /\bceiling\b/.test(c) ? '7' : /\btrim\b|baseboard|molding|moulding/.test(c) ? '8' : /\bdoors?\b/.test(c) ? '9' : /\b(this|that|accent) wall\b/.test(c) && /^[1-6]$/.test(S.target) ? S.target : /\bwalls?\b|\bpaint/.test(c) ? 'walls' : '';
+    const floorish = /\bfloor|plank|board|hardwood|carpet|\btile/.test(c) || (!where && /\boak\b|walnut|slate|marble|checker/.test(c));
+    if (/\b(original|old) floor|floor back\b/.test(c)) { S.floorKey = ''; done.push('floor as it was'); continue; }
+    if (floorish) { const f = FLOOR_WORDS.find(([re]) => re.test(c)); if (f) { S.floorKey = f[1]; done.push(FLOORS[f[1]].label.toLowerCase() + ' floor'); continue; } }
+    if (where && !/\b(remove|add|move|replace|bigger|smaller|wallpaper|panel|stripe)/.test(c) && (where === 'walls' || pic.surfaces.includes(+where))) {
+      const col = COLOR_WORDS.find(([re]) => re.test(c));
+      if (col) { if (where === 'walls') for (let id = 1; id <= 6; id++) delete S.paint[id]; S.paint[where] = col[1]; done.push(colorName(col[1]).toLowerCase() + ' ' + (where === 'walls' ? 'walls' : surfName(+where).toLowerCase())); continue; }
     }
-    if (wallish) {
-      const w = WALL_WORDS.find(([re]) => re.test(c));
-      if (w) { setWall(w[1]); done.push(wallName(w[1]).toLowerCase() + ' walls'); continue; }
-    }
-    if (/\b(remove|hide|take out|take down|get rid of|lose|no)\b/.test(c) && S.emptying === 'ready') {
+    const gone = /\bempty (the |this |my )?room\b/.test(c) ? pic.things.filter((t) => !t.copy && !t.hidden) : null;
+    if (gone || /\b(remove|hide|take out|take down|get rid of|lose|no)\b/.test(c)) {
       const all = /\b(everything|all the furniture|all furniture)\b/.test(c), k = THING_WORDS.find(([re]) => re.test(c));
-      const which = S.things.filter((t) => !t.copy && !t.hidden && (all || (k ? t.kind === k[1] : /\bfurniture\b/.test(c) && t.kind === 'furniture')));
-      if (which.length && needStage()) { for (const t of which) t.hidden = true; done.push(which.length === 1 ? which[0].label.toLowerCase() + ' removed' : which.length + ' things removed'); continue; }
+      const which = gone || pic.things.filter((t) => !t.copy && !t.hidden && (all || (k ? t.kind === k[1] : /\bfurniture\b/.test(c) && t.kind === 'furniture')));
+      const what = gone || all ? 'everything' : which.length === 1 ? which[0].label.toLowerCase() : which.length + ' things';
+      if (which.length && (S.staged || pic.emptying === 'ready')) { S.staged = true; for (const t of which) t.hidden = true; done.push(what + ' removed'); continue; }
+      if (which.length && pic.emptying !== 'failed') { soon.push({ what, which, raw }); continue; }       // the room is still being got ready
     }
-    if (/\bempty (the |this |my )?room\b/.test(c) && S.emptying === 'ready' && S.things.length && needStage()) { for (const t of S.things) if (!t.copy) t.hidden = true; done.push('room emptied'); continue; }
-    if (S.asked.length < 5) { S.asked.push(raw.replace(/\s+/g, ' ').slice(0, 120)); later.push(raw); }
+    later.push(raw);
   }
-  changed();
-  return ((done.length ? 'Done: ' + done.join(', ') + '. ' : '') + (later.length ? 'Added for Make it real: ' + later.map((l) => '“' + l + '”').join(', ') + '.' : '')) || 'Say something like “oak floor” or “move the lamp to the corner”.';
+  // Things the page can take out itself wait for the room to be ready. If the AI is redrawing the room anyway, it takes them out too.
+  if (later.length) for (const w of soon.splice(0)) later.push(w.raw);
+  const asks = later.slice(0, 5).map((l) => l.replace(/\s+/g, ' ').slice(0, 120));
+  if (!done.length && !asks.length && !soon.length) return talk('it', 'Say something like “oak floor”, “navy doors” or “add a plant by the window”.');
+  if (done.length) { keep(before); S.sel = null; changed(); }
+  const did = done.length ? 'Done: ' + done.join(', ') + '. ' : '';
+  if (soon.length) {
+    for (const w of soon) for (const t of w.which) if (!pic.queue.includes(t)) pic.queue.push(t);
+    emptyRoom(pic);
+    const list = soon.map((w) => w.what).join(' and ');
+    return talk('it', did + list[0].toUpperCase() + list.slice(1) + ' will be removed as soon as the room is ready, in about a minute.');
+  }
+  if (!asks.length) return talk('it', did + 'Undo takes it back.');
+  for (const l of asks) if (S.asked.length < 5) S.asked.push(l);
+  renderAll();
+  const line = talk('it', did + 'Asking the AI to ' + asks.join(', and ') + '. A minute or two…');
+  const ok = await finish();
+  line.textContent = did + (ok ? 'The AI redrew the room: ' + asks.join(', ') + '. Undo takes it back.' : 'The AI could not do that just now. Your request is kept as a change, so Make it real will try again.');
 }
 $('sayForm').onsubmit = (e) => {
   e.preventDefault();
-  const text = $('sayText').value.trim(); if (!text) return;
-  $('sayNote').textContent = say(text); $('sayText').value = '';
+  const text = $('sayText').value.trim(); if (!text || S.busy) return;
+  $('sayText').value = ''; talk('me', text); say(text);
 };
 
 // ---------------------------------------------------------------- one thing in 3D
@@ -828,17 +1064,17 @@ function loadViewer() {
   return viewerScript;
 }
 $('make3d').onclick = async () => {
-  const t = S.sel; if (!t || S.busy) return;
+  const t = S.sel, pic = S.pic; if (!t || S.busy) return;
   const of = t.source || t;
   S.busy = true; note('pickedMsg', ''); $('make3d').disabled = true; $('make3d').textContent = 'Building the 3D model…';
   try {
-    // the thing's outline, the size of the photo: white where it is
-    const m = document.createElement('canvas'); m.width = S.w; m.height = S.h;
-    const mx = m.getContext('2d'); mx.fillStyle = '#000'; mx.fillRect(0, 0, S.w, S.h);
+    // the thing's outline, the size of the picture: white where it is
+    const m = document.createElement('canvas'); m.width = pic.w; m.height = pic.h;
+    const mx = m.getContext('2d'); mx.fillStyle = '#000'; mx.fillRect(0, 0, pic.w, pic.h);
     const cut = of.cutout.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, of.cutout.width, of.cutout.height), white = new ImageData(cut.width, cut.height);
     for (let k = 0; k < cut.data.length; k += 4) { const on = cut.data[k + 3] > 127 ? 255 : 0; white.data[k] = white.data[k + 1] = white.data[k + 2] = on; white.data[k + 3] = 255; }
     mx.putImageData(white, of.box[0], of.box[1]);
-    const d = await call('lab/3d', { photo: S.origCanvas.toDataURL('image/jpeg', 0.92), mask: m.toDataURL('image/png'), name: of.name });
+    const d = await call('lab/3d', { photo: pic.canvas.toDataURL('image/jpeg', 0.92), mask: m.toDataURL('image/png'), name: of.name });
     log('3D model of ' + of.label, d._seconds, d.units);
     await loadViewer();
     const raw = atob(d.glb.split(',')[1]), bytes = new Uint8Array(raw.length);
@@ -851,13 +1087,14 @@ $('make3d').onclick = async () => {
     $('viewerHost').replaceChildren(viewer); note('viewerMsg', ''); $('viewerCard').hidden = false;
     $('viewerCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (err) { note('pickedMsg', err.message); }
-  finally { S.busy = false; $('make3d').disabled = false; $('make3d').textContent = 'Turn into 3D · about 2¢'; renderTags(); }
+  finally { S.busy = false; $('make3d').disabled = false; $('make3d').textContent = 'Turn into 3D · about 2¢'; renderTags(); render(); }
 };
 $('closeViewer').onclick = () => { $('viewerCard').hidden = true; };
 $('useAngle').onclick = async () => {
-  const t = viewerFor; if (!viewer || !t) return;
+  const t = viewerFor; if (!viewer || !t || !S.pic.things.includes(t)) return;
   try {
-    if (!needStage()) throw Error('Still getting the room ready to move things. Try again in a few seconds.');
+    const before = snap();
+    if (!needStage()) throw Error('Still getting the room ready to move things. Try again in a minute.');
     const blob = await viewer.toBlob({ mimeType: 'image/png', idealAspect: false }), url = URL.createObjectURL(blob), im = await loadImage(url);
     URL.revokeObjectURL(url);
     const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
@@ -867,53 +1104,75 @@ $('useAngle').onclick = async () => {
     if (x1 < x0) throw Error('That view came back empty. Turn the model a little and try again.');
     const crop = document.createElement('canvas'); crop.width = x1 - x0 + 1; crop.height = y1 - y0 + 1;
     crop.getContext('2d').drawImage(c, x0, y0, crop.width, crop.height, 0, 0, crop.width, crop.height);
-    t.sprite = crop; t.fit = t.cutout.height / crop.height;            // same height in the room as the cut-out had
+    keep(before); t.sprite = crop; t.fit = t.cutout.height / crop.height;            // same height in the room as the cut-out had
     S.sel = t; changed(); scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) { settle(); note('viewerMsg', err.message || 'That view could not be used.'); }
 };
-$('cutoutBtn').onclick = () => { const t = S.sel; t.sprite = t.cutout; t.fit = 1; changed(); };
+$('cutoutBtn').onclick = () => act(() => { const t = S.sel; t.sprite = t.cutout; t.fit = 1; });
 
-// ---------------------------------------------------------------- make it real, looks, share
-$('finishBtn').onclick = async () => {
-  const list = tags(); if (S.busy || !list.length) return;
-  S.busy = true; note('finishMsg', ''); $('finishBtn').disabled = true; $('finishBtn').textContent = 'Rendering. This can take a minute…';
-  const sig = S.sig;
+// ---------------------------------------------------------------- make it real
+// What the picture holds, for the price: what earlier renders put into it plus what is changed now.
+function lookSpec() {
+  const colors = Object.assign({}, S.spec.colors);
+  if (S.paint.walls) { for (const w of Object.keys(colors)) if (/^Wall/.test(w)) delete colors[w]; colors.Walls = { name: colorName(S.paint.walls), hex: S.paint.walls }; }
+  for (const [k, hex] of Object.entries(S.paint)) if (k !== 'walls') colors[surfName(+k)] = { name: colorName(hex), hex };
+  return { colors, floor: S.floorKey || S.spec.floor };
+}
+// The AI redraws the room with every change in it. That picture is then read like a new photo and becomes the
+// room, so the next change builds on it. Undo goes back to the picture before.
+async function finish() {
+  const list = tags(); if (S.busy || !list.length) return false;
+  S.busy = true; note('finishMsg', ''); S.sel = null; S.view = 'room'; renderAll();
+  const b = $('finishBtn'); b.disabled = true; b.textContent = 'The AI is redrawing the room. A minute or two…';
+  const pic = S.pic, label = list.map((g) => g.text).join(', ');
+  let shot = null, seconds = 0, ok = false;
   try {
-    const c = document.createElement('canvas'); c.width = S.w; c.height = S.h; draw(c.getContext('2d'), false);
+    const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
     const d = await call('lab/finish', { photo: c.toDataURL('image/jpeg', 0.92), changes: list.filter((g) => !g.said).map((g) => g.text), requests: list.filter((g) => g.said).map((g) => g.said) });
-    const img = await loadImage(d.photo);
-    S.looks.push({ img, label: list.map((g) => g.text).join(', '), seconds: d._seconds });
-    if (S.looks.length > 3) S.looks.shift();
-    S.look = S.looks.length - 1; S.view = 'look'; S.sel = null; S.lastSig = sig;
-    log('Made it real', d._seconds, d.units);
+    shot = d.photo; seconds = d._seconds; log('Made it real', d._seconds, d.units);
     const sc = score(); sc.times.push(Math.round(d._seconds * 10) / 10); sc.times = sc.times.slice(-30); saveScore(sc);
-    scrollTo({ top: 0, behavior: 'smooth' });
-  } catch (err) { note('finishMsg', err.message); }
-  finally { S.busy = false; renderAll(); }
-};
+    b.textContent = 'Reading the new picture…';
+    const seg = await callWhenFree('segment', { photo: shot });
+    log('Read the new picture', seg._seconds, segUnits(seg));
+    const next = await readPicture(seg, true), img = await loadImage(seg.photo);
+    keep();                                           // Undo: back to the picture before, with these changes still waiting
+    S.spec = lookSpec(); use(next);
+    S.looks.push({ img, label, seconds }); if (S.looks.length > 4) S.looks.shift();
+    S.look = -1; ok = true;
+  } catch (err) {
+    if (shot) {                                       // the picture was made but could not be read back: keep it to look at
+      try { S.looks.push({ img: await loadImage(shot), label, seconds }); if (S.looks.length > 4) S.looks.shift(); S.look = S.looks.length - 1; S.view = 'look'; } catch (e) { /* not a picture */ }
+      note('finishMsg', 'The new picture is under Your looks, but it could not be opened for more changes (' + err.message + ') Your changes are still here to try again.');
+    } else note('finishMsg', err.message);
+  } finally { S.busy = false; renderAll(); }
+  if (ok) scrollTo({ top: 0, behavior: 'smooth' });
+  return ok;
+}
+$('finishBtn').onclick = finish;
 function renderLooks() {
   const host = $('lookList'); host.replaceChildren(); $('looksCard').hidden = !S.looks.length;
   S.looks.forEach((l, i) => {
     const f = document.createElement('figure'), im = document.createElement('img'), c = document.createElement('figcaption'), x = document.createElement('button');
-    f.className = i === S.look && S.view !== 'arranged' ? 'on' : ''; im.src = l.img.src; im.alt = 'Look ' + (i + 1) + ': ' + l.label; c.textContent = l.label;
+    f.className = i === S.look && S.view === 'look' ? 'on' : ''; im.src = l.img.src; im.alt = 'Look ' + (i + 1) + ': ' + l.label; c.textContent = l.label;
     im.onclick = () => { S.look = i; S.view = 'look'; S.sel = null; renderAll(); scrollTo({ top: 0, behavior: 'smooth' }); };
     x.type = 'button'; x.className = 'drop'; x.textContent = '×'; x.setAttribute('aria-label', 'Delete look ' + (i + 1));
-    x.onclick = () => { S.looks.splice(i, 1); S.look = Math.min(S.look, S.looks.length - 1); if (!S.looks.length) S.view = 'arranged'; renderAll(); };
+    x.onclick = () => { S.looks.splice(i, 1); S.look = -1; if (S.view === 'look') S.view = 'room'; renderAll(); };
     f.append(im, x, c); host.append(f);
   });
 }
-// The look as a picture to send: the room, with a strip saying it is an AI preview.
-function lookPicture() {
-  const look = S.looks[S.look], strip = Math.max(30, Math.round(S.h * 0.055)), c = document.createElement('canvas'); c.width = S.w; c.height = S.h + strip;
-  const x = c.getContext('2d'); x.drawImage(look.img, 0, 0, S.w, S.h);
-  x.fillStyle = '#1D2A26'; x.fillRect(0, S.h, S.w, strip);
+// The room as a picture to send, with a strip saying what it is.
+function roomPicture() {
+  const pic = S.pic, look = S.view === 'look' ? S.looks[S.look] : null, strip = Math.max(30, Math.round(pic.h * 0.055)), c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h + strip;
+  const x = c.getContext('2d');
+  if (look) x.drawImage(look.img, 0, 0, pic.w, pic.h); else { const r = document.createElement('canvas'); r.width = pic.w; r.height = pic.h; draw(r.getContext('2d'), false); x.drawImage(r, 0, 0); }
+  x.fillStyle = '#1D2A26'; x.fillRect(0, pic.h, pic.w, strip);
   x.fillStyle = '#fff'; x.font = '600 ' + Math.round(strip * 0.42) + 'px Inter, system-ui, sans-serif'; x.textBaseline = 'middle';
-  x.fillText('AI preview of this room · paint studio', strip * 0.5, S.h + strip / 2 + 1);
+  x.fillText((look || pic.baked ? 'AI preview of this room' : 'Preview of this room') + ' · paint studio', strip * 0.5, pic.h + strip / 2 + 1);
   return c;
 }
 $('shareBtn').onclick = async () => {
-  if (!S.looks[S.look]) return;
-  const blob = await new Promise((ok) => lookPicture().toBlob(ok, 'image/jpeg', 0.9)), file = new File([blob], 'room-look.jpg', { type: 'image/jpeg' });
+  if (!S.pic) return;
+  const blob = await new Promise((ok) => roomPicture().toBlob(ok, 'image/jpeg', 0.9)), file = new File([blob], 'room-look.jpg', { type: 'image/jpeg' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'A new look for this room' }); return; }
   } catch (err) { if (err && err.name === 'AbortError') return; }
@@ -925,32 +1184,36 @@ $('shareBtn').onclick = async () => {
 const lightOf = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.2126 * (n >> 16 & 255) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255; };
 const to5 = (v) => Math.round(v / 5) * 5;
 function priced() {
-  const sc = S.scan && typeof S.scan === 'object' ? S.scan : null;
+  const sc = S.scan && typeof S.scan === 'object' ? S.scan : null, spec = lookSpec(), where = Object.keys(spec.colors);
   const z = sc ? { L: sc.length_ft, W: sc.width_ft, H: sc.ceiling_ft, D: sc.doors, V: sc.windows } : ROUGH;
-  const d = Object.assign({ extra: 0, notchWidth: 0, notchDepth: 0, verified: false }, z), out = { d, sized: !!sc, paint: null, floor: null };
+  const d = Object.assign({ extra: 0, notchWidth: 0, notchDepth: 0, verified: false }, z), out = { d, sized: !!sc, spec, paint: null, floor: null };
   if (sc && sc.size_confidence === 'high') d.spread = 0.12;
-  if (S.wall) {
-    const scope = { walls: true, ceiling: false, trim: false, doors: false, move: false, supply: false, primer: !!sc && sc.wall_tone === 'dark' && lightOf(S.wall) > 0.5 };
-    out.paint = { scope, est: estimate(d, scope, loadRates(), 55), name: wallName(S.wall) };
+  const walls = where.filter((w) => /^Wall/.test(w));
+  if (where.length) {
+    const scope = { walls: walls.length > 0, ceiling: where.includes('Ceiling'), trim: where.includes('Trim'), doors: where.includes('Doors'), move: false, supply: false,
+                    primer: !!sc && sc.wall_tone === 'dark' && walls.some((w) => lightOf(spec.colors[w].hex) > 0.5) };
+    const parts = [scope.walls && 'walls', scope.ceiling && 'ceiling', scope.trim && 'trim', scope.doors && 'doors'].filter(Boolean);
+    out.paint = { scope, est: estimate(d, scope, loadRates(), 55), parts, names: [...new Set(where.map((w) => spec.colors[w].name))] };
   }
-  if (S.floorKey) {
-    const spec = FLOORS[S.floorKey], area = Math.round(z.L * z.W), mid = area * 1.1 * spec.rate;        // a tenth extra for cuts and waste
-    out.floor = { label: spec.label, area, range: [to5(mid * 0.8), to5(mid * 1.2)] };
+  if (spec.floor) {
+    const f = FLOORS[spec.floor], area = Math.round(z.L * z.W), mid = area * 1.1 * f.rate;        // a tenth extra for cuts and waste
+    out.floor = { label: f.label, area, range: [to5(mid * 0.8), to5(mid * 1.2)] };
   }
   return out;
 }
 function renderPrice() {
+  if (!S.pic) return;
   const p = priced(), host = $('priceLines'); host.replaceChildren();
   const line = (title, sub, range) => { const row = document.createElement('div'), a = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'); row.className = 'priceline'; a.textContent = title; s.textContent = sub; a.append(s); b.textContent = money(range[0]) + ' – ' + money(range[1]); row.append(a, b); host.append(row); };
-  if (p.paint) line('Paint the walls', p.paint.name + (p.paint.scope.primer ? ', with a primer coat over the dark walls' : '') + ', two coats', p.paint.est.range);
+  if (p.paint) line('Paint the ' + p.paint.parts.join(', ').replace(/, ([^,]*)$/, ' and $1'), p.paint.names.join(', ') + (p.paint.scope.primer ? ', with a primer coat over the dark walls' : '') + ', two coats', p.paint.est.range);
   if (p.floor) line('New floor', p.floor.label + ' look, about ' + p.floor.area + ' sq ft installed', p.floor.range);
   const z = p.d, size = 'about ' + z.L + ' × ' + z.W + ' ft with a ' + z.H + ' ft ceiling';
-  $('priceNote').textContent = !p.paint && !p.floor ? 'Pick a wall color or a floor to see what it could cost.'
+  $('priceNote').textContent = !p.paint && !p.floor ? 'Pick a color or a floor to see what it could cost.'
     : (S.scan === 'running' ? 'Sizing your room from the photo. Until then this uses a mid-size room, ' + size + '. '
       : p.sized ? 'Sized from your photo: ' + size + '. An AI guess, so a pro confirms it. '
       : 'Based on a mid-size room, ' + size + '. ') + 'Estimates at sample rates, not quotes.';
   $('proBtn').disabled = !p.paint;
-  $('proNote').textContent = p.paint ? '' : p.floor ? 'Painters are the first trade here. Pick a wall color too and this can go to painters; flooring installers come later.' : '';
+  $('proNote').textContent = p.paint ? '' : p.floor ? 'Painters are the first trade here. Pick a paint color too and this can go to painters; flooring installers come later.' : '';
 }
 
 // ---------------------------------------------------------------- hand this look to painters
@@ -1013,25 +1276,24 @@ function renderPick() {
 }
 $('contactForm').onsubmit = async (e) => {
   e.preventDefault();
-  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced();
-  if (!p.paint) return note('contactMsg', 'Pick a wall color first, so there is a painting price to confirm.');
+  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic;
+  if (!p.paint) return note('contactMsg', 'Pick a paint color first, so there is a painting price to confirm.');
   if (!first) return note('contactMsg', 'Add your first name.');
   if (!town) return note('contactMsg', 'Add your town.');
   if (!phone && !email) return note('contactMsg', 'Add a phone number or an email, so the painter you choose can reach you.');
   if (!$('cAgree').checked) return note('contactMsg', 'Tick the box to send your project to the painters you picked.');
   note('contactMsg', ''); $('contactSend').disabled = true; $('contactSend').textContent = 'Sending';
   try {
-    // The picture they send: the look as made real if there is one for this arrangement, or the arrangement as drawn.
-    const look = S.looks[S.look] && S.sig === S.lastSig ? S.looks[S.look] : null, c = document.createElement('canvas'); c.width = S.w; c.height = S.h;
-    if (look) c.getContext('2d').drawImage(look.img, 0, 0, S.w, S.h); else draw(c.getContext('2d'), false);
-    const est = p.paint.est, wants = [];
+    // The picture they send is the room as it stands now, and the photo it started from.
+    const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
+    const est = p.paint.est, wants = [], rearranged = pic.baked || tags().some((g) => g.said || /( moved| removed| turned)$|^Added /.test(g.text));
     if (p.floor) wants.push('New flooring: ' + p.floor.label + ' look, about ' + p.floor.area + ' sq ft (AI estimate ' + money(p.floor.range[0]) + ' to ' + money(p.floor.range[1]) + ')');
-    if (tags().some((g) => !g.said && /( moved| removed| turned)$|^Added /.test(g.text))) wants.push('The picture shows things rearranged the way they would like the room');
+    if (rearranged) wants.push('The picture shows the room the way they would like it, which may include things moved, added or taken out');
     const d = await call('match/jobs', { zip: M.zip, first_name: first, town, phone, email, agree: true,
       painters: M.picked.filter((k) => k[0] === 'p').map((k) => +k.slice(1)), places: M.picked.filter((k) => k[0] === 'g').map((k) => k.slice(1)),
-      photos: [{ painted: c.toDataURL('image/jpeg', 0.82), before: S.origCanvas.toDataURL('image/jpeg', 0.82) }],
+      photos: [{ painted: c.toDataURL('image/jpeg', 0.82), before: S.first.toDataURL('image/jpeg', 0.82) }],
       job: { dimensions: Object.assign({}, p.d, { P: est.P, A: est.A, C: est.C, T: est.T }), scope: p.paint.scope, sheen: 'Eggshell', price: est.price.total, range: est.range,
-             colors: [{ where: 'Walls', name: p.paint.name, hex: S.wall }], size_source: p.sized ? 'photos' : 'rough', noticed: [], wants, preview: look ? 'ai' : 'paint' } });
+             colors: Object.entries(p.spec.colors).map(([where, col]) => ({ where, name: col.name, hex: col.hex })), size_source: p.sized ? 'photos' : 'rough', noticed: [], wants, preview: pic.baked ? 'ai' : 'paint' } });
     try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
     location.href = 'status.html#' + d.token;
   } catch (err) { renderPick(); note('contactMsg', err.status === 413 ? 'Your picture is too large to send.' : err.status === 503 ? 'Painters are not connected yet. Check back soon.' : err.message); }

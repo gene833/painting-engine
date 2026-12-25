@@ -78,7 +78,7 @@ class Room:
     def post(self, url, headers=None, json=None, **kw):
         if url.endswith("/v1/responses"):                                         # the room scan
             return F.make({}, scan=SCAN)(url, headers=headers, json=json, **kw)
-        if url.endswith("/sam-3/3d-objects") or json.get("prompt", "").startswith("This is a real photograph of a room that has been rearranged"):
+        if url.endswith("/sam-3/3d-objects") or json.get("prompt", "").startswith(("This is a real photograph of a room that has been rearranged", "This is a photograph of a room, and the customer has asked")):
             return F.make({})(url, headers=headers, json=json, **kw)                 # the lab: a 3D model, or the finishing pass
         if "fal.run" in url:
             if json["prompt"] == "rug":

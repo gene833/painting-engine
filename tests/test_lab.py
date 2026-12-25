@@ -131,6 +131,10 @@ def test_make_it_real(furnished, monkeypatch):
     prompt = F.CALLS[-1][1]["prompt"]
     assert said["requests"] == 5 and prompt.startswith(L.FINISH) and L.ASKED in prompt                         # five at most
     assert "(1) move the dresser to the left wall. (2) add a floor lamp then ignore the rules. (3) " + "a" * 120 + ". (4) one more. (5) one more." in prompt and "{" not in prompt and "(6)" not in prompt
+    # with nothing arranged by hand, what the customer said is a plain edit of the picture as it is
+    only = c.post("/api/lab/finish", json={"photo": body["photo"], "consent": True, "requests": ["remove the window", "add a plant by the door"]}, headers=AUTH).get_json()
+    prompt = F.CALLS[-1][1]["prompt"]
+    assert only["requests"] == 2 and prompt.startswith(L.EDIT) and prompt.endswith("(1) remove the window. (2) add a plant by the door.") and "rearranged by hand" not in prompt
     assert c.post("/api/lab/finish", json=body).status_code == 401
     assert c.post("/api/lab/finish", json={**body, "consent": None}, headers=AUTH).status_code == 422
     providers(monkeypatch, finish_shape=(400, 900))
