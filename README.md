@@ -193,6 +193,20 @@ all work with no photo, no code and no AI call; "Make it real", typed requests t
 draw, 3D and sending to a pro say they work on the customer's own photo and lead back to the
 door. Use only a photo you have the right to show publicly.
 
+**It opens made over.** The room opens on the first of three ready-made looks picked for it
+(`IDEAS` and `pickIdeas()` in `index.html`): a wall color and a floor from our own colors and
+floors, one of them with a second color on the biggest wall. Trim and ceiling are left alone.
+A look that would leave the walls much as they are is passed over (white is not offered for
+walls that are white already). "Looks for your room" shows the customer's photo ("As it is")
+and the three looks; a tap switches, as one step to undo. The look the room opened on is where
+they start, not a change to undo. The line under the picture names the look ("Look 1 of 3:
+Calm sage") until they change something of their own.
+
+**On a phone, three tabs.** The tools sit behind a bar at the very bottom, one at a time:
+Looks (the ready-made looks and the pictures the AI has made), Colors & floor, and Ask (say it
+in words). "Make it real" and "See my price" stay just above the bar. A tap on a wall or the
+floor in the picture goes to Colors & floor. With a mouse all the tools are on the page at once.
+
 Then the room:
 
 1. **The room opens fast.** As soon as walls, floor and things are found, the room is shown on
@@ -329,7 +343,7 @@ python tests/run_local.py          # whole app on http://localhost:8765 with sta
 python tests/browser_flow.py       # optional: taps through the earlier paint-only flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
-python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait and its tour, parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real, the price, pros by trade, the sample room)
+python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait and its tour, the ready-made looks, the tabs, parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real, the price, pros by trade, the sample room)
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the
