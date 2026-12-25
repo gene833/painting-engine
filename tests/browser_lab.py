@@ -152,6 +152,7 @@ async def phone(b):
     await redo(); await redo(); assert await pg.evaluate("[S.floorKey, R.length]") == ["ebony", 1]
     await pg.locator("#choiceRoll [data-floor=oak]").click()                                                     # a new change ends what Redo could bring back
     assert await pg.evaluate("[S.floorKey, R.length]") == ["oak", 0] and await pg.locator("#redoBtn").is_disabled()
+    assert await pg.evaluate("[asking(), askKind('move')]") == [["old", "stairs", "move"], "Flooring"]            # a floor alone: the flooring questions only
     for _ in range(3):
         await undo()
     assert await pg.evaluate("[S.floorKey, H.length, T.diff('floor')[0]]") == ["", 0, 0]
@@ -192,6 +193,12 @@ async def phone(b):
     assert await tags() == ["Cream walls", "Wall 2: blue", "Ceiling: sage", "Trim: black", "Doors: clay"]
     price = await pg.inner_text("#priceLines")
     assert "Paint the walls, ceiling, trim and doors" in price and "Cream" in price and "Blue" in price
+    # paint alone: the two painting questions, on a screen of their own; the × goes back to the room
+    assert await pg.evaluate("[asking(), askKind('move')]") == [["supply", "move"], "Painting"]
+    await pg.click("#priceBtn")
+    assert await pg.evaluate("['askCount', 'askKind', 'askTitle'].map(id => document.getElementById(id).textContent)") == ["1 of 2", "Painting", "Who buys the paint?"]
+    await pg.click("#askBack")
+    assert await pg.evaluate("[S.step, document.documentElement.classList.contains('asking')]") == ["design", False] and not await pg.locator("#askCard").is_visible()
     # the floor is picked the same way, and the roll turns into floors
     await tap(await pg.evaluate("T.inside('floor')"))
     assert await pg.evaluate("[S.target, T.part()]") == ["floor", "Floor"]
@@ -406,20 +413,34 @@ async def phone(b):
     await pg.locator("#lookList img").first.click(); assert await pg.evaluate("S.view") == "look"
     await pg.locator("[data-view=room]").click(); assert await pg.evaluate("S.view") == "room"
 
-    # the price comes at the end: See my price, a few questions a photo cannot answer, then the price by trade with a total
+    # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
     assert not await pg.locator("#priceCard").is_visible() and await pg.locator("#priceBtn").is_enabled()
     await pg.click("#priceBtn")
     assert await pg.evaluate("S.step") == "ask" and await pg.locator("#askCard").is_visible()
-    assert await pg.evaluate("['changeCard', 'chatCard', 'actionBar', 'priceCard', 'looksCard'].map(id => document.getElementById(id).hidden)") == [True, True, True, True, True]
-    assert await pg.evaluate("[...document.querySelectorAll('#askList .ask > span')].map(e => e.textContent)") == ["Who moves the furniture?", "Who buys the paint?", "Is there an old floor to take out?", "Any stairs to cover too?"]
-    assert await pg.locator("#askGo").is_disabled()                                                              # every question gets an answer first
-    ans = lambda q, v: pg.locator("#askList [data-q=%s][data-value='%s']" % (q, v)).click()
-    await ans("move", "me"); await ans("supply", "pro"); await ans("old", "none")
-    assert await pg.locator("#askGo").is_disabled() and not await pg.locator("#tagList").is_visible()
-    await pg.evaluate("scrollTo(0, 0)"); await pg.wait_for_timeout(250); await shot("lab-10b-questions")
-    await ans("stairs", "0"); await pg.click("#askGo")
-    assert await pg.evaluate("S.step") == "price" and await pg.locator("#priceCard").is_visible() and not await pg.locator("#askCard").is_visible()
+    asked = lambda: pg.evaluate("['askCount', 'askKind', 'askTitle', 'askGo'].map(id => document.getElementById(id).textContent).concat(document.getElementById('askGo').disabled)")
+    assert await asked() == ["1 of 4", "Painting", "Who buys the paint?", "Next", True]                           # paint and a floor: four questions, the painting one first
+    assert await pg.evaluate("(() => { const r = document.getElementById('askCard').getBoundingClientRect(); return [r.left, r.top, r.width >= innerWidth, r.height >= innerHeight, getComputedStyle(document.documentElement).overflowY]; })()") == [0, 0, True, True, "hidden"]
+    assert await pg.evaluate("[...document.querySelectorAll('#askList .opt')].map(b => [b.dataset.value, b.offsetHeight >= 64, b.offsetWidth > innerWidth - 60])") == [["pro", True, True], ["me", True, True]]
+    assert await pg.evaluate("getComputedStyle(document.getElementById('askPrev')).visibility") == "hidden"     # nothing to go back to yet
+
+    async def ans(q, v):
+        await pg.wait_for_selector("#askList[data-q=%s]" % q); await pg.locator("#askList [data-value='%s']" % v).click()
+    await ans("supply", "pro")                                                                                   # a tap keeps the answer and moves on by itself
+    await pg.wait_for_function("document.getElementById('askCount').textContent === '2 of 4'")
+    assert await asked() == ["2 of 4", "Flooring", "Is there an old floor to take out?", "Next", True]
+    await pg.wait_for_timeout(300); await shot("lab-10b-questions")
+    await pg.click("#askPrev")                                                                                   # back a question: its answer is still marked, and Next goes on
+    assert await asked() == ["1 of 4", "Painting", "Who buys the paint?", "Next", False]
+    assert await pg.evaluate("[...document.querySelectorAll('#askList [aria-checked=true]')].map(b => b.dataset.value)") == ["pro"]
+    await pg.click("#askGo")
+    await ans("old", "none"); await ans("stairs", "0")
+    await pg.wait_for_function("document.getElementById('askCount').textContent === '4 of 4'")
+    assert await asked() == ["4 of 4", "Painting and flooring", "Who moves the furniture?", "Show my price", True]
+    await ans("move", "me")                                                                                      # the last answer leads straight to the price
+    await pg.wait_for_function("S.step === 'price'")
+    assert await pg.locator("#priceCard").is_visible() and not await pg.locator("#askCard").is_visible() and not await pg.locator("#tagList").is_visible()
+    assert await pg.evaluate("document.documentElement.classList.contains('asking')") is False
     price = await pg.inner_text("#priceCard")
     assert "Paint the walls, ceiling, trim and doors" in price and "New floor" in price and "Walnut hardwood, about 168 sq ft" in price and "Sized from your photo: about 14 × 12 ft" in price
     assert "Total" in price and price.count("$") == 6 and "Taking out" not in price and "Stairs" not in price
@@ -430,10 +451,11 @@ async def phone(b):
     await tap(await pg.evaluate("T.center('Furniture 1')")); await tap(await pg.evaluate("T.inside(9)"))
     assert await pg.evaluate("[S.sel.length, S.target]") == [0, target] and await pg.locator("#undoBtn").is_disabled()
     assert await pg.evaluate("[...document.querySelectorAll('#tagList button')].every(b => b.disabled)")
-    # the answers move the price: the old carpet comes out, a flight of stairs is added, the painter moves the furniture and the customer buys the paint
+    # the answers move the price: the customer buys the paint, the old carpet comes out, a flight of stairs is added and the crew moves the furniture
     await pg.click("#askAgain")
-    assert await pg.evaluate("[...document.querySelectorAll('#askList [aria-pressed=true]')].map(b => b.dataset.q + '=' + b.dataset.value)") == ["move=me", "supply=pro", "old=none", "stairs=0"]
-    await ans("old", "carpet"); await ans("stairs", "1"); await ans("move", "pro"); await ans("supply", "me"); await pg.click("#askGo")
+    assert await asked() == ["1 of 4", "Painting", "Who buys the paint?", "Next", False]                          # from the first question, each answer still marked
+    await ans("supply", "me"); await ans("old", "carpet"); await ans("stairs", "1"); await ans("move", "pro")
+    await pg.wait_for_function("S.step === 'price'")
     price = await pg.inner_text("#priceCard")
     assert "Taking out the old carpet" in price and "about 168 sq ft, hauled away" in price and "about 13 steps in the same hardwood" in price and price.count("$") == 10
     assert "you buy the paint" in price and "the painter moves the furniture" in price and "Moving the furniture" not in price
@@ -441,11 +463,11 @@ async def phone(b):
     assert more[2] is True and more[3] is True and more[4] == [[120, 270], [1300, 3250]], more                    # 168 sq ft at $0.70 to $1.60; 13 steps at $100 to $250
     assert more[0][0] == more[1][0] + base[2][0] + 1420 and more[0][1] == more[1][1] + base[2][1] + 3520
     await pg.evaluate("scrollTo(0, 0)"); await pg.wait_for_timeout(250); await shot("lab-11-price")
-    # Back to the room returns to the tools; the answers are remembered for next time
+    # Back to the room returns to the tools; with every answer given, See my price then goes straight to the price
     await pg.click("#priceBack")
     assert await pg.evaluate("S.step") == "design" and await pg.locator("#changeCard").is_visible() and await pg.locator("#actionBar").is_visible() and not await pg.locator("#priceCard").is_visible()
-    await pg.click("#priceBtn"); assert await pg.locator("#askGo").is_enabled()
-    await pg.click("#askGo")
+    await pg.click("#priceBtn")
+    assert await pg.evaluate("S.step") == "price" and await pg.locator("#priceCard").is_visible()
     await pg.click("#proBtn"); await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     await pg.locator("#googleList .pickrow").first.click()
@@ -498,6 +520,17 @@ async def desktop(b):
     assert await pg.evaluate("T.tags()") == ["Ceiling: sky"] and await pg.locator("#redoBtn").is_disabled()
     await pg.keyboard.press("Control+z"); await pg.keyboard.press("Control+y")
     assert await pg.evaluate("T.tags()") == ["Ceiling: sky"]
+    # with a mouse the questions are a panel over the page; a tap answers and moves on; Esc closes it and keeps the answer
+    await pg.click("#priceBtn")
+    assert await pg.evaluate("(() => { const r = document.querySelector('#askCard .panel').getBoundingClientRect(); return [Math.round(r.width), r.left > 300, r.top > 40]; })()") == [560, True, True]
+    assert await pg.evaluate("['askCount', 'askKind', 'askTitle'].map(id => document.getElementById(id).textContent)") == ["1 of 2", "Painting", "Who buys the paint?"]
+    await pg.locator("#askList [data-value=pro]").click()
+    await pg.wait_for_function("document.getElementById('askCount').textContent === '2 of 2'")
+    assert await pg.evaluate("['askKind', 'askTitle', 'askGo'].map(id => document.getElementById(id).textContent)") == ["Painting", "Who moves the furniture?", "Show my price"]
+    if SHOTS:
+        await pg.wait_for_timeout(300); await pg.screenshot(path=os.path.join(SHOTS, "lab-8b-desktop-questions.png"))
+    await pg.keyboard.press("Escape")
+    assert await pg.evaluate("[S.step, S.ans.supply]") == ["design", "pro"] and not await pg.locator("#askCard").is_visible()
     await pg.click("#undoBtn")
     assert "Undo" in await pg.inner_text("#undoBtn") and "Redo" in await pg.inner_text("#redoBtn")              # with their words, where there is room
     await pg.locator("#partList [data-part=floor]").click()
