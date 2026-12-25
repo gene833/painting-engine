@@ -153,6 +153,7 @@ async def phone(b):
     await pg.locator("#choiceRoll [data-floor=oak]").click()                                                     # a new change ends what Redo could bring back
     assert await pg.evaluate("[S.floorKey, R.length]") == ["oak", 0] and await pg.locator("#redoBtn").is_disabled()
     assert await pg.evaluate("[asking(), askKind('move')]") == [["old", "stairs", "move"], "Flooring"]            # a floor alone: the flooring questions only
+    assert await pg.evaluate("tradeOf(priced())") == "flooring" and await pg.evaluate("document.getElementById('proBtn').textContent") == "Get this confirmed by a local flooring company"
     for _ in range(3):
         await undo()
     assert await pg.evaluate("[S.floorKey, H.length, T.diff('floor')[0]]") == ["", 0, 0]
@@ -195,6 +196,7 @@ async def phone(b):
     assert "Paint the walls, ceiling, trim and doors" in price and "Cream" in price and "Blue" in price
     # paint alone: the two painting questions, on a screen of their own; the × goes back to the room
     assert await pg.evaluate("[asking(), askKind('move')]") == [["supply", "move"], "Painting"]
+    assert await pg.evaluate("tradeOf(priced())") == "painter" and await pg.evaluate("document.getElementById('proBtn').textContent") == "Get this confirmed by a local painter"
     await pg.click("#priceBtn")
     assert await pg.evaluate("['askCount', 'askKind', 'askTitle'].map(id => document.getElementById(id).textContent)") == ["1 of 2", "Painting", "Who buys the paint?"]
     await pg.click("#askBack")
@@ -420,6 +422,7 @@ async def phone(b):
     assert await pg.evaluate("S.step") == "ask" and await pg.locator("#askCard").is_visible()
     asked = lambda: pg.evaluate("['askCount', 'askKind', 'askTitle', 'askGo'].map(id => document.getElementById(id).textContent).concat(document.getElementById('askGo').disabled)")
     assert await asked() == ["1 of 4", "Painting", "Who buys the paint?", "Next", True]                           # paint and a floor: four questions, the painting one first
+    assert await pg.evaluate("[...document.querySelectorAll('#askList .opt span')].map(e => e.firstChild.textContent)") == ["The contractor", "I will"]      # both trades: one general contractor does it all
     assert await pg.evaluate("(() => { const r = document.getElementById('askCard').getBoundingClientRect(); return [r.left, r.top, r.width >= innerWidth, r.height >= innerHeight, getComputedStyle(document.documentElement).overflowY]; })()") == [0, 0, True, True, "hidden"]
     assert await pg.evaluate("[...document.querySelectorAll('#askList .opt')].map(b => [b.dataset.value, b.offsetHeight >= 64, b.offsetWidth > innerWidth - 60])") == [["pro", True, True], ["me", True, True]]
     assert await pg.evaluate("getComputedStyle(document.getElementById('askPrev')).visibility") == "hidden"     # nothing to go back to yet
@@ -458,7 +461,7 @@ async def phone(b):
     await pg.wait_for_function("S.step === 'price'")
     price = await pg.inner_text("#priceCard")
     assert "Taking out the old carpet" in price and "about 168 sq ft, hauled away" in price and "about 13 steps in the same hardwood" in price and price.count("$") == 10
-    assert "you buy the paint" in price and "the painter moves the furniture" in price and "Moving the furniture" not in price
+    assert "you buy the paint" in price and "the crew moves the furniture" in price and "Moving the furniture" not in price
     more = await pg.evaluate("(() => { const p = priced(); return [p.total, p.paint.est.range, p.paint.scope.move, p.paint.scope.supply, p.extras.map(x => x.range)]; })()")
     assert more[2] is True and more[3] is True and more[4] == [[120, 270], [1300, 3250]], more                    # 168 sq ft at $0.70 to $1.60; 13 steps at $100 to $250
     assert more[0][0] == more[1][0] + base[2][0] + 1420 and more[0][1] == more[1][1] + base[2][1] + 3520
@@ -468,24 +471,42 @@ async def phone(b):
     assert await pg.evaluate("S.step") == "design" and await pg.locator("#changeCard").is_visible() and await pg.locator("#actionBar").is_visible() and not await pg.locator("#priceCard").is_visible()
     await pg.click("#priceBtn")
     assert await pg.evaluate("S.step") == "price" and await pg.locator("#priceCard").is_visible()
-    await pg.click("#proBtn"); await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
+    # paint and a floor together go to general contractors: one company for the whole job, from the owner's own list or Google's
+    assert await pg.inner_text("#proBtn") == "Get this confirmed by a local general contractor" and "general contractors" in await pg.inner_text("#proNote")
+    paint_price = await pg.evaluate("priced().paint.est.price.total")
+    await pg.click("#proBtn")
+    assert await pg.inner_text("#proTitle") == "General contractors near you" and await pg.inner_text("#zipGo") == "Find general contractors"
+    await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
+    assert await pg.evaluate("[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)") == ["Not A Painter Builders", "Princeton Build Group", "Mercer Home Remodeling"]      # no painters, no flooring stores
+    assert "These general contractors have not joined Paint Studio" in await pg.inner_text("#googleNote")
     await pg.locator("#googleList .pickrow").first.click()
+    if SHOTS:
+        await pg.evaluate("document.getElementById('proCard').scrollIntoView({ block: 'start' })"); await pg.wait_for_timeout(400); await shot("lab-11b-contractors")
+    assert await pg.inner_text("#proPrivacy") == "Only the general contractors you pick will see your project. Nobody calls you until you say so."
+    assert await pg.inner_text("#contactSend") == "Send to 1 general contractor" and "agreement for the job is between you and the general contractor" in await pg.inner_text("#proFine")
     await pg.fill("#cFirst", "Dana"); await pg.fill("#cTown", "Labtown"); await pg.fill("#cPhone", "6095550142"); await pg.check("#cAgree")
     assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
     assert "¢" not in await pg.inner_text("#main")
     await pg.click("#contactSend")
     await pg.wait_for_function("location.pathname.endsWith('status.html')", timeout=60000); await pg.wait_for_selector("#open:not([hidden])")
-    assert await pg.inner_text("#title") == "Your request is in"
-    # the painter's job file: the picture, labelled as an AI picture, each color with its place, and the flooring wish
-    link = await pg.evaluate("""async (pw) => { const d = await (await fetch('/api/match/admin/outreach', { headers: { Authorization: 'Bearer ' + pw } })).json(); return d.outreach.find(o => o.job.town === 'Labtown').token; }""", OWNER)
+    assert await pg.inner_text("#title") == "Your request is in" and await pg.inner_text("#stepText") == "Your contractors"
+    assert await pg.inner_text("#onlyNote") == "Only the general contractors you picked can see your project. Nobody calls you until you say so."
+    assert "$3,770 to $7,480" in (await pg.inner_text("#estimate")).replace("\u00a0", " ")
+    # the contractor's job file: the picture, labelled as an AI picture, the estimate line by line, each color with its place
+    link = await pg.evaluate("""async (pw) => { const d = await (await fetch('/api/match/admin/outreach', { headers: { Authorization: 'Bearer ' + pw } })).json(); return d.outreach.find(o => o.job.town === 'Labtown' && o.trade === 'general').token; }""", OWNER)
     job = await ctx.new_page(); job.on("pageerror", lambda e: errors.append(str(e)))
     await job.goto(BASE + "job.html#" + link); await job.wait_for_selector("#job:not([hidden])")
     text = await job.inner_text("main")
-    assert "the look they want (AI picture, not a photo)" in text and "The customer also wants" in text and "New flooring: Walnut hardwood, about 168 sq ft" in text
+    assert "Paint and flooring job in Labtown" in text and "the look they want (AI picture, not a photo)" in text and "The customer also wants" in text and "What they want painted" in text
+    assert "What is in the estimate" in text and "New floor" in text and "Walnut hardwood, about 168 sq ft installed" in text and "$1,345 – $2,520" in text
     assert "Navy" in text and "Butter" in text and "Forest" in text and "An AI guess from the customer’s photos" in text
-    assert "Taking out the old carpet: about 168 sq ft, hauled away (AI estimate $120 to $270)" in text and "Stairs: about 13 steps in the same hardwood" in text
-    assert await job.evaluate("[...document.querySelectorAll('#scope .line')].map(e => e.children[0].textContent + ' ' + e.children[1].textContent).filter(t => /furniture|supplied/.test(t))") == ["Moving furniture Painter", "Paint supplied by Customer"]
+    assert "Taking out the old carpet" in text and "about 168 sq ft, hauled away" in text and "$120 – $270" in text and "about 13 steps in the same hardwood" in text
+    assert await job.evaluate("[...document.querySelectorAll('#lines .line')].length") == 4
+    # one price to say yes to: the painting estimate plus the middle of each other line
+    want = "$" + format(int(paint_price) + 1935 + 195 + 2275, ",")
+    assert await job.inner_text("#estimate") == want and want in await job.inner_text("#aAccept") and "$3,770 to $7,480" in await job.inner_text("#estimateNote")
+    assert await job.evaluate("[...document.querySelectorAll('#scope .line')].map(e => e.children[0].textContent + ' ' + e.children[1].textContent).filter(t => /furniture|supplied/.test(t))") == ["Moving furniture Contractor", "Paint supplied by Customer"]
     # a color from our library arrives with its name and the numbers a paint counter can use
     pine = await job.evaluate("[...document.querySelectorAll('#colors > span')].map(e => e.innerText).find(t => t.includes('Pine 6'))")
     assert pine.startswith("Trim: Pine 6") and " · RGB " in pine and " · LRV " in pine and "#" in pine, pine
@@ -562,6 +583,48 @@ async def desktop(b):
         await pg.mouse.click(*await on_screen(await pg.evaluate("T.center('Picture 1')")))
         await pg.screenshot(path=os.path.join(SHOTS, "lab-8-desktop.png"))
     assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
+
+    # a floor on its own goes to flooring companies, with the flooring questions only
+    for _ in range(await pg.evaluate("H.length")):
+        await pg.click("#undoBtn")
+    await pg.locator("#partList [data-part=floor]").click(); await pg.locator("#choiceRoll [data-floor=natural]").click()
+    assert await pg.evaluate("[tradeOf(priced()), asking()]") == ["flooring", ["old", "stairs", "move"]]
+    await pg.click("#priceBtn")
+    for q, v in (("old", "tile"), ("stairs", "0"), ("move", "pro")):
+        await pg.wait_for_selector("#askList[data-q=%s]" % q); await pg.locator("#askList [data-value='%s']" % v).click()
+    await pg.wait_for_function("S.step === 'price'")
+    price = await pg.inner_text("#priceCard")
+    assert "New floor" in price and "Taking out the old tile" in price and "Moving the furniture" in price and "Paint the" not in price and "Total" in price
+    assert await pg.inner_text("#proBtn") == "Get this confirmed by a local flooring company" and await pg.inner_text("#proNote") == ""
+    await pg.click("#proBtn")
+    assert await pg.inner_text("#proTitle") == "Flooring companies near you" and await pg.inner_text("#zipGo") == "Find flooring companies"
+    await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
+    names = "[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)"
+    assert await pg.evaluate(names) == ["Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]      # by name or Google's category words; no big-box store, painters or builders
+    await pg.locator("#googleList .pickrow").first.click()
+    # a look that now needs another kind of pro: the list is dropped and asked for again
+    await pg.click("#priceBack"); await pg.locator("#partList [data-part=walls]").click(); await pg.locator("#choiceRoll .color[title=Sage]").click()
+    assert await pg.evaluate("[tradeOf(priced()), M.trade, M.picked.length, document.getElementById('pickStep').hidden]") == ["general", "", 0, True]
+    await pg.click("#undoBtn"); await pg.click("#priceBtn"); await pg.wait_for_function("S.step === 'price'")
+    await pg.click("#proBtn"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
+    assert await pg.evaluate(names) == ["Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]
+    await pg.locator("#googleList .pickrow").first.click()
+    assert await pg.inner_text("#proPrivacy") == "Only the flooring companies you pick will see your project. Nobody calls you until you say so."
+    assert await pg.inner_text("#cAgreeText") == "Send my picture and estimate to the flooring company I picked." and await pg.inner_text("#contactSend") == "Send to 1 flooring company"
+    await pg.fill("#cFirst", "Fay"); await pg.fill("#cTown", "Floortown"); await pg.fill("#cEmail", "fay@example.com"); await pg.check("#cAgree"); await pg.click("#contactSend")
+    await pg.wait_for_function("location.pathname.endsWith('status.html')", timeout=60000); await pg.wait_for_selector("#open:not([hidden])")
+    assert await pg.inner_text("#stepText") == "Your flooring companies" and "Only the flooring companies you picked" in await pg.inner_text("#onlyNote")
+    # the installer's job file: a flooring job, with no painting on it
+    link = await pg.evaluate("""async (pw) => { const d = await (await fetch('/api/match/admin/outreach', { headers: { Authorization: 'Bearer ' + pw } })).json(); return d.outreach.find(o => o.job.town === 'Floortown' && o.trade === 'flooring').token; }""", OWNER)
+    job = await ctx.new_page(); job.on("pageerror", lambda e: errors.append(str(e)))
+    await job.goto(BASE + "job.html#" + link); await job.wait_for_selector("#job:not([hidden])")
+    text = await job.inner_text("main")
+    assert "Flooring job in Floortown" in text and "with the floor they picked (AI preview)" in text and "What they want painted" not in text and "The job" in text and "Colors they picked" not in text
+    assert "What is in the estimate" in text and "New floor" in text and "Taking out the old tile" in text and "Moving the furniture" in text
+    assert await job.evaluate("[...document.querySelectorAll('#scope .line')].map(e => e.children[0].textContent + ' ' + e.children[1].textContent)") == ["Moving furniture Installer"]
+    if SHOTS:
+        await job.screenshot(path=os.path.join(SHOTS, "lab-12-flooring-job.png"))
+    assert await job.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
     assert not errors, errors
     await ctx.close()
 

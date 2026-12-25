@@ -1,4 +1,5 @@
-"""Top-rated painters near a zip code, looked up live from Google's Places API (New).
+"""Top-rated painters, flooring companies or general contractors near a zip code, looked up live
+from Google's Places API (New).
 
 Rules this module keeps (Google Maps Platform terms and Places API policies, read December 2026):
   - Google's official Places service only. Nothing is scraped.
@@ -24,6 +25,17 @@ MIN_RATING, MIN_REVIEWS = 4.0, 3
 PRIOR_RATING, PRIOR_REVIEWS = 4.3, 20      # ranking: a rating counts for more the more reviews stand behind it
 PLACE_ID = re.compile(r"[A-Za-z0-9_\-]{10,200}")
 LIST_FIELDS = "places.id,places.displayName,places.rating,places.userRatingCount,places.types,places.primaryType,places.businessStatus,places.location,places.googleMapsUri,places.attributions"
+# What Google is asked for each trade, and how a result is known to be that trade (Google's place types, read
+# December 2026). "painter" is a category Google can be asked for. "general_contractor" is one it only reports
+# back, so it cannot go in the request and is checked on what comes back. There is no flooring category at
+# all: a flooring company is known by flooring words in its name or in the category words Google shows for it.
+TRADES = {
+    "painter": {"query": "house painters near {z}", "included": "painter"},
+    "flooring": {"query": "flooring installers near {z}", "fields": ",places.primaryTypeDisplayName"},
+    "general": {"query": "general contractors near {z}"},
+}
+FLOOR_WORDS = re.compile(r"floor|carpet|hardwood|laminate|vinyl plank|\blvp\b|\btiles?\b|\btiling\b", re.I)
+NOT_A_FLOORING_COMPANY = {"hardware_store", "department_store", "warehouse_store", "supermarket", "discount_store"}
 
 _lock = threading.Lock()
 _used = {"day": None, "n": 0}
@@ -156,18 +168,28 @@ def zip_center(z):
     return center
 
 
-def rank(found, center, need, skip=()):
-    """Keep real, open, well-reviewed painters close to the zip, best first."""
+def is_trade(p, trade, name):
+    """Whether Google's own listing says this business does that trade."""
+    types = [t for t in (p.get("types") if isinstance(p.get("types"), list) else []) if isinstance(t, str)]
+    if trade == "flooring":
+        shown = p.get("primaryTypeDisplayName") if isinstance(p.get("primaryTypeDisplayName"), dict) else {}
+        return bool(FLOOR_WORDS.search(name + " " + _words(shown.get("text"), 80))) and not NOT_A_FLOORING_COMPANY & set(types)
+    kind = "general_contractor" if trade == "general" else "painter"
+    return kind in types or p.get("primaryType") == kind
+
+
+def rank(found, center, need, skip=(), trade="painter"):
+    """Keep real, open, well-reviewed businesses of that trade close to the zip, best first."""
     rows = []
     for p in found if isinstance(found, list) else []:
         if not isinstance(p, dict):
             continue
         pid, name = p.get("id"), _words((p.get("displayName") or {}).get("text") if isinstance(p.get("displayName"), dict) else "", 120)
-        rating, reviews, types = p.get("rating"), p.get("userRatingCount"), p.get("types") if isinstance(p.get("types"), list) else []
+        rating, reviews = p.get("rating"), p.get("userRatingCount")
         if not (isinstance(pid, str) and PLACE_ID.fullmatch(pid) and name) or pid in skip or any(r["place"] == pid for r in rows):
             continue
-        if "painter" not in types and p.get("primaryType") != "painter":
-            continue                                                    # only businesses Google lists as painters
+        if not is_trade(p, trade, name):
+            continue                                                    # only businesses Google lists as that trade
         if p.get("businessStatus") not in (None, "OPERATIONAL"):
             continue
         if not (isinstance(rating, (int, float)) and isinstance(reviews, int) and not isinstance(rating, bool) and not isinstance(reviews, bool) and MIN_RATING <= rating <= 5 and reviews >= MIN_REVIEWS):
@@ -186,23 +208,25 @@ def rank(found, center, need, skip=()):
     return out[:max(0, need)]
 
 
-def near(z, need=5, skip=()):
-    """Up to `need` top-rated painters near a zip, looked up now. Raises Unavailable if Google cannot be asked."""
+def near(z, need=5, skip=(), trade="painter"):
+    """Up to `need` top-rated businesses of one trade near a zip, looked up now. Raises Unavailable if Google cannot be asked."""
     if need <= 0:
         return []
+    ask = TRADES[trade if trade in TRADES else "painter"]
     center = zip_center(z)
-    body = {"textQuery": f"house painters near {z}", "includedType": "painter", "strictTypeFiltering": True, "includePureServiceAreaBusinesses": True,
-            "regionCode": "US", "languageCode": "en", "pageSize": 20}
+    body = {"textQuery": ask["query"].format(z=z), "includePureServiceAreaBusinesses": True, "regionCode": "US", "languageCode": "en", "pageSize": 20}
+    if ask.get("included"):
+        body.update(includedType=ask["included"], strictTypeFiltering=True)
     if center:
         body["locationBias"] = {"circle": {"center": {"latitude": center[0], "longitude": center[1]}, "radius": RADIUS_M}}
     try:
-        d = _ask(SEARCH, LIST_FIELDS, body)
+        d = _ask(SEARCH, LIST_FIELDS + ask.get("fields", ""), body)
     except Unavailable as exc:
         if exc.code != 400:
             raise
-        body.pop("includePureServiceAreaBusinesses")                    # an option Google does not take in every case
+        body.pop("includePureServiceAreaBusinesses")                    # an option Google does not take in every case; asked again with the plain fields
         d = _ask(SEARCH, LIST_FIELDS, body)
-    return rank(d.get("places"), center, need, skip)
+    return rank(d.get("places"), center, need, skip, trade if trade in TRADES else "painter")
 
 
 def details(place_id, phone=False):

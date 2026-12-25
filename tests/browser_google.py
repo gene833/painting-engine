@@ -78,7 +78,7 @@ async def main():
         await ad.wait_for_function("document.querySelectorAll('#outList .card').length >= 2")
         first = ad.locator("#outList .card", has_text="Brightside Painting Co").first
         text = await first.inner_text()
-        assert "Call (609) 555-0171" in text and "For Dana, Testville 08998" in text and "Not opened yet" in text and "Google Maps" in await ad.inner_text("#outCredit")
+        assert "Call (609) 555-0171" in text and "Painter job for Dana, Testville 08998" in text and "Not opened yet" in text and "Google Maps" in await ad.inner_text("#outCredit")
         await first.locator("button", has_text="Copy job link").click()
         link = await ad.evaluate("navigator.clipboard.readText()")
         assert "/job.html#" in link and len(link.split("#")[1]) >= 32
@@ -86,6 +86,13 @@ async def main():
         await ad.wait_for_function("[...document.querySelectorAll('#outList .card')].some(c => c.innerText.includes('Brightside Painting Co') && c.querySelector('.badge').textContent === 'Called')")
         await ad.fill("#checkZip", "08998"); await ad.click("#checkGo"); await ad.wait_for_selector("#checkList .line")
         assert "1. Brightside Painting Co · 4.8 ★ from 212 reviews" in await ad.inner_text("#checkList") and "Google lookups used today" in await ad.inner_text("#checkList")
+        # the same check for the other two trades: flooring companies and general contractors each get their own list
+        await ad.select_option("#checkTrade", "flooring"); await ad.click("#checkGo"); await ad.wait_for_function("document.getElementById('checkList').textContent.includes('Flooring')")
+        found = await ad.inner_text("#checkList")
+        assert "1. Garden State Flooring" in found and "Crafted Surfaces" in found and "Windsor Carpet & Tile" in found and "Floor Depot" not in found and "Painting" not in found
+        await ad.select_option("#checkTrade", "general"); await ad.click("#checkGo"); await ad.wait_for_function("document.getElementById('checkList').textContent.includes('Builders')")
+        found = await ad.inner_text("#checkList")
+        assert "1. Not A Painter Builders" in found and "Mercer Home Remodeling" in found and "Flooring" not in found and "Brightside" not in found
         await shot(ad, "g4-outreach")
 
         # the painter the owner called opens the link and replies; the customer chooses them and only then sees their phone
@@ -108,7 +115,7 @@ async def main():
         other = ad.locator("#outList .card", has_text="Windsor Pro Painters").first
         await other.locator("button", has_text="Joined").click(); await ad.wait_for_selector("#painterForm:not([hidden])")
         join = await ad.inner_text("#joinNote")
-        assert "Windsor Pro Painters" in join and "(609) 555-0172" in join and await ad.input_value("#f-business") == "" and await ad.input_value("#f-zips") == "08998"   # shown for reference, typed in by the owner
+        assert "Windsor Pro Painters" in join and "(609) 555-0172" in join and await ad.input_value("#f-business") == "" and await ad.input_value("#f-zips") == "08998" and await ad.input_value("#f-trade") == "painter"   # shown for reference, typed in by the owner
         await shot(ad, "g6-joined-form")
         await ad.fill("#f-business", "Windsor Pro " + tag); await ad.fill("#f-phone", "609-555-0172"); await ad.set_checked("#f-verified", True); await ad.click("#savePainter")
         await ad.wait_for_selector("#tab-outreach:not([hidden])")

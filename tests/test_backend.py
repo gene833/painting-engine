@@ -758,6 +758,6 @@ def test_edit_guards(furnished, monkeypatch):
 
 def test_health(monkeypatch):
     d = A.app.test_client().get("/healthz").get_json()
-    assert d["version"] == "24.0" and d["mask_cleanup"] is True
+    assert d["version"] == "25.0" and d["mask_cleanup"] is True
     monkeypatch.delenv("BETA_DAILY_CALLS", raising=False)
     assert A.app.test_client().get("/healthz").get_json()["daily_limit"] == 300

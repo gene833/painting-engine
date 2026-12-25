@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<title>Paint job request | Paint Studio</title>
+<title>Job request | Paint Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -42,10 +42,11 @@
       <p class="fine" id="estimateNote"></p>
     </div>
 
-    <h2>What they want painted</h2>
+    <div id="linesBlock" hidden><h2>What is in the estimate</h2><div class="card" style="padding:6px 16px" id="lines"></div><p class="fine">Shown to the customer as ranges, at typical published rates. Your reply is one price for all of it.</p></div>
+    <h2 id="scopeTitle">What they want painted</h2>
     <div class="card" style="padding:6px 16px" id="scope"></div>
     <div id="colorsBlock" hidden><h2>Colors they picked</h2><div class="swatches" id="colors"></div><p class="fine">Colors on a screen are approximate. These are Paint Studio’s own colors, not a paint brand’s: match the nearest real paint and confirm it with a sample.</p></div>
-    <div id="wantsBlock" hidden><h2>The customer also wants</h2><div class="card" style="padding:6px 16px" id="wants"></div><p class="fine">Not part of the painting estimate.</p></div>
+    <div id="wantsBlock" hidden><h2>The customer also wants</h2><div class="card" style="padding:6px 16px" id="wants"></div><p class="fine">Not priced in the estimate.</p></div>
     <div id="noticedBlock" hidden><h2>What the AI noticed</h2><div class="card" style="padding:6px 16px" id="noticed"></div><p class="fine">From the customer’s photos, and included in the estimate where it has a cost. Check all of it on site.</p></div>
     <h2>Room size</h2>
     <div class="card" style="padding:6px 16px" id="sizes"></div>
@@ -73,6 +74,8 @@ const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.orig
 const token = (location.hash || '').replace(/^#/, '');
 const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const ANSWER_TEXT = { accept: 'I’ll do it at this price', counter: 'I’d do it for', visit: 'I need to see it first' };
+// The job goes to one kind of pro: painters for paint, flooring companies for a floor, a general contractor for both.
+const TRADE = { painter: ['painter', 'Paint job', 'Painter'], flooring: ['flooring company', 'Flooring job', 'Installer'], general: ['general contractor', 'Paint and flooring job', 'Contractor'] };
 let view = null, answer = null, timer = null;
 
 async function call(path, body) {
@@ -99,28 +102,37 @@ function render() {
     return;
   }
   $('closed').hidden = true; $('job').hidden = false;
-  const j = v.job, s = j.scope;
-  $('title').textContent = 'Paint job in ' + v.town;
+  const j = v.job, s = j.scope, T = TRADE[v.trade] || TRADE.painter, paint = s.walls || s.ceiling || s.trim || s.doors;
+  $('title').textContent = T[1] + ' in ' + v.town;
   $('subtitle').textContent = v.first_name + ' would like you to look at this job. Sent ' + new Date(v.sent).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
   // photos: what the customer saw with their colors, and the room as it is
   const host = $('photos'); host.replaceChildren();
   for (let n = 0; n < v.photos; n++) for (const kind of ['painted', 'before']) {
     const f = document.createElement('figure'), im = document.createElement('img'), c = document.createElement('figcaption');
     const look = j.preview === 'ai';              // an AI picture of the whole look they want, not just their photo recolored
-    im.loading = 'lazy'; im.alt = kind === 'painted' ? (look ? 'AI picture of the look the customer wants' : 'Room with the colors the customer picked') : 'Room as it is now';
+    const what = { flooring: 'floor', general: 'colors and floor' }[v.trade] || 'colors';
+    im.loading = 'lazy'; im.alt = kind === 'painted' ? (look ? 'AI picture of the look the customer wants' : 'Room with the ' + what + ' the customer picked') : 'Room as it is now';
     im.src = API + '/api/match/photo/' + encodeURIComponent(token) + '/' + n + '/' + kind;
     im.onerror = () => f.remove();
-    c.textContent = (v.photos > 1 ? 'Photo ' + (n + 1) + ': ' : '') + (kind === 'painted' ? (look ? 'the look they want (AI picture, not a photo)' : 'with the colors they picked (AI preview)') : 'as it is now');
+    c.textContent = (v.photos > 1 ? 'Photo ' + (n + 1) + ': ' : '') + (kind === 'painted' ? (look ? 'the look they want (AI picture, not a photo)' : 'with the ' + what + ' they picked (AI preview)') : 'as it is now');
     f.append(im, c); host.append(f);
   }
   $('estimate').textContent = money(j.price);
   $('estimateNote').textContent = 'Range shown to the customer: ' + money(j.range[0]) + ' to ' + money(j.range[1]) + ', before tax. An AI estimate from their photos and answers, not a measured quote.';
+  // the estimate line by line, when the job has more to it than painting one room
+  const rows = j.lines || [], list = $('lines'); list.replaceChildren();
+  $('linesBlock').hidden = !rows.length;
+  for (const r of rows) {
+    const d = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); d.className = 'line';
+    a.textContent = r.label; if (r.sub) { const u = document.createElement('small'); u.style.cssText = 'display:block;font-weight:400;color:var(--muted)'; u.textContent = r.sub; a.append(u); }
+    b.style.whiteSpace = 'nowrap'; b.textContent = r.range ? money(r.range[0]) + ' – ' + money(r.range[1]) : 'On site'; d.append(a, b); list.append(d);
+  }
   const scope = $('scope'); scope.replaceChildren();
+  $('scopeTitle').textContent = paint ? 'What they want painted' : 'The job';
   const parts = [['walls', 'Walls'], ['ceiling', 'Ceiling'], ['trim', 'Trim'], ['doors', 'Doors']];
-  for (const [k, label] of parts) line(scope, label, s[k] ? 'Yes' : 'No');
-  line(scope, 'Finish', j.sheen || 'Not chosen');
-  line(scope, 'Moving furniture', s.move ? 'Painter' : 'Customer');
-  line(scope, 'Paint supplied by', s.supply ? 'Customer' : 'Painter');
+  if (paint) { for (const [k, label] of parts) line(scope, label, s[k] ? 'Yes' : 'No'); line(scope, 'Finish', j.sheen || 'Not chosen'); }
+  line(scope, 'Moving furniture', s.move ? T[2] : 'Customer');
+  if (paint) line(scope, 'Paint supplied by', s.supply ? 'Customer' : T[2]);
   $('colorsBlock').hidden = !j.colors.length;
   const colors = $('colors'); colors.replaceChildren();
   for (const c of j.colors) {
@@ -159,7 +171,7 @@ function render() {
   }
   $('replyTitle').textContent = v.reply.answer ? 'Your reply: ' + replyText(v.reply) : 'Your reply';
   $('privacy').textContent = v.reply.answer
-    ? 'Reply sent. You can change it until ' + v.first_name + ' chooses a painter. If they choose you, their phone or email shows up on this page.'
+    ? 'Reply sent. You can change it until ' + v.first_name + ' chooses a ' + T[0] + '. If they choose you, their phone or email shows up on this page.'
     : 'You see a first name and town only. If ' + v.first_name + ' chooses you, their phone or email shows up on this page, and yours is shared with them.';
   if (answer === null && v.reply.answer) { answer = v.reply.answer; if (v.reply.answer === 'counter') $('price').value = v.reply.price; $('note').value = v.reply.note || ''; }
   paintButtons();

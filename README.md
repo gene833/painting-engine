@@ -108,6 +108,33 @@ Rules the server keeps:
   copies links from the jobs list.
 - Matching is by zip code. Towns are shown to customers but not used for matching yet.
 
+### Three trades
+
+A job goes to one kind of pro, decided by what is in it (the lab is the only page with floors,
+so the customer page always sends paint jobs):
+
+| The look has | Goes to | Google is asked for |
+| --- | --- | --- |
+| Paint only | Painters | `house painters near <zip>`, by Google's own `painter` category |
+| A floor only | Flooring companies | `flooring installers near <zip>` |
+| Paint and a floor | General contractors, so one company does the whole job | `general contractors near <zip>` |
+
+- Each pro record has one trade (owner page → Pros → Trade). A record from before trades is a
+  painter. Customers are only shown pros of the trade their job needs, and the server refuses a
+  job sent to a pro of another trade.
+- Google's place types (read December 2026): `painter` can be asked for by type.
+  `general_contractor` is a type Google only reports back, so the search is by words and each
+  result is kept only if Google lists it as a general contractor. There is no flooring type at
+  all, so a result is kept only if its name, or the category words Google shows for it, has a
+  flooring word (floor, carpet, tile, hardwood, laminate…), and hardware and department stores
+  are left out. The owner page's "Check the Google list" has a trade picker to see what each
+  search returns for a zip.
+- The job file carries the estimate line by line (`lines`: painting, new floor, old floor out,
+  stairs, furniture), each a range. The one price a pro says yes to is the painting estimate
+  plus the middle of each other line.
+- The words on every page follow the trade: "Only the flooring companies you pick will see your
+  project…", "Flooring job in <town>", and so on.
+
 Still to come: alerts (pass 3), painter stats and price differences by town (pass 4).
 
 ### Top rated on Google
@@ -210,10 +237,12 @@ instantly, then let AI finish the picture. One photo is enough.
       the painter's line.
     These are typical U.S. figures from published cost guides, not local quotes. "Change my
     answers" and "Back to the room" lead back; the picture cannot be changed from the questions
-    or the price. From the price the look can go to painters with the same zip, pick and
-    contact steps and rules as the customer page. The job file carries the picture (marked as
-    an AI picture when it is one), each color with its place, who moves furniture and who buys
-    paint, and the flooring wish with its extras (`wants`, `preview`).
+    or the price. From the price the look can go to local pros of the trade it needs (painters
+    for paint, flooring companies for a floor, general contractors for both; see "Three trades"
+    above) with the same zip, pick and contact steps and rules as the customer page. If the look
+    changes to need another trade, the list is asked for again. The job file carries the picture
+    (marked as an AI picture when it is one), each color with its place, who moves furniture and
+    who buys paint, and the estimate line by line (`lines`, `preview`).
 
 12. **Our own color library** (`palette.js`, 1,610 colors). Under the quick colors, "All colors"
     opens families of strips, seven steps each from light to dark, like a fan deck. A tap paints
@@ -268,7 +297,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 83 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan, 15 on the Google list and outreach, 6 on the lab, 2 on the color palette
+python -m pytest tests -q          # 89 checks: 41 on a test room with known outlines, 15 on matching and trades, 6 on the room scan, 19 on the Google list and outreach, 6 on the lab, 2 on the color palette
 python tools/make_palette.py       # rebuilds palette.js; --check fails if the file is not what the script makes
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
