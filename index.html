@@ -32,6 +32,23 @@
   .toolbar .chip{padding:6px 11px;font-size:13px}.toolbar .lbl{display:none}
   .action{position:fixed;left:0;right:0;bottom:0;z-index:6;margin:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(247,246,242,.97);border-top:1px solid var(--line)}
   main.staged{padding-bottom:calc(96px + env(safe-area-inset-bottom))}}
+/* on a phone the tools are three tabs at the very bottom, one shown at a time, so the picture keeps most of the screen */
+.tabs{display:none}
+@media(max-width:899px){
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:7;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  .tabs button{flex:1;min-height:54px;padding:0 4px;border:0;background:none;font-size:13px;font-weight:600;color:var(--muted)}
+  .tabs button[aria-pressed=true]{color:var(--brand);box-shadow:inset 0 3px 0 var(--brand)}
+  .action{bottom:calc(54px + env(safe-area-inset-bottom));padding-bottom:10px}
+  main.staged{padding-bottom:calc(152px + env(safe-area-inset-bottom))}
+  #room{max-height:38vh}
+  #tools[data-tab=looks] [data-in]:not([data-in=looks]),#tools[data-tab=change] [data-in]:not([data-in=change]),#tools[data-tab=ask] [data-in]:not([data-in=ask]){display:none}}
+/* ready-made looks for this room: their own photo first, then each look as its wall color over its floor */
+.ideas{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 8px;margin-top:10px;scrollbar-width:thin}
+.idea{flex:none;width:112px;padding:0;border:0;background:none;text-align:center;font-size:13px;font-weight:600;color:var(--ink)}
+.idea canvas{display:block;width:112px;height:78px;border-radius:14px;box-shadow:0 0 0 1px rgba(0,0,0,.14)}
+.idea[aria-checked=true] canvas{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--brand)}
+.idea span{display:block;margin-top:8px;line-height:1.2}
+@media(min-width:900px){.ideas{flex-wrap:wrap;overflow:visible}}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .chip{min-height:40px;padding:6px 14px;border-radius:20px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:500}
 .chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
@@ -220,7 +237,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V27</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V28</span></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -320,7 +337,14 @@ details.owner .line{font-size:13px}
 
     <div class="right" id="tools" hidden>
       <!-- the parts of the room, and the choices for the one that is picked -->
-      <div class="card" id="changeCard">
+      <!-- three ready-made looks for this room; it opens on the first one -->
+      <div class="card" id="ideasCard" data-in="looks">
+        <h3>Looks for your room</h3>
+        <p class="fine" style="margin-top:4px">Tap one to try it, then change anything you like.</p>
+        <div class="ideas" id="ideaList" role="radiogroup" aria-label="Looks for your room"></div>
+      </div>
+
+      <div class="card" id="changeCard" data-in="change">
         <div class="cardhead"><h3>Colors and floor</h3><button class="btn text small" type="button" id="howBtn">How it works</button></div>
         <div class="parts" id="partList" aria-label="What to change"></div>
         <div class="parts" id="matList" aria-label="Floor material" hidden></div>
@@ -338,7 +362,7 @@ details.owner .line{font-size:13px}
         </div>
       </div>
 
-      <div class="card" id="chatCard">
+      <div class="card" id="chatCard" data-in="ask">
         <h3>Tell it what to change</h3>
         <div class="talk" id="talk" aria-live="polite"></div>
         <form class="say" id="sayForm"><input id="sayText" type="text" maxlength="200" autocomplete="off" placeholder="Add a plant, remove the window…" aria-label="Tell it what to change"><button type="submit" id="sayGo" aria-label="Send">↑</button></form>
@@ -356,8 +380,8 @@ details.owner .line{font-size:13px}
         <p class="msg" id="viewerMsg" role="alert" hidden></p>
       </div>
 
-      <div class="card" id="looksCard" hidden>
-        <h3>Your looks</h3>
+      <div class="card" id="looksCard" data-in="looks" hidden>
+        <h3>Your pictures</h3>
         <p class="fine" style="margin-top:4px">Each picture the AI made is kept here, up to four. Tap one to see it large.</p>
         <div class="looks" id="lookList"></div>
       </div>
@@ -422,6 +446,12 @@ details.owner .line{font-size:13px}
 </main>
 
 <!-- while the room is being read: their photo, what is being done, and one question that sets where they start -->
+<nav class="tabs" id="tabBar" aria-label="Tools" hidden>
+  <button type="button" data-tab="looks" aria-pressed="true">Looks</button>
+  <button type="button" data-tab="change" aria-pressed="false">Colors &amp; floor</button>
+  <button type="button" data-tab="ask" aria-pressed="false">Ask</button>
+</nav>
+
 <div class="sheet" id="waitSheet" role="dialog" aria-modal="true" aria-labelledby="tourKind" hidden>
   <div class="panel">
     <div class="body" style="padding-top:calc(18px + env(safe-area-inset-top))">
@@ -597,7 +627,7 @@ const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
             recent: [], lib: { open: false, family: 0, q: '' },
             step: 'design', ans: {}, askAt: 0,
-            sample: null, raw: null };      // sample: the sample room, when that is what is open; raw: their own room as the server sent it      // step: 'design' (changing the room), 'ask' (the questions), 'price'
+            sample: null, raw: null, ideas: [], tab: 'looks' };      // sample: the sample room, when that is what is open; raw: their own room as the server sent it      // step: 'design' (changing the room), 'ask' (the questions), 'price'
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
 const M = { zip: '', trade: '', painters: [], google: [], picked: [], limit: 3 };
 // Which kind of pro a look goes to: painters for paint alone, flooring companies for a floor alone, and a general
@@ -716,7 +746,7 @@ function door(at) {
   if (!room) { document.documentElement.style.scrollPaddingTop = document.documentElement.style.scrollPaddingBottom = ''; }
   $('intro').hidden = at !== 'door'; $('setup').hidden = at !== 'photo'; $('againBtn').hidden = !room; $('stage').hidden = !room; $('tools').hidden = !room; $('main').classList.toggle('staged', room);
   heroPlay(at === 'door');
-  if (!room) { $('viewerCard').hidden = true; S.run++; }      // anything still running in the background is for the old photo
+  if (!room) { $('viewerCard').hidden = true; $('tabBar').hidden = true; S.run++; }      // anything still running in the background is for the old photo
 }
 function showSetup(on) { if (on) { S.photo = ''; S.sample = null; $('thumb').hidden = true; } door(on ? 'door' : 'room'); }
 $('againBtn').onclick = () => { showSetup(true); scrollTo(0, 0); };
@@ -796,6 +826,8 @@ async function openRoom(seg, sample) {
                      raw: sample ? null : { seg: { photo: seg.photo, mask: seg.mask, mask_format: seg.mask_format, floor: seg.floor, object_map: seg.object_map, objects: seg.objects || [] }, empty: null } });
   Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('proCard').hidden = true; $('pickStep').hidden = true; $('talk').replaceChildren();
   S.busy = false; use(pic);
+  S.ideas = pickIdeas(pic); S.tab = 'looks';
+  if (S.ideas.length) { putIdea(S.ideas[0]); rebuildBase(); }      // the room opens already made over; "As it is" is one tap away
   door('room'); renderAll(); scrollTo(0, 0);
   // The rest carries on in the background: the room is already usable for floors and colors.
   const run = ++S.run;
@@ -1004,6 +1036,63 @@ async function sizeRoom(run) {
   } catch (err) { if (run !== S.run) return; S.scan = 'failed'; }
   renderPrice();
 }
+
+// ---------------------------------------------------------------- ready-made looks
+// Each look is a wall color and a floor from our own colors and floors; one gives the biggest wall a second color.
+// Trim and ceiling are left as they are, as in most repaints. In order of how widely they suit.
+const IDEAS = [{ name: 'Light and airy', walls: '#EFEAE0', floor: 'oak' }, { name: 'Calm sage', walls: '#B9C4A7', floor: 'natural' },
+               { name: 'Navy accent', walls: '#EFEAE0', accent: '#2F4058', floor: 'walnut' }, { name: 'Warm greige', walls: '#C9BBA6', floor: 'chestnut' },
+               { name: 'Soft sky', walls: '#BCD3E0', floor: 'white' }, { name: 'Deep forest', walls: '#4E6B50', floor: 'honey' }];
+// Three of them for this picture: a look that would leave the walls looking much as they are is passed over.
+function pickIdeas(pic) {
+  const walls = pic.surfaces.filter((id) => id <= 6), st = pic.room, src = st.px.data, sum = [0, 0, 0], size = {}; let n = 0;
+  if (!walls.length && !pic.hasFloor) return [];
+  for (let p = 0; p < st.ids.length; p += 13) { const id = st.ids[p]; if (id >= 1 && id <= 6 && st.cover[p] > 250) { sum[0] += src[p * 4]; sum[1] += src[p * 4 + 1]; sum[2] += src[p * 4 + 2]; n++; size[id] = (size[id] || 0) + 1; } }
+  const now = n ? oklab('#' + sum.map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('')) : null, pale = !!now && now[0] > 0.72 && Math.hypot(now[1], now[2]) < 0.035;
+  const alike = (hex) => { if (!now) return false; const c = oklab(hex); return Math.hypot(c[0] - now[0], c[1] - now[1], c[2] - now[2]) < 0.06 || (pale && c[0] > 0.9 && Math.hypot(c[1], c[2]) < 0.035); };
+  const big = walls.slice().sort((a, b) => (size[b] || 0) - (size[a] || 0))[0], out = [];
+  for (const idea of IDEAS) {
+    if (out.length === 3) break;
+    const accent = !!idea.accent && walls.length > 1;
+    if (walls.length && ((idea.accent && !accent) || alike(accent ? idea.accent : idea.walls))) continue;
+    const paint = {}; if (walls.length) { paint.walls = idea.walls; if (accent) paint[big] = idea.accent; }
+    out.push({ name: idea.name, paint, floor: pic.hasFloor ? idea.floor : '' });
+  }
+  return out;
+}
+function putIdea(d) { S.paint = Object.assign({}, d.paint); S.floorKey = d.floor; if (d.floor) S.floorMat = FLOORS[d.floor].mat; }
+// Which look the room is in right now: its place in the list, -2 for the room as it is, -1 for something of their own.
+function ideaNow() {
+  const mine = Object.keys(S.paint);
+  if (!mine.length && !S.floorKey) return -2;
+  return S.ideas.findIndex((d) => d.floor === S.floorKey && Object.keys(d.paint).length === mine.length && mine.every((k) => String(d.paint[k] || '').toUpperCase() === String(S.paint[k]).toUpperCase()));
+}
+function renderIdeas() {
+  const host = $('ideaList'), at = ideaNow(); host.replaceChildren(); $('ideasCard').hidden = !S.ideas.length || S.step === 'price';
+  if (!S.ideas.length) return;
+  const add = (label, on, picture, fn) => {
+    const b = document.createElement('button'), t = document.createElement('span'); b.type = 'button'; b.className = 'idea'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on));
+    t.textContent = label; b.append(picture, t); b.onclick = fn; host.append(b);
+  };
+  const canvas = () => { const c = document.createElement('canvas'); c.width = 224; c.height = 156; return c; };
+  // their own photo, cropped to fill
+  const mine = canvas(), src = S.first, k = Math.max(224 / src.width, 156 / src.height);
+  mine.getContext('2d').drawImage(src, (224 - src.width * k) / 2, (156 - src.height * k) / 2, src.width * k, src.height * k);
+  add('As it is', at === -2, mine, () => { if (ideaNow() !== -2) act(() => { S.paint = {}; S.floorKey = ''; }); });
+  S.ideas.forEach((d, i) => {
+    const c = canvas(), x = c.getContext('2d'), wall = d.paint.walls || '#DDD9D0', other = Object.keys(d.paint).find((key) => key !== 'walls'), top = d.floor ? 100 : 156;
+    x.fillStyle = wall; x.fillRect(0, 0, 224, top);
+    if (other) { x.fillStyle = d.paint[other]; x.fillRect(132, 0, 92, top); }
+    if (d.floor) { x.drawImage(floorThumb(d.floor, S.floorOpt), 0, 96, 224, 60); x.fillStyle = '#fff'; x.fillRect(0, 94, 224, 5); }
+    add(d.name, at === i, c, () => { if (ideaNow() !== i) act(() => putIdea(d)); });
+  });
+}
+// On a phone the tools are tabs: ready-made looks, colors and floor, and asking in words.
+function setTab(name) {
+  S.tab = name; $('tools').dataset.tab = name;
+  for (const b of $('tabBar').children) b.setAttribute('aria-pressed', String(b.dataset.tab === name));
+}
+for (const b of $('tabBar').children) b.onclick = () => { setTab(b.dataset.tab); scrollTo({ top: 0, behavior: 'smooth' }); };
 
 // ---------------------------------------------------------------- floors and paint (no AI)
 const hash = (a, b) => { let v = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0; v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
@@ -1272,8 +1361,9 @@ function render() {
   } else draw(x, true);
   document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === (view === 'look' ? '' : view))));
   $('hint').textContent = view === 'look' ? 'An earlier look. Tap Room to go back to the one you are working on.' : view === 'compare' ? 'Drag the line. Left is your photo, right is the room now.'
+    : ideaNow() >= 0 ? 'Look ' + (ideaNow() + 1) + ' of ' + S.ideas.length + ': ' + S.ideas[ideaNow()].name + '. Tap another look, or tap anything in the picture to change it.'
     : 'Tap a wall, the floor or a piece of furniture to change it.';
-  $('hint').hidden = view === 'room' && (S.sel.length > 0 || S.marked || H.length > 0 || R.length > 0);
+  $('hint').hidden = view === 'room' && (S.sel.length > 0 || S.marked || (ideaNow() < 0 && (H.length > 0 || R.length > 0)));
   $('undoBtn').disabled = S.busy || S.step !== 'design' || !H.length; $('redoBtn').disabled = S.busy || S.step !== 'design' || !R.length;
   // each picked thing carries an × on its corner
   const host = $('drops'), show = view === 'room' && !S.drag && !S.busy ? S.sel.filter((t) => !t.hidden) : [];
@@ -1509,7 +1599,8 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.step === 'ask')
 $('priceBack').onclick = () => goStep('design');
 function renderAll() {
   $('sampleBar').hidden = !S.sample || S.step === 'price';
-  renderStep(); renderChange(); renderLib(); renderThingBar(); renderTags(); renderLooks(); renderPrice(); render();
+  setTab(S.tab); $('tabBar').hidden = $('stage').hidden || S.step === 'price';
+  renderStep(); renderIdeas(); renderChange(); renderLib(); renderThingBar(); renderTags(); renderLooks(); renderPrice(); render();
 }
 function renderTags() {
   const list = tags(), host = $('tagList'); host.replaceChildren(); host.hidden = S.step === 'price';      // the price lists what is in it, so the tags step aside
@@ -1631,7 +1722,7 @@ function up(ev) {
   // with a single wall there is no "just that one" to pick, so it stays on the walls
   S.target = !id ? 'floor' : id <= 6 && pic.surfaces.filter((s) => s <= 6).length < 2 ? 'walls' : String(id);
   S.marked = true;                                                // outlined until a color is chosen or something else is tapped
-  renderAll(); reveal($('changeCard'));
+  S.tab = 'change'; renderAll(); reveal($('changeCard'));
 }
 const canvas = $('room');
 canvas.addEventListener('mousedown', down); addEventListener('mousemove', move); addEventListener('mouseup', up);
@@ -1790,13 +1881,13 @@ async function finish() {
     log('Read the new picture', seg._seconds, segUnits(seg));
     const next = await readPicture(seg, true), img = await loadImage(seg.photo);
     keep();                                           // Undo: back to the picture before, with these changes still waiting
-    S.spec = lookSpec(); use(next);
+    S.spec = lookSpec(); use(next); S.ideas = pickIdeas(next);
     S.looks.push({ img, label, seconds }); if (S.looks.length > 4) S.looks.shift();
     S.look = -1; ok = true;
   } catch (err) {
     if (shot) {                                       // the picture was made but could not be read back: keep it to look at
       try { S.looks.push({ img: await loadImage(shot), label, seconds }); if (S.looks.length > 4) S.looks.shift(); S.look = S.looks.length - 1; S.view = 'look'; } catch (e) { /* not a picture */ }
-      note('finishMsg', 'The new picture is under Your looks, but it could not be opened for more changes (' + err.message + ') Your changes are still here to try again.');
+      note('finishMsg', 'The new picture is under Your pictures, on the Looks tab, but it could not be opened for more changes (' + err.message + ') Your changes are still here to try again.');
     } else note('finishMsg', err.message);
   } finally { S.busy = false; renderAll(); }
   if (ok) { scrollTo({ top: 0, behavior: 'smooth' }); flash('This is your room now. Keep changing it, or tap Undo to go back.'); }
