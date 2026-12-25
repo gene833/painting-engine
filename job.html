@@ -44,7 +44,7 @@
 
     <h2>What they want painted</h2>
     <div class="card" style="padding:6px 16px" id="scope"></div>
-    <div id="colorsBlock" hidden><h2>Colors they picked</h2><div class="swatches" id="colors"></div><p class="fine">Colors on a screen are approximate.</p></div>
+    <div id="colorsBlock" hidden><h2>Colors they picked</h2><div class="swatches" id="colors"></div><p class="fine">Colors on a screen are approximate. These are Paint Studio’s own colors, not a paint brand’s: match the nearest real paint and confirm it with a sample.</p></div>
     <div id="wantsBlock" hidden><h2>The customer also wants</h2><div class="card" style="padding:6px 16px" id="wants"></div><p class="fine">Not part of the painting estimate.</p></div>
     <div id="noticedBlock" hidden><h2>What the AI noticed</h2><div class="card" style="padding:6px 16px" id="noticed"></div><p class="fine">From the customer’s photos, and included in the estimate where it has a cost. Check all of it on site.</p></div>
     <h2>Room size</h2>
@@ -123,7 +123,13 @@ function render() {
   line(scope, 'Paint supplied by', s.supply ? 'Customer' : 'Painter');
   $('colorsBlock').hidden = !j.colors.length;
   const colors = $('colors'); colors.replaceChildren();
-  for (const c of j.colors) { const sp = document.createElement('span'), i = document.createElement('i'); i.style.background = c.hex; sp.append(i, document.createTextNode((c.where ? c.where + ': ' : '') + (c.name || c.hex))); colors.append(sp); }
+  for (const c of j.colors) {
+    const sp = document.createElement('span'), i = document.createElement('i'), text = document.createElement('span'), nums = document.createElement('small'); i.style.background = c.hex;
+    // the numbers a paint counter can work from: the color code, its red, green and blue, and how much light it reflects (LRV)
+    const rgb = [1, 3, 5].map((k) => parseInt(c.hex.slice(k, k + 2), 16)), lin = rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    nums.textContent = c.hex.toUpperCase() + ' · RGB ' + rgb.join(', ') + ' · LRV ' + Math.round((0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]) * 100);
+    text.append(document.createTextNode((c.where ? c.where + ': ' : '') + (c.name || c.hex)), nums); sp.append(i, text); colors.append(sp);
+  }
   const d = j.dimensions, sizes = $('sizes'); sizes.replaceChildren();
   const ft = (n) => (Math.round(n * 10) / 10) + ' ft';
   if (d.L && d.W) line(sizes, 'Floor', ft(d.L) + ' × ' + ft(d.W));

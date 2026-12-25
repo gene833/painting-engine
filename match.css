@@ -48,6 +48,9 @@ h2{margin:26px 0 8px;font-size:18px;font-weight:700;letter-spacing:-.3px}
 .swatches{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
 .swatches span{display:flex;align-items:center;gap:8px;font-size:14px}
 .swatches i{width:28px;height:28px;border-radius:50%;border:1px solid rgba(0,0,0,.12)}
+#colors i{flex:none}
+#colors span span{display:block}
+#colors small{display:block;font-size:12px;color:var(--muted)}
 /* replies side by side */
 .replies{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
 .reply{display:flex;flex-direction:column;gap:6px;border-radius:18px;background:#fff;border:1px solid var(--soft);padding:14px}
