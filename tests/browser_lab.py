@@ -52,7 +52,7 @@ HELP = """window.T = {
 };"""
 
 
-async def open_room(pg, want="paint", shots=None):
+async def open_room(pg, shots=None):
     """In through the door as a customer does: nothing to fill in at first, then a photo, then the wait."""
     await pg.goto(BASE)
     door = await pg.inner_text("#intro")
@@ -69,16 +69,14 @@ async def open_room(pg, want="paint", shots=None):
     assert not await pg.locator("#intro").is_visible() and await pg.locator("#buildBtn").is_disabled()
     await pg.fill("#code", CODE); assert await pg.locator("#buildBtn").is_disabled()
     await pg.check("#consent"); assert await pg.locator("#buildBtn").is_enabled()
-    # the wait: their photo fills the screen with what is being done, and one question
+    # the wait: their photo and a bar on top, and a tour of what can be done in the room, shown on the drawn room. No question to answer.
     await pg.click("#buildBtn"); await pg.wait_for_selector("#waitSheet:not([hidden])")
     wait = await pg.inner_text("#waitSheet")
-    assert "Getting your room ready" in wait and "Finding the walls and ceiling" in wait and "What are you thinking of changing?" in wait
-    assert await pg.evaluate("document.getElementById('waitPhoto').src.startsWith('data:image/jpeg')")
-    if want:
-        await pg.locator("#wantList [data-want=%s]" % want).click()
-        assert await pg.evaluate("[S.want, document.querySelector('#wantList [aria-checked=true]').dataset.want]") == [want, want]
+    assert "Getting your room ready" in wait and "Usually about half a minute" in wait and "here is what you can do" in wait.lower() and "Tap a wall to paint it" in wait
+    assert "What are you thinking of changing?" not in wait and await pg.locator("#wantList").count() == 0 and not await pg.locator("#tourFoot").is_visible()
+    assert await pg.evaluate("document.getElementById('waitPhoto').src.startsWith('data:image/jpeg')") and await pg.locator("#demo svg").count() == 1
     if shots:
-        await shots("lab-0b-wait")
+        await pg.wait_for_timeout(1700); await shots("lab-0b-wait")
     await pg.wait_for_selector("#stage:not([hidden])", timeout=120000)
     assert not await pg.locator("#waitSheet").is_visible() and await pg.evaluate("document.documentElement.classList.contains('asking')") is False
     await pg.evaluate(HELP)
@@ -116,8 +114,25 @@ async def phone(b):
     redo = lambda: pg.click("#redoBtn")
     color = lambda name: pg.locator("#choiceRoll .color[title='%s']" % name).click()
     part = lambda key: pg.locator("#partList [data-part='%s']" % key).click()
-    await open_room(pg, "paint", shot)
+    await open_room(pg, shot)
     assert await pg.evaluate("[S.target, !!S.raw, S.sample]") == ["walls", True, None] and not await pg.locator("#sampleBar").is_visible()
+    # "How it works" plays the same tour again: six things, each done in front of them, moving on by itself
+    await pg.click("#howBtn"); await pg.wait_for_selector("#waitSheet:not([hidden])")
+    tour = lambda: pg.evaluate("[document.getElementById('tourKind').textContent, document.getElementById('tourTitle').textContent, document.querySelectorAll('#tourDots button').length, [...document.querySelectorAll('#tourDots button')].findIndex(b => b.getAttribute('aria-current') === 'true')]")
+    assert await tour() == ["How it works", "Tap a wall to paint it", 6, 0] and not await pg.locator("#waitHead").is_visible() and await pg.locator("#tourClose").is_visible()
+    assert await pg.evaluate("document.getElementById('demo').style.getPropertyValue('--w')") == "#D8CCB6"      # the drawn room starts as it was
+    await pg.wait_for_function("document.getElementById('demoTap').classList.contains('on')", timeout=3000)      # a finger comes in, taps the wall, and the wall takes a color
+    await pg.wait_for_function("document.getElementById('demo').style.getPropertyValue('--w') === '#A9B8A2'", timeout=5000)
+    await pg.locator("#tourDots button").nth(2).click()                                                          # a dot jumps to that step, with the room as the steps before left it
+    assert (await tour())[1::2] == ["Tap furniture to move it or take it out", 2] and await pg.evaluate("document.getElementById('demo').style.getPropertyValue('--f')") == "#D9BE94"
+    await pg.wait_for_function("document.getElementById('demo').classList.contains('nosofa')", timeout=6000)     # the × takes the sofa out
+    await pg.wait_for_function("document.getElementById('tourTitle').textContent === 'Or just say it'", timeout=8000)      # and it moves on by itself
+    await pg.wait_for_function("document.getElementById('demoBubble').classList.contains('on')", timeout=3000)
+    await pg.locator("#tourDots button").nth(5).click()
+    assert "Nobody calls you until you say so" in await pg.inner_text("#tourText"); await pg.wait_for_function("document.getElementById('demoPrice').classList.contains('on')", timeout=3000)
+    await shot("lab-0c-how-it-works")
+    await pg.click("#tourClose")
+    assert not await pg.locator("#waitSheet").is_visible() and await pg.evaluate("document.documentElement.classList.contains('asking')") is False
 
     # what a customer sees: no test-bench boxes, no prices of AI steps; the owner's time and cost is tucked away, closed
     seen = await pg.inner_text("#main")
@@ -549,9 +564,9 @@ async def desktop(b):
     ctx = await b.new_context(viewport={"width": 1280, "height": 900})
     pg = await ctx.new_page(); errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
-    await open_room(pg, "floor")
-    assert await pg.evaluate("[S.target, T.part()]") == ["floor", "Floor"]                                       # they said floors while waiting, so the room opens on the floor
-    await pg.locator("#partList [data-part=walls]").click()
+    await open_room(pg)
+    await pg.click("#howBtn"); assert await pg.inner_text("#tourTitle") == "Tap a wall to paint it"             # with a keyboard, Esc closes the tour
+    await pg.keyboard.press("Escape"); assert not await pg.locator("#waitSheet").is_visible()
 
     async def on_screen(at):
         box = await pg.locator("#room").bounding_box(); k = box["width"] / await pg.evaluate("S.pic.w")
@@ -661,7 +676,7 @@ async def sample(b):
     owner = await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
     pg = await owner.new_page(); errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
-    await open_room(pg, None)
+    await open_room(pg)
     assert not await pg.locator("#sampleBtn").is_visible()
     await pg.evaluate("document.querySelector('details.owner').open = true")
     await pg.click("#sampleSave")                                                                                # too early, or with no password: nothing is saved

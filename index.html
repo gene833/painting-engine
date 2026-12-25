@@ -122,21 +122,39 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 .samplebar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:8px 8px 8px 14px;border-radius:14px;background:var(--tint);font-size:14px}
 .samplebar .btn{width:auto;margin:0;white-space:nowrap}
 /* the wait: their photo with a light passing over it, what is being done, and one question meanwhile */
-.scan{position:relative;border-radius:18px;overflow:hidden;background:var(--soft)}
-.scan img{display:block;width:100%;max-height:32vh;object-fit:cover}
-.scan i{position:absolute;inset:0;background:linear-gradient(100deg,transparent 38%,rgba(255,255,255,.6) 50%,transparent 62%);background-size:260% 100%;animation:sweep 2.4s linear infinite}
+.waithead{display:flex;align-items:center;gap:14px}
+.waithead h2{margin:0;font-size:21px}
+.waithead .help{margin:3px 0 0;font-size:14px}
+.scan{position:relative;flex:none;width:76px;height:76px;border-radius:16px;overflow:hidden;background:var(--soft)}
+.scan img{display:block;width:100%;height:100%;object-fit:cover}
+.scan i,.demo .shine{position:absolute;inset:0;background:linear-gradient(100deg,transparent 38%,rgba(255,255,255,.65) 50%,transparent 62%);background-size:260% 100%;animation:sweep 2.2s linear infinite}
 @keyframes sweep{from{background-position:130% 0}to{background-position:-130% 0}}
-.doing{list-style:none;margin:14px 0 0;padding:0;font-size:15px}
-.doing li{display:flex;align-items:center;gap:10px;padding:4px 0;color:var(--muted)}
-.doing li::before{content:'';flex:none;width:9px;height:9px;border-radius:50%;background:var(--brand);opacity:.3;animation:pulse 1.6s ease-in-out infinite}
-.doing li:nth-child(2)::before{animation-delay:.4s}.doing li:nth-child(3)::before{animation-delay:.8s}.doing li:nth-child(4)::before{animation-delay:1.2s}
-.doing.done li{color:var(--ink)}.doing.done li::before{opacity:1;animation:none}
-@keyframes pulse{0%,100%{opacity:.25;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
-.opts.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-.opts.two .opt{min-height:56px;padding:10px 12px;gap:8px}
-.opts.two .opt span{font-size:16px}
 #waitSheet .meter{margin:14px 0 0}
-@media(prefers-reduced-motion:reduce){.hero svg *{transition:none}.scan i,.doing li::before{animation:none}}
+/* the tour: the drawn room again, with a finger showing each thing that can be done */
+.demo{margin-top:10px}
+.demo .sofa{transition:opacity .6s ease}
+.demo.nosofa .sofa{opacity:0}
+.demo .shine{opacity:0;animation-play-state:paused}
+.demo.real .shine{opacity:1;animation-play-state:running}
+.demo .tap{position:absolute;left:50%;top:50%;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:rgba(255,255,255,.9);box-shadow:0 0 0 2px rgba(29,42,38,.6),0 4px 12px rgba(0,0,0,.3);opacity:0;transition:left .6s ease,top .6s ease,opacity .3s}
+.demo .tap.on{opacity:1}
+.demo .tap.press{animation:press .55s ease}
+@keyframes press{0%{transform:scale(1)}45%{transform:scale(.72);box-shadow:0 0 0 12px rgba(255,255,255,.4),0 0 0 2px rgba(29,42,38,.6)}100%{transform:scale(1)}}
+.demo .xbadge{position:absolute;left:73%;top:41%;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#1D2A26;color:#fff;font-size:18px;font-weight:700;line-height:28px;text-align:center;box-shadow:0 0 0 2px #fff;opacity:0;transition:opacity .3s}
+.demo .bubble{position:absolute;right:12px;bottom:14px;max-width:72%;padding:9px 14px;border-radius:18px 18px 5px 18px;background:var(--brand);color:#fff;font-size:15px;font-weight:600;box-shadow:0 6px 18px rgba(0,0,0,.25);opacity:0;transform:translateY(10px);transition:opacity .4s,transform .4s}
+.demo .pricechip{position:absolute;left:50%;top:52%;padding:12px 22px;border-radius:999px;background:#fff;color:var(--ink);font-size:17px;font-weight:700;box-shadow:0 10px 28px rgba(0,0,0,.3);white-space:nowrap;opacity:0;transform:translate(-50%,-50%) scale(.85);transition:opacity .4s,transform .4s}
+.demo .on{opacity:1}
+.demo .bubble.on{transform:none}
+.demo .pricechip.on{transform:translate(-50%,-50%) scale(1)}
+#tourTitle{margin:16px 0 0;font-size:21px;line-height:1.2;letter-spacing:-.3px}
+#tourText{margin:6px 0 0;min-height:3.9em;font-size:15px;color:var(--muted)}
+.tourdots{display:flex;justify-content:center;gap:4px;margin-top:8px}
+.tourdots button{width:28px;height:28px;padding:0;border:0;background:transparent}
+.tourdots button::before{content:'';display:block;width:8px;height:8px;margin:0 auto;border-radius:50%;background:#C9CEC6;transition:background .3s,transform .3s}
+.tourdots button[aria-current=true]::before{background:var(--brand);transform:scale(1.35)}
+.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.cardhead .btn{width:auto;margin:0;padding:0;min-height:0}
+@media(prefers-reduced-motion:reduce){.hero svg *{transition:none}.scan i,.demo .shine,.demo .tap.press{animation:none}.demo .tap,.demo .sofa{transition:none}}
 /* the two main buttons side by side; the questions before the price; the total */
 .acts{display:flex;gap:8px}
 .acts #finishBtn{flex:1.5 1 0;min-width:0}
@@ -202,7 +220,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V26</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V27</span></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -217,9 +235,9 @@ details.owner .line{font-size:13px}
         <rect class="ht" x="70" y="162" width="220" height="6"/><polygon class="ht" points="0,216 70,162 70,168 0,226"/><polygon class="ht" points="360,216 290,162 290,168 360,226"/>
         <rect class="ht" x="98" y="58" width="74" height="66" rx="2"/><rect x="104" y="64" width="62" height="54" fill="#DDEBF1"/><path d="M135,64 V118 M104,91 H166" stroke="#fff" stroke-width="3" style="transition:none"/>
         <rect x="210" y="66" width="48" height="36" rx="2" fill="#fff" stroke="#2A332F" stroke-opacity=".25"/><circle cx="226" cy="86" r="8" fill="#D9A679"/><path d="M216,98 L232,80 L244,92 L252,86 V98 Z" fill="#7F9A8C"/>
-        <ellipse cx="204" cy="172" rx="78" ry="6" fill="#000" opacity=".12" style="transition:none"/>
+        <g class="sofa"><ellipse cx="204" cy="172" rx="78" ry="6" fill="#000" opacity=".12" style="transition:none"/>
         <rect x="140" y="112" width="128" height="34" rx="9" fill="#7E8580"/><rect x="134" y="128" width="140" height="36" rx="9" fill="#8D948F"/><rect x="134" y="124" width="18" height="40" rx="8" fill="#7E8580"/><rect x="256" y="124" width="18" height="40" rx="8" fill="#7E8580"/>
-        <path d="M204,132 V160" stroke="#000" stroke-opacity=".12" stroke-width="1.5"/><rect x="146" y="164" width="5" height="7" fill="#4A3B2C"/><rect x="258" y="164" width="5" height="7" fill="#4A3B2C"/>
+        <path d="M204,132 V160" stroke="#000" stroke-opacity=".12" stroke-width="1.5"/><rect x="146" y="164" width="5" height="7" fill="#4A3B2C"/><rect x="258" y="164" width="5" height="7" fill="#4A3B2C"/></g>
         <path d="M312,104 V196" stroke="#3B3F3C" stroke-width="2.5"/><polygon points="298,104 326,104 320,82 304,82" fill="#F2E6C9"/><ellipse cx="312" cy="198" rx="11" ry="3" fill="#3B3F3C"/>
         <rect x="42" y="176" width="22" height="22" rx="3" fill="#C9805A"/><path d="M53,176 C40,160 38,146 46,134 M53,176 C56,156 64,146 72,142 M53,176 C50,154 54,140 60,128" stroke="#4F7A5E" stroke-width="5" fill="none" stroke-linecap="round"/>
       </svg>
@@ -303,7 +321,7 @@ details.owner .line{font-size:13px}
     <div class="right" id="tools" hidden>
       <!-- the parts of the room, and the choices for the one that is picked -->
       <div class="card" id="changeCard">
-        <h3>Colors and floor</h3>
+        <div class="cardhead"><h3>Colors and floor</h3><button class="btn text small" type="button" id="howBtn">How it works</button></div>
         <div class="parts" id="partList" aria-label="What to change"></div>
         <div class="parts" id="matList" aria-label="Floor material" hidden></div>
         <div class="rollwrap colors" id="choiceWrap"><button class="nudge l" type="button" data-nudge="choiceRoll" data-by="-1" aria-label="Back">‹</button><div class="roll" id="choiceRoll"></div><button class="nudge r" type="button" data-nudge="choiceRoll" data-by="1" aria-label="More">›</button></div>
@@ -404,23 +422,23 @@ details.owner .line{font-size:13px}
 </main>
 
 <!-- while the room is being read: their photo, what is being done, and one question that sets where they start -->
-<div class="sheet" id="waitSheet" role="dialog" aria-modal="true" aria-labelledby="waitTitle" hidden>
+<div class="sheet" id="waitSheet" role="dialog" aria-modal="true" aria-labelledby="tourKind" hidden>
   <div class="panel">
-    <div class="body" style="padding-top:calc(22px + env(safe-area-inset-top))">
-      <div class="scan"><img id="waitPhoto" alt=""><i></i></div>
-      <h2 id="waitTitle" style="margin-top:18px">Getting your room ready</h2>
-      <p class="help">Usually about half a minute.</p>
-      <div class="meter" aria-hidden="true"><i id="waitBar"></i></div>
-      <ul class="doing" id="waitList"><li>Finding the walls and ceiling</li><li>Outlining the trim and doors</li><li>Tracing the floor</li><li>Spotting the furniture</li></ul>
-      <div class="kind" style="margin-top:22px">While it works</div>
-      <p style="margin:6px 0 0;font-size:18px;font-weight:600;letter-spacing:-.2px" id="wantTitle">What are you thinking of changing?</p>
-      <div class="opts two" id="wantList" role="radiogroup" aria-labelledby="wantTitle">
-        <button type="button" class="opt" role="radio" aria-checked="false" data-want="paint"><span>Paint</span><i></i></button>
-        <button type="button" class="opt" role="radio" aria-checked="false" data-want="floor"><span>Floors</span><i></i></button>
-        <button type="button" class="opt" role="radio" aria-checked="false" data-want="both"><span>Both</span><i></i></button>
-        <button type="button" class="opt" role="radio" aria-checked="false" data-want="looking"><span>Just looking</span><i></i></button>
+    <div class="body" style="padding-top:calc(18px + env(safe-area-inset-top))">
+      <div id="waitHead">
+        <div class="waithead">
+          <div class="scan"><img id="waitPhoto" alt=""><i></i></div>
+          <div><h2 id="waitTitle">Getting your room ready</h2><p class="help">Finding your walls, trim, floor and furniture. Usually about half a minute.</p></div>
+        </div>
+        <div class="meter" aria-hidden="true"><i id="waitBar"></i></div>
       </div>
+      <div class="kind" id="tourKind" style="margin-top:20px">Meanwhile, here is what you can do</div>
+      <div class="hero demo" id="demo" aria-hidden="true"><i class="shine"></i><i class="tap" id="demoTap"></i><span class="xbadge" id="demoX">&times;</span><span class="bubble" id="demoBubble"></span><span class="pricechip" id="demoPrice">See my price</span></div>
+      <h3 id="tourTitle" aria-live="polite"></h3>
+      <p id="tourText"></p>
+      <div class="tourdots" id="tourDots"></div>
     </div>
+    <div class="foot" id="tourFoot" hidden><button class="btn" type="button" id="tourClose">Got it</button></div>
   </div>
 </div>
 
@@ -579,7 +597,7 @@ const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
             recent: [], lib: { open: false, family: 0, q: '' },
             step: 'design', ans: {}, askAt: 0,
-            want: '', sample: null, raw: null };      // want: what they said they are thinking of changing; sample: the sample room, when that is what is open; raw: their own room as the server sent it      // step: 'design' (changing the room), 'ask' (the questions), 'price'
+            sample: null, raw: null };      // sample: the sample room, when that is what is open; raw: their own room as the server sent it      // step: 'design' (changing the room), 'ask' (the questions), 'price'
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
 const M = { zip: '', trade: '', painters: [], google: [], picked: [], limit: 3 };
 // Which kind of pro a look goes to: painters for paint alone, flooring companies for a floor alone, and a general
@@ -708,18 +726,66 @@ const ready = () => { $('buildBtn').disabled = S.busy || !(S.photo && $('consent
 $('consent').onchange = ready; $('code').oninput = ready;
 
 // ---------------------------------------------------------------- 2. open the room
-// While the room is read, their photo fills the screen with what is being done, and they can say what they have in mind.
+// The tour: what can be done in the room and how, shown on the drawn room from the door with a finger doing each thing.
+// It plays while their photo is being read, and again from "How it works". Each step builds on the ones before it.
+const TOUR = [
+  { title: 'Tap a wall to paint it', text: 'Tap any wall, the ceiling, the trim or a door in your picture, then pick a color.', tap: [50, 40], look: { w: '#A9B8A2', wl: '#9EAD97', wr: '#98A791', c: '#ECEAE2', t: '#FFFFFF' } },
+  { title: 'Tap the floor for a new one', text: 'Wood, vinyl, tile or carpet, each with its own options.', tap: [40, 86], look: { f: '#D9BE94', boards: 1 } },
+  { title: 'Tap furniture to move it or take it out', text: 'Drag a piece to move it. The × takes it out of the picture.', tap: [56, 60], gone: true },
+  { title: 'Or just say it', text: 'Type what you want, like “navy accent wall” or “add a plant by the window”.', bubble: 'navy accent wall', look: { w: '#2F4460', wl: '#ECE8DF', wr: '#E5E1D7' } },
+  { title: 'Make it real', text: 'One tap turns your changes into a real-looking photo of your room.', real: true },
+  { title: 'Then see your price', text: 'A few quick questions, then a price that up to three local pros can confirm. Nobody calls you until you say so.', price: true },
+];
+const tourRun = { at: 0, timers: [], every: 0 };
+function tourStop() { tourRun.timers.forEach(clearTimeout); tourRun.timers = []; clearInterval(tourRun.every); }
+function tourShow(i) {
+  tourRun.timers.forEach(clearTimeout); tourRun.timers = [];
+  const at = tourRun.at = ((i % TOUR.length) + TOUR.length) % TOUR.length, step = TOUR[at], demo = $('demo'), tap = $('demoTap'), later = (ms, fn) => tourRun.timers.push(setTimeout(fn, ms));
+  // the room as the steps before this one left it
+  const look = Object.assign({}, HERO[0][1]); let gone = false;
+  for (const s of TOUR.slice(0, at)) { Object.assign(look, s.look); gone = gone || !!s.gone; }
+  const paint = (l) => { for (const k in l) demo.style.setProperty('--' + k, l[k]); };
+  paint(look); demo.classList.toggle('nosofa', gone); demo.classList.remove('real');
+  for (const id of ['demoTap', 'demoX', 'demoBubble', 'demoPrice']) $(id).classList.remove('on', 'press');
+  $('tourTitle').textContent = step.title; $('tourText').textContent = step.text;
+  [...$('tourDots').children].forEach((d, n) => d.setAttribute('aria-current', String(n === at)));
+  // then this step, done in front of them
+  if (step.tap) {
+    tap.style.left = step.tap[0] + '%'; tap.style.top = step.tap[1] + '%';
+    later(350, () => tap.classList.add('on')); later(1150, () => tap.classList.add('press'));
+    if (step.gone) { later(1500, () => $('demoX').classList.add('on')); later(2300, () => { tap.style.left = '73%'; tap.style.top = '41%'; }); later(3000, () => { tap.classList.remove('press'); void tap.offsetWidth; tap.classList.add('press'); }); later(3350, () => { demo.classList.add('nosofa'); $('demoX').classList.remove('on'); }); }
+    else later(1450, () => paint(step.look));
+  }
+  if (step.bubble) { $('demoBubble').textContent = step.bubble; later(450, () => $('demoBubble').classList.add('on')); later(1700, () => paint(step.look)); }
+  if (step.real) later(500, () => demo.classList.add('real'));
+  if (step.price) later(500, () => $('demoPrice').classList.add('on'));
+}
+// mode: 'wait' while their photo is read (their photo and a bar on top), 'help' when opened from the room (a button to close it)
+function tour(mode) {
+  tourStop();
+  $('waitSheet').hidden = !mode; document.documentElement.classList.toggle('asking', !!mode || S.step === 'ask');
+  if (!mode) return;
+  $('waitHead').hidden = mode !== 'wait'; $('tourFoot').hidden = mode !== 'help';
+  $('tourKind').textContent = mode === 'wait' ? 'Meanwhile, here is what you can do' : 'How it works';
+  $('tourKind').style.marginTop = mode === 'wait' ? '20px' : '0';
+  if (!$('demo').querySelector('svg')) $('demo').prepend($('hero').querySelector('svg').cloneNode(true));
+  if (!$('tourDots').children.length) TOUR.forEach((s, n) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', s.title); b.onclick = () => { tourShow(n); tourPlay(); }; $('tourDots').append(b); });
+  $('waitSheet').querySelector('.body').scrollTop = 0;
+  tourShow(0); tourPlay();
+}
+function tourPlay() { clearInterval(tourRun.every); tourRun.every = setInterval(() => tourShow(tourRun.at + 1), 5200); }
+$('howBtn').onclick = () => tour('help');
+$('tourClose').onclick = () => tour('');
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('waitSheet').hidden && !$('tourFoot').hidden) tour(''); });
+// While the room is read: their photo with a light passing over it, a bar that nears the end and waits there, and the tour.
 let waitTimer = 0;
 function waiting(on) {
-  clearInterval(waitTimer); $('waitSheet').hidden = !on; document.documentElement.classList.toggle('asking', on || S.step === 'ask');
+  clearInterval(waitTimer); tour(on ? 'wait' : '');
   if (!on) return;
-  $('waitPhoto').src = S.photo; $('waitList').classList.remove('done');
-  const t0 = performance.now(), tick = () => { $('waitBar').style.width = Math.round(92 * (1 - Math.exp(-(performance.now() - t0) / 16000))) + '%'; };      // an estimate: it nears the end and waits there
+  $('waitPhoto').src = S.photo;
+  const t0 = performance.now(), tick = () => { $('waitBar').style.width = Math.round(92 * (1 - Math.exp(-(performance.now() - t0) / 16000))) + '%'; };      // an estimate, not a count
   $('waitBar').style.width = '0%'; waitTimer = setInterval(tick, 400);
 }
-for (const b of document.querySelectorAll('#wantList .opt')) b.onclick = () => {
-  S.want = b.dataset.want; for (const o of document.querySelectorAll('#wantList .opt')) o.setAttribute('aria-checked', String(o === b));
-};
 const segUnits = (seg) => ((seg.quality && seg.quality.wall_attempts) || [1]).length + 15;
 // Start on a room: their own (seg is the server's reading of their photo) or the sample room.
 async function openRoom(seg, sample) {
@@ -730,7 +796,6 @@ async function openRoom(seg, sample) {
                      raw: sample ? null : { seg: { photo: seg.photo, mask: seg.mask, mask_format: seg.mask_format, floor: seg.floor, object_map: seg.object_map, objects: seg.objects || [] }, empty: null } });
   Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('proCard').hidden = true; $('pickStep').hidden = true; $('talk').replaceChildren();
   S.busy = false; use(pic);
-  if (S.want === 'floor' && pic.hasFloor) S.target = 'floor';      // they said floors: start there
   door('room'); renderAll(); scrollTo(0, 0);
   // The rest carries on in the background: the room is already usable for floors and colors.
   const run = ++S.run;
@@ -743,7 +808,7 @@ $('setup').onsubmit = async (e) => {
   try {
     const seg = await call('segment', { photo: S.photo });
     log('Found walls, floor and things', seg._seconds, segUnits(seg));
-    $('waitBar').style.width = '100%'; $('waitList').classList.add('done');
+    $('waitBar').style.width = '100%';
     await openRoom(seg, false);
   } catch (err) { note('setupMsg', err.message); }
   finally { S.busy = false; waiting(false); ready(); }

@@ -174,10 +174,14 @@ sign-up, nobody calls until the customer says so). The button opens the phone's 
 photo library. Only after a photo is picked does the page ask for the access code (while this
 is a private preview) and the yes to the photo being sent to OpenAI and Fal.ai.
 
-**The wait.** While the photo is read (about half a minute) it fills the screen with a light
-passing over it, the list of what is being done, a bar that nears the end and waits there (an
-estimate, not a count), and one question: paint, floors, both or just looking. "Floors" opens
-the room on the floor.
+**The wait and the tour.** While the photo is read (about half a minute) the customer sees their
+photo small on top with a light passing over it and a bar that nears the end and waits there (an
+estimate, not a count). The rest of the screen is a tour of what can be done in the room and
+how, played on the drawn room from the door with a finger doing each thing: tap a wall to paint
+it, tap the floor for a new one, tap furniture to move it or take it out, or just say it, make it
+real, then see your price. Each step builds on the one before and moves on by itself; the dots
+jump to a step. The room opens the moment it is ready, wherever the tour is. "How it works" in
+the room (top of "Colors and floor") plays the same tour again, with "Got it" to close.
 
 **The sample room.** The owner can save the room on their screen as the sample room: open a
 room from a photo of their own, then "For the owner" at the bottom → owner password → "Save as
@@ -325,7 +329,7 @@ python tests/run_local.py          # whole app on http://localhost:8765 with sta
 python tests/browser_flow.py       # optional: taps through the earlier paint-only flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
-python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait, parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real, the price, pros by trade, the sample room)
+python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait and its tour, parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real, the price, pros by trade, the sample room)
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the
