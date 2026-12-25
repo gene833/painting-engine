@@ -99,6 +99,9 @@ async def phone(b):
     assert "Scorecard" not in seen and "Things" not in seen and "¢" not in seen and "Colors and floor" in seen and "Tell it what to change" in seen
     assert await pg.evaluate("[!!document.getElementById('thingList'), document.querySelector('details.owner').open]") == [False, False]
     assert "about" in await pg.evaluate("document.getElementById('logList').textContent")                        # the owner's log is still kept
+    # no price while the room is being changed: it comes at the end, behind See my price, and there is nothing to price yet
+    assert "Price for this look" not in seen and not await pg.locator("#priceCard").is_visible() and await pg.locator("#priceBtn").is_disabled()
+    assert await pg.inner_text("#priceBtn") == "See my price" and await pg.evaluate("S.step") == "design"
     # the room opens on the customer's own photo, before the background work is done; nothing to undo or redo yet
     early = await pg.evaluate("[S.pic.emptying, S.staged, S.pic.baked]")
     assert early[0] in ("running", "ready") and early[1] is False and early[2] is False, early
@@ -403,10 +406,46 @@ async def phone(b):
     await pg.locator("#lookList img").first.click(); assert await pg.evaluate("S.view") == "look"
     await pg.locator("[data-view=room]").click(); assert await pg.evaluate("S.view") == "room"
 
-    # the price follows the look, sized from the photo, and from there it goes to painters with the picture
+    # the price comes at the end: See my price, a few questions a photo cannot answer, then the price by trade with a total
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
+    assert not await pg.locator("#priceCard").is_visible() and await pg.locator("#priceBtn").is_enabled()
+    await pg.click("#priceBtn")
+    assert await pg.evaluate("S.step") == "ask" and await pg.locator("#askCard").is_visible()
+    assert await pg.evaluate("['changeCard', 'chatCard', 'actionBar', 'priceCard', 'looksCard'].map(id => document.getElementById(id).hidden)") == [True, True, True, True, True]
+    assert await pg.evaluate("[...document.querySelectorAll('#askList .ask > span')].map(e => e.textContent)") == ["Who moves the furniture?", "Who buys the paint?", "Is there an old floor to take out?", "Any stairs to cover too?"]
+    assert await pg.locator("#askGo").is_disabled()                                                              # every question gets an answer first
+    ans = lambda q, v: pg.locator("#askList [data-q=%s][data-value='%s']" % (q, v)).click()
+    await ans("move", "me"); await ans("supply", "pro"); await ans("old", "none")
+    assert await pg.locator("#askGo").is_disabled() and not await pg.locator("#tagList").is_visible()
+    await pg.evaluate("scrollTo(0, 0)"); await pg.wait_for_timeout(250); await shot("lab-10b-questions")
+    await ans("stairs", "0"); await pg.click("#askGo")
+    assert await pg.evaluate("S.step") == "price" and await pg.locator("#priceCard").is_visible() and not await pg.locator("#askCard").is_visible()
     price = await pg.inner_text("#priceCard")
-    assert "Paint the walls, ceiling, trim and doors" in price and "New floor" in price and "Walnut hardwood, about 168 sq ft" in price and "Sized from your photo: about 14 × 12 ft" in price and price.count("$") == 4
+    assert "Paint the walls, ceiling, trim and doors" in price and "New floor" in price and "Walnut hardwood, about 168 sq ft" in price and "Sized from your photo: about 14 × 12 ft" in price
+    assert "Total" in price and price.count("$") == 6 and "Taking out" not in price and "Stairs" not in price
+    base = await pg.evaluate("(() => { const p = priced(); return [p.total, p.paint.est.range, p.floor.range]; })()")
+    assert base[0] == [base[1][0] + base[2][0], base[1][1] + base[2][1]] and base[2] == [1345, 2520]               # 168 sq ft of hardwood at $8 to $15
+    # the picture cannot be changed from here, and Undo is off
+    target = await pg.evaluate("S.target")
+    await tap(await pg.evaluate("T.center('Furniture 1')")); await tap(await pg.evaluate("T.inside(9)"))
+    assert await pg.evaluate("[S.sel.length, S.target]") == [0, target] and await pg.locator("#undoBtn").is_disabled()
+    assert await pg.evaluate("[...document.querySelectorAll('#tagList button')].every(b => b.disabled)")
+    # the answers move the price: the old carpet comes out, a flight of stairs is added, the painter moves the furniture and the customer buys the paint
+    await pg.click("#askAgain")
+    assert await pg.evaluate("[...document.querySelectorAll('#askList [aria-pressed=true]')].map(b => b.dataset.q + '=' + b.dataset.value)") == ["move=me", "supply=pro", "old=none", "stairs=0"]
+    await ans("old", "carpet"); await ans("stairs", "1"); await ans("move", "pro"); await ans("supply", "me"); await pg.click("#askGo")
+    price = await pg.inner_text("#priceCard")
+    assert "Taking out the old carpet" in price and "about 168 sq ft, hauled away" in price and "about 13 steps in the same hardwood" in price and price.count("$") == 10
+    assert "you buy the paint" in price and "the painter moves the furniture" in price and "Moving the furniture" not in price
+    more = await pg.evaluate("(() => { const p = priced(); return [p.total, p.paint.est.range, p.paint.scope.move, p.paint.scope.supply, p.extras.map(x => x.range)]; })()")
+    assert more[2] is True and more[3] is True and more[4] == [[120, 270], [1300, 3250]], more                    # 168 sq ft at $0.70 to $1.60; 13 steps at $100 to $250
+    assert more[0][0] == more[1][0] + base[2][0] + 1420 and more[0][1] == more[1][1] + base[2][1] + 3520
+    await pg.evaluate("scrollTo(0, 0)"); await pg.wait_for_timeout(250); await shot("lab-11-price")
+    # Back to the room returns to the tools; the answers are remembered for next time
+    await pg.click("#priceBack")
+    assert await pg.evaluate("S.step") == "design" and await pg.locator("#changeCard").is_visible() and await pg.locator("#actionBar").is_visible() and not await pg.locator("#priceCard").is_visible()
+    await pg.click("#priceBtn"); assert await pg.locator("#askGo").is_enabled()
+    await pg.click("#askGo")
     await pg.click("#proBtn"); await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     await pg.locator("#googleList .pickrow").first.click()
@@ -423,6 +462,8 @@ async def phone(b):
     text = await job.inner_text("main")
     assert "the look they want (AI picture, not a photo)" in text and "The customer also wants" in text and "New flooring: Walnut hardwood, about 168 sq ft" in text
     assert "Navy" in text and "Butter" in text and "Forest" in text and "An AI guess from the customer’s photos" in text
+    assert "Taking out the old carpet: about 168 sq ft, hauled away (AI estimate $120 to $270)" in text and "Stairs: about 13 steps in the same hardwood" in text
+    assert await job.evaluate("[...document.querySelectorAll('#scope .line')].map(e => e.children[0].textContent + ' ' + e.children[1].textContent).filter(t => /furniture|supplied/.test(t))") == ["Moving furniture Painter", "Paint supplied by Customer"]
     # a color from our library arrives with its name and the numbers a paint counter can use
     pine = await job.evaluate("[...document.querySelectorAll('#colors > span')].map(e => e.innerText).find(t => t.includes('Pine 6'))")
     assert pine.startswith("Trim: Pine 6") and " · RGB " in pine and " · LRV " in pine and "#" in pine, pine
@@ -446,6 +487,7 @@ async def desktop(b):
         box = await pg.locator("#room").bounding_box(); k = box["width"] / await pg.evaluate("S.pic.w")
         return box["x"] + at[0] * k, box["y"] + at[1] * k
 
+    assert await pg.locator("#priceBtn").is_disabled() and not await pg.locator("#priceCard").is_visible()
     await pg.mouse.click(*await on_screen(await pg.evaluate("T.inside(7)")))
     assert await pg.evaluate("[S.target, S.marked, T.part()]") == ["7", True, "Ceiling"]
     await pg.locator("#choiceRoll .color[title=Sky]").click()
