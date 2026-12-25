@@ -41,7 +41,7 @@ async def main():
         assert [await badge("Floors " + tag), await badge("Builds " + tag), await badge("Brightside " + tag)] == ["Flooring", "General contractor", "Painter"]
 
         # customer: photo, estimate, then painters
-        cu = await page(BASE)
+        cu = await page(BASE + "paint-flow.html")
         await cu.fill("#token", CODE); await cu.click("#startBtn")
         await cu.set_input_files("#library", [ROOM]); await cu.wait_for_function("document.querySelectorAll('#slots img').length === 1"); await cu.check("#consent")
         await cu.click("#analyzeBtn"); await cu.wait_for_function("location.hash === '#studio'", timeout=120000)

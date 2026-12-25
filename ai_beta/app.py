@@ -108,14 +108,15 @@ def index():
 def classic():
     return send_file(ROOT / "classic.html")
 
-# The painter-matching pages. In production GitHub Pages serves them; this is for local runs.
-@app.get("/<any('status.html', 'job.html', 'admin.html', 'terms.html', 'privacy.html', 'lab.html', 'match.css', 'estimate.js', 'palette.js'):name>")
+# The main page (index.html) is the visualizer. paint-flow.html is the earlier paint-only customer flow, lab.html an old address that
+# forwards to the main page. In production GitHub Pages serves the pages too.
+@app.get("/<any('status.html', 'job.html', 'admin.html', 'terms.html', 'privacy.html', 'lab.html', 'paint-flow.html', 'match.css', 'estimate.js', 'palette.js'):name>")
 def match_page(name):
     return send_file(ROOT / name)
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="25.0", lab=True, matching=match.configured(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="26.0", lab=True, matching=match.configured(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""

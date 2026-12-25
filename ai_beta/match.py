@@ -21,7 +21,7 @@ Rules this module keeps:
 Needs DATABASE_URL (PostgreSQL in production; SQLite works for tests and local runs).
 The owner pages need ADMIN_PASSWORD, at least 12 characters.
 """
-import base64, binascii, datetime, hmac, io, os, re, secrets, threading, time
+import base64, binascii, datetime, hmac, io, json, os, re, secrets, threading, time
 
 from flask import Blueprint, jsonify, request, Response
 from PIL import Image
@@ -105,6 +105,15 @@ picks = sa.Table(
     sa.Column("replied_at", sa.DateTime),
     sa.Column("place_id", sa.String(200)),                                   # a painter from Google's list: the place ID and nothing else
     sa.Column("outreach", sa.String(16)),                                    # where the owner's outreach stands, for Google-list picks
+)
+# The sample room: one room the owner has saved for visitors to try at the door, with no photo of their own, no
+# access code and no AI. It holds what the page needs to recolor it: the photo, its outlines, and the same room emptied.
+samples = sa.Table(
+    "samples", md,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("created_at", sa.DateTime, nullable=False),
+    sa.Column("name", sa.String(60), nullable=False, default=""),
+    sa.Column("data", sa.Text, nullable=False),
 )
 # Columns added after the first version. A database made earlier gets them on start-up.
 ADDED = (("painters", "place_id", "VARCHAR(200)"), ("picks", "place_id", "VARCHAR(200)"), ("picks", "outreach", "VARCHAR(16)"),
@@ -345,6 +354,88 @@ def purge(conn):
         if job.status != "matched":
             values.update(phone="", email="")
         conn.execute(sa.update(jobs).where(jobs.c.id == job.id).values(**values))
+
+
+def clean_picture(src, name, photo=False):
+    """A picture of the sample room sent as a data URI. Opened and saved again here, so only image data is stored:
+    the photo as a JPEG, an outline as a PNG, which keeps every value in it exactly."""
+    if not isinstance(src, str) or not re.match(r"data:image/(png|jpeg|webp);base64,", src[:32]):
+        raise Refused(f"The sample room's {name} could not be read")
+    try:
+        raw = base64.b64decode(src.split(",", 1)[1], validate=True)
+        with Image.open(io.BytesIO(raw)) as im:
+            if max(im.size) > 2048 or min(im.size) < 64:
+                raise Refused(f"The sample room's {name} is not a size that can be used")
+            out = io.BytesIO()
+            if photo:
+                im.convert("RGB").save(out, "JPEG", quality=90)
+            else:
+                (im if im.mode in ("L", "LA", "P", "RGB", "RGBA") else im.convert("RGBA")).save(out, "PNG")
+    except (ValueError, binascii.Error, OSError, Image.DecompressionBombWarning):
+        raise Refused(f"The sample room's {name} could not be read")
+    return "data:image/" + ("jpeg" if photo else "png") + ";base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def clean_stage(d, name):
+    """One picture of the room with its outlines: the photo, the surfaces, and the floor if there is one."""
+    if not isinstance(d, dict):
+        raise Refused(f"The sample room's {name} is missing")
+    return {"photo": clean_picture(d.get("photo"), name, True), "mask": clean_picture(d.get("mask"), name + " outline"), "mask_format": 2 if d.get("mask_format") == 2 else 1,
+            "floor": clean_picture(d["floor"], name + " floor outline") if d.get("floor") else None}
+
+
+def clean_sample(j):
+    """The sample room as the page sent it, reduced to what the page reads back."""
+    seg = j.get("seg") if isinstance(j.get("seg"), dict) else None
+    out = clean_stage(seg, "photo")
+    out["object_map"] = clean_picture(seg.get("object_map"), "list of things")
+    out["objects"] = [{"id": o["id"], "kind": o["kind"]} for o in (seg.get("objects") if isinstance(seg.get("objects"), list) else [])[:80]
+                      if isinstance(o, dict) and isinstance(o.get("id"), int) and not isinstance(o.get("id"), bool) and 1 <= o["id"] <= 255 and isinstance(o.get("kind"), str) and re.fullmatch(r"[a-z_]{1,24}", o["kind"])]
+    out["empty"] = clean_stage(j["empty"], "emptied room") if j.get("empty") else None
+    sc, size = j.get("scan") if isinstance(j.get("scan"), dict) else None, {}
+    if sc:
+        num = lambda v, lo, hi: v if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else None
+        size = {"length_ft": num(sc.get("length_ft"), 5, 60), "width_ft": num(sc.get("width_ft"), 5, 60), "ceiling_ft": num(sc.get("ceiling_ft"), 6, 20),
+                "doors": num(sc.get("doors"), 0, 8), "windows": num(sc.get("windows"), 0, 12)}
+        for key in ("size_confidence", "wall_tone"):
+            size[key] = sc[key] if isinstance(sc.get(key), str) and re.fullmatch(r"[a-z]{1,12}", sc[key]) else ""
+    out["scan"] = size if size and None not in size.values() else None
+    return out
+
+
+# ---------------------------------------------------------------- the sample room
+@bp.get("/api/match/sample")
+@guarded
+def sample_get():
+    """The sample room, for anyone: no access code, because nothing here costs anything. ?peek=1 only says whether there is one."""
+    try:
+        eng = engine()
+    except Refused:
+        raise Refused("There is no sample room yet", 404)
+    with eng.connect() as conn:
+        row = conn.execute(sa.select(samples).order_by(samples.c.id.desc()).limit(1)).first()
+    if not row:
+        raise Refused("There is no sample room yet", 404)
+    if request.args.get("peek"):
+        return jsonify(name=row.name)
+    return jsonify(name=row.name, **json.loads(row.data))
+
+
+@bp.post("/api/match/admin/sample")
+@guarded
+def admin_sample():
+    """The owner saves the room open on their screen as the sample room (it replaces the one before), or removes it."""
+    admin_ok()
+    j = request.get_json(silent=True) or {}
+    if j.get("remove") is True:
+        with engine().begin() as conn:
+            conn.execute(samples.delete())
+        return jsonify(ok=True)
+    data, name = clean_sample(j), text(j.get("name") or "Sample room", 60, "Name")
+    with engine().begin() as conn:
+        conn.execute(samples.delete())
+        conn.execute(samples.insert().values(created_at=now(), name=name, data=json.dumps(data)))
+    return jsonify(ok=True, name=name), 201
 
 
 # ---------------------------------------------------------------- customer

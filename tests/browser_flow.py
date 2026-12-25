@@ -21,7 +21,7 @@ async def main():
         hash_is = lambda h: pg.wait_for_function("location.hash === '%s'" % h, timeout=120000)
         pressed = lambda host: pg.evaluate("[...document.querySelectorAll('%s button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent)" % host)
 
-        await pg.goto(BASE)
+        await pg.goto(BASE + "paint-flow.html")
         await pg.click("#startBtn")
         assert "access code" in await pg.inner_text("#startMsg")            # no code, no entry
         await pg.fill("#token", TOKEN)

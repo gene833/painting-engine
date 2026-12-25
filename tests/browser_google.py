@@ -37,7 +37,7 @@ async def main():
         await ad.set_checked("#f-verified", True); await ad.click("#savePainter"); await ad.wait_for_selector("#painterForm", state="hidden")
 
         # customer: photo, estimate, zip, then the painter screen
-        cu = await page(BASE)
+        cu = await page(BASE + "paint-flow.html")
         await cu.fill("#token", CODE); await cu.click("#startBtn")
         await cu.set_input_files("#library", [ROOM]); await cu.wait_for_function("document.querySelectorAll('#slots img').length === 1"); await cu.check("#consent")
         await cu.click("#analyzeBtn"); await cu.wait_for_function("location.hash === '#studio'", timeout=120000)

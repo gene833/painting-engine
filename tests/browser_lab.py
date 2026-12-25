@@ -52,11 +52,35 @@ HELP = """window.T = {
 };"""
 
 
-async def open_room(pg):
-    await pg.goto(BASE + "lab.html")
-    assert await pg.locator("#buildBtn").is_disabled()
-    await pg.fill("#code", CODE); await pg.set_input_files("#library", [ROOM]); await pg.wait_for_selector("#thumb:not([hidden])"); await pg.check("#consent")
-    await pg.click("#buildBtn"); await pg.wait_for_selector("#stage:not([hidden])", timeout=120000)
+async def open_room(pg, want="paint", shots=None):
+    """In through the door as a customer does: nothing to fill in at first, then a photo, then the wait."""
+    await pg.goto(BASE)
+    door = await pg.inner_text("#intro")
+    assert "See your room in a new look" in door and "Try it on your room" in door and "Nobody calls you until you say so" in door and "Access code" not in door
+    assert await pg.locator("#hero svg").is_visible() and not await pg.locator("#setup").is_visible() and not await pg.locator("#stage").is_visible()
+    box = await pg.locator("#startBtn").bounding_box()
+    assert box["y"] + box["height"] < (pg.viewport_size["height"]), "the one button is on the first screen"
+    assert await pg.inner_text("#heroTag") == "Before"
+    await pg.wait_for_function("document.getElementById('heroTag').textContent !== 'Before'", timeout=8000)      # the room at the door changes by itself
+    if shots:
+        await pg.wait_for_timeout(1100); await shots("lab-0-door")
+    # a photo in: only now the code (while this is a private preview) and the yes to the photo being processed
+    await pg.set_input_files("#library", [ROOM]); await pg.wait_for_selector("#setup:not([hidden])"); await pg.wait_for_selector("#thumb:not([hidden])")
+    assert not await pg.locator("#intro").is_visible() and await pg.locator("#buildBtn").is_disabled()
+    await pg.fill("#code", CODE); assert await pg.locator("#buildBtn").is_disabled()
+    await pg.check("#consent"); assert await pg.locator("#buildBtn").is_enabled()
+    # the wait: their photo fills the screen with what is being done, and one question
+    await pg.click("#buildBtn"); await pg.wait_for_selector("#waitSheet:not([hidden])")
+    wait = await pg.inner_text("#waitSheet")
+    assert "Getting your room ready" in wait and "Finding the walls and ceiling" in wait and "What are you thinking of changing?" in wait
+    assert await pg.evaluate("document.getElementById('waitPhoto').src.startsWith('data:image/jpeg')")
+    if want:
+        await pg.locator("#wantList [data-want=%s]" % want).click()
+        assert await pg.evaluate("[S.want, document.querySelector('#wantList [aria-checked=true]').dataset.want]") == [want, want]
+    if shots:
+        await shots("lab-0b-wait")
+    await pg.wait_for_selector("#stage:not([hidden])", timeout=120000)
+    assert not await pg.locator("#waitSheet").is_visible() and await pg.evaluate("document.documentElement.classList.contains('asking')") is False
     await pg.evaluate(HELP)
 
 
@@ -92,7 +116,8 @@ async def phone(b):
     redo = lambda: pg.click("#redoBtn")
     color = lambda name: pg.locator("#choiceRoll .color[title='%s']" % name).click()
     part = lambda key: pg.locator("#partList [data-part='%s']" % key).click()
-    await open_room(pg)
+    await open_room(pg, "paint", shot)
+    assert await pg.evaluate("[S.target, !!S.raw, S.sample]") == ["walls", True, None] and not await pg.locator("#sampleBar").is_visible()
 
     # what a customer sees: no test-bench boxes, no prices of AI steps; the owner's time and cost is tucked away, closed
     seen = await pg.inner_text("#main")
@@ -524,7 +549,9 @@ async def desktop(b):
     ctx = await b.new_context(viewport={"width": 1280, "height": 900})
     pg = await ctx.new_page(); errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
-    await open_room(pg)
+    await open_room(pg, "floor")
+    assert await pg.evaluate("[S.target, T.part()]") == ["floor", "Floor"]                                       # they said floors while waiting, so the room opens on the floor
+    await pg.locator("#partList [data-part=walls]").click()
 
     async def on_screen(at):
         box = await pg.locator("#room").bounding_box(); k = box["width"] / await pg.evaluate("S.pic.w")
@@ -556,8 +583,8 @@ async def desktop(b):
     assert "Undo" in await pg.inner_text("#undoBtn") and "Redo" in await pg.inner_text("#redoBtn")              # with their words, where there is room
     await pg.locator("#partList [data-part=floor]").click()
     assert await pg.locator("[data-nudge=choiceRoll][data-by='1']").is_visible()
-    await pg.locator("[data-nudge=choiceRoll][data-by='1']").click(); await pg.wait_for_timeout(700)
-    assert await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") > 100
+    await pg.locator("[data-nudge=choiceRoll][data-by='1']").click()
+    await pg.wait_for_function("document.getElementById('choiceRoll').scrollLeft > 100", timeout=5000)
     await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)
     x, y = await on_screen(await pg.evaluate("T.center('Furniture 1')"))
     await pg.mouse.click(x, y)
@@ -629,11 +656,72 @@ async def desktop(b):
     await ctx.close()
 
 
+async def sample(b):
+    """The sample room: the owner saves the room on their screen; a visitor opens it at the door with no code, and no AI runs."""
+    owner = await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    pg = await owner.new_page(); errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    await open_room(pg, None)
+    assert not await pg.locator("#sampleBtn").is_visible()
+    await pg.evaluate("document.querySelector('details.owner').open = true")
+    await pg.click("#sampleSave")                                                                                # too early, or with no password: nothing is saved
+    early = await pg.inner_text("#sampleNote")
+    assert "Wait a minute" in early or "not accepted" in early or "not set up" in early, early
+    await pg.wait_for_function("S.raw && S.raw.empty && S.scan && typeof S.scan === 'object'", timeout=90000)
+    await pg.fill("#ownerPass", "wrong-password-000"); await pg.click("#sampleSave")
+    await pg.wait_for_function("document.getElementById('sampleNote').textContent.includes('not accepted')")
+    await pg.fill("#ownerPass", OWNER); await pg.click("#sampleSave")
+    await pg.wait_for_function("document.getElementById('sampleNote').textContent.startsWith('Saved.')", timeout=30000)
+    assert not errors, errors
+
+    visitor = await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    vp = await visitor.new_page(); asked = []
+    vp.on("pageerror", lambda e: errors.append(str(e)))
+    vp.on("request", lambda r: asked.append(r.url.split("/api/")[1].split("?")[0]) if "/api/" in r.url else None)
+    await vp.goto(BASE); await vp.wait_for_selector("#sampleBtn:not([hidden])")
+    assert await vp.inner_text("#sampleBtn") == "or play with a sample room"
+    await vp.click("#sampleBtn"); await vp.wait_for_selector("#stage:not([hidden])", timeout=30000); await vp.evaluate(HELP)      # no photo, no code, no box to tick
+    assert await vp.locator("#sampleBar").is_visible() and "This is a sample room." in await vp.inner_text("#sampleBar")
+    assert await vp.evaluate("[!!S.sample, S.raw, typeof S.scan, S.scan.length_ft]") == [True, None, "object", 14]
+    # colors and floors work as on their own room
+    await vp.evaluate("T.save()"); await vp.locator("#choiceRoll .color[title=Sage]").click()
+    wall, floor = await vp.evaluate("[T.diff(S.pic.surfaces.filter(s => s <= 6)[0])[0], T.diff('floor')[0]]"); assert wall > 8 and floor < 3, (wall, floor)      # the walls took the color, the floor did not
+    await vp.locator("#partList [data-part=floor]").click(); await vp.locator("#choiceRoll [data-floor=oak]").click()
+    assert await vp.evaluate("T.tags().length") == 2
+    # taking a thing out works too, from the emptied picture saved with the room
+    await vp.wait_for_function("S.pic.emptying === 'ready' && S.pic.emptied")
+    box = await vp.locator("#room").bounding_box(); k = box["width"] / await vp.evaluate("S.pic.w"); cx, cy = await vp.evaluate("T.center('Furniture 1')")
+    await vp.touchscreen.tap(box["x"] + cx * k, box["y"] + cy * k); assert await vp.evaluate("T.picked()") == ["Furniture 1"]
+    await vp.click("#removeBtn"); assert "Furniture 1 removed" in await vp.evaluate("T.tags()")
+    # what needs the AI says so, and points at their own room
+    await vp.click("#finishBtn"); assert "works on your own room" in await vp.inner_text("#finishMsg")
+    await vp.fill("#sayText", "add a plant by the window"); await vp.click("#sayGo")
+    await vp.wait_for_function("document.getElementById('talk').textContent.includes('works on your own photo')")
+    # the price works; the way on from it is their own room
+    await vp.click("#priceBtn")
+    while await vp.evaluate("S.step") == "ask":
+        await vp.locator("#askList .opt").first.click(); await vp.wait_for_timeout(450)
+    assert "New floor" in await vp.inner_text("#priceCard") and await vp.inner_text("#proBtn") == "Now try it on your room" and "sample room" in await vp.inner_text("#proNote")
+    if SHOTS:
+        await vp.screenshot(path=os.path.join(SHOTS, "lab-13-sample-price.png"))
+    await vp.click("#proBtn")
+    assert await vp.locator("#intro").is_visible() and not await vp.locator("#stage").is_visible() and await vp.evaluate("[S.sample, S.photo]") == [None, ""]
+    assert set(asked) == {"match/sample"}, asked                                                                 # nothing else was asked of the server: no AI, no code
+    assert await vp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
+    # the owner takes the sample room away, and the door no longer offers it
+    await pg.click("#sampleDrop"); await pg.wait_for_function("document.getElementById('sampleNote').textContent.includes('removed')")
+    await vp.reload(); await vp.wait_for_timeout(800)
+    assert not await vp.locator("#sampleBtn").is_visible()
+    assert not errors, errors
+    await owner.close(); await visitor.close()
+
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
         three = await phone(b)
         await desktop(b)
+        await sample(b)
         print("visualizer lab: ok (3D viewer " + three + ")")
         await b.close()
 
