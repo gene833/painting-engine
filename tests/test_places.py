@@ -10,7 +10,7 @@ from ai_beta import app as A
 from ai_beta import match as M
 from ai_beta import places as P
 from fake_google import Google, listing, HOME
-from test_match import CODE, OWNER, add_painter, request_job
+from test_match import CODE, OWNER, add_painter, request_job, jpeg
 
 KEY = "test-google-key-0000000000"
 GOOD = [listing("place-brightside-01", "Brightside Painting", 4.8, 200, phone="(609) 555-0111"),
@@ -69,6 +69,61 @@ def test_only_real_open_well_reviewed_painters_close_to_the_zip(c, google):
     search = [call for call in g.calls if call[0] == "search" and "includedType" in call[1]][0]
     assert search[1]["includedType"] == "painter" and search[1]["strictTypeFiltering"] is True and search[1]["locationBias"]["circle"]["center"] == {"latitude": HOME[0], "longitude": HOME[1]}
     assert "places.attributions" in search[2] and "Phone" not in search[2]                  # third-party credits are asked for; phone numbers are not
+
+
+TRADES = [listing("place-gsflooring-10", "Garden State Flooring", 4.8, 140, types=("store", "point_of_interest", "establishment")),
+          listing("place-carpettile-11", "Windsor Carpet & Tile", 4.6, 77, at=(40.28, -74.55), types=("home_goods_store", "store", "establishment")),
+          listing("place-surfaces-0012", "Crafted Surfaces", 4.9, 23, types=("point_of_interest", "establishment"), shown="Flooring contractor"),
+          listing("place-bigbox-000013", "Floor Depot Warehouse", 4.4, 2100, types=("hardware_store", "store", "establishment")),
+          listing("place-remodel-00014", "Mercer Home Remodeling", 4.7, 88, types=("general_contractor", "point_of_interest", "establishment")),
+          listing("place-hardwood-0015", "Hardwood Heroes Contracting", 4.9, 61, types=("general_contractor", "establishment")),
+          listing("place-versatile-016", "Do It All Services", 4.9, 300, types=("point_of_interest", "establishment"))]
+
+
+def test_flooring_companies_are_known_by_name_or_category_words(c, google):
+    """Google has no flooring category to ask for, so nothing is asked by type and each result is checked."""
+    g = google(GOOD + BAD + TRADES)
+    r = c.get("/api/match/painters?zip=08520&trade=flooring", headers=CODE).get_json()
+    assert r["trade"] == "flooring" and [p["name"] for p in r["google"]] == ["Hardwood Heroes Contracting", "Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]   # not the big-box store, no painters
+    search = [call for call in g.calls if call[0] == "search" and not call[1]["textQuery"].endswith(", USA")][0]
+    assert search[1]["textQuery"] == "flooring installers near 08520" and "includedType" not in search[1] and "strictTypeFiltering" not in search[1]
+    assert "places.primaryTypeDisplayName" in search[2] and "Phone" not in search[2]
+
+
+def test_general_contractors_are_checked_on_what_google_reports_back(c, google):
+    """general_contractor is a category Google returns but does not take in a request."""
+    g = google(GOOD + BAD + TRADES)
+    r = c.get("/api/match/painters?zip=08520&trade=general", headers=CODE).get_json()
+    assert [p["name"] for p in r["google"]] == ["General Builders", "Hardwood Heroes Contracting", "Mercer Home Remodeling"]
+    search = [call for call in g.calls if call[0] == "search" and not call[1]["textQuery"].endswith(", USA")][0]
+    assert search[1]["textQuery"] == "general contractors near 08520" and "includedType" not in search[1] and "primaryTypeDisplayName" not in search[2]
+    # painters are still asked for by Google's own painter category, and get only painters
+    assert [p["name"] for p in shown(c)["google"]][:2] == ["Brightside Painting", "No Storefront Painting"]
+    assert [call[1].get("includedType") for call in g.calls if call[0] == "search" and not call[1]["textQuery"].endswith(", USA")] == [None, "painter"]
+
+
+def test_a_flooring_search_google_refuses_is_asked_again_plainly(c, google):
+    g = google(TRADES, refuse_option="includePureServiceAreaBusinesses")
+    r = c.get("/api/match/painters?zip=08520&trade=flooring", headers=CODE).get_json()
+    assert [p["name"] for p in r["google"]] == ["Hardwood Heroes Contracting", "Garden State Flooring", "Windsor Carpet & Tile"]      # without the category words, the name alone decides
+    asked = [call for call in g.calls if call[0] == "search" and not call[1]["textQuery"].endswith(", USA")]
+    assert len(asked) == 2 and "primaryTypeDisplayName" in asked[0][2] and "primaryTypeDisplayName" not in asked[1][2] and "includePureServiceAreaBusinesses" not in asked[1][1]
+
+
+def test_a_google_pick_carries_the_jobs_trade_to_outreach_and_to_the_pro_who_joins(c, google):
+    google(GOOD + BAD + TRADES)
+    job = {"dimensions": {"L": 14, "W": 12, "H": 8}, "scope": {}, "price": 2130, "range": [1465, 2790], "lines": [{"label": "New floor", "sub": "Oak hardwood", "range": [1345, 2520]}]}
+    body = {"zip": "08520", "trade": "flooring", "first_name": "Dana", "town": "East Windsor", "phone": "(609) 555-0142", "painters": [], "places": ["place-gsflooring-10"], "job": job,
+            "photos": [{"painted": jpeg((90, 120, 95))}], "agree": True}
+    r = c.post("/api/match/jobs", json=body, headers=CODE)
+    assert r.status_code == 201, r.get_json()
+    out = c.get("/api/match/admin/outreach", headers=OWNER).get_json()
+    assert out["outreach"][0]["trade"] == "flooring" and out["places"]["place-gsflooring-10"]["name"] == "Garden State Flooring"
+    joined = c.post("/api/match/admin/painters", json={"business": "Garden State Flooring LLC", "zips": ["08520"], "towns": [], "verified": True, "trade": "flooring", "place_id": "place-gsflooring-10"}, headers=OWNER)
+    assert joined.status_code == 201 and joined.get_json()["painter"]["trade"] == "flooring"
+    again = c.get("/api/match/painters?zip=08520&trade=flooring", headers=CODE).get_json()
+    assert [p["business"] for p in again["painters"]] == ["Garden State Flooring LLC"] and "Garden State Flooring" not in [p["name"] for p in again["google"]]
+    assert c.get("/api/match/admin/google?zip=08520&trade=general", headers=OWNER).get_json()["trade"] == "general"
 
 
 def test_google_only_fills_a_short_list(c, google):
@@ -271,3 +326,8 @@ def test_a_database_from_the_earlier_version_gets_the_new_columns(c, google, tmp
     assert len(shown(c)["painters"]) == 1                                                    # opening it again changes nothing
     cols = {row[1] for row in sqlite3.connect(path).execute("PRAGMA table_info(picks)")}
     assert {"place_id", "outreach"} <= cols
+    # a pro and a job from before trades are a painter and a paint job
+    for table in ("painters", "jobs"):
+        assert "trade" in {row[1] for row in sqlite3.connect(path).execute("PRAGMA table_info(%s)" % table)}
+    assert r["painters"][0]["trade"] == "painter" and old["trade"] == "painter" and shown(c)["trade"] == "painter"
+    assert c.get("/api/match/painters?zip=08520&trade=flooring", headers=CODE).get_json()["painters"] == []

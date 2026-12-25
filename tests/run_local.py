@@ -106,7 +106,15 @@ GOOGLE = Google([listing("local-brightside-0001", "Brightside Painting Co", 4.8,
                  listing("local-millstone-0004", "Millstone Painting", 4.6, 131, at=None, phone="(609) 555-0174"),
                  listing("local-hightstown-005", "Hightstown House Painters", 4.7, 38, at=(40.27, -74.52), phone="(609) 555-0175"),
                  listing("local-builder-000006", "Not A Painter Builders", 4.9, 400, types=("general_contractor",)),
-                 listing("local-faraway-000007", "Far Away Painting", 5.0, 900, at=(41.3, -74.5))], zips={z: (40.2590, -74.5240) for z in ("08520", "08998", "08999")})
+                 listing("local-faraway-000007", "Far Away Painting", 5.0, 900, at=(41.3, -74.5)),
+                 # flooring companies: Google has no category for them, so they are known by name or by the category words it shows
+                 listing("local-gsfloor-000008", "Garden State Flooring", 4.8, 140, at=(40.26, -74.53), types=("store", "point_of_interest", "establishment"), phone="(609) 555-0181"),
+                 listing("local-carpet-0000009", "Windsor Carpet & Tile", 4.6, 77, at=(40.28, -74.55), types=("home_goods_store", "store", "establishment"), phone="(609) 555-0182"),
+                 listing("local-surfaces-00010", "Crafted Surfaces", 4.9, 23, at=(40.25, -74.51), types=("point_of_interest", "establishment"), shown="Flooring contractor", phone="(609) 555-0183"),
+                 listing("local-bigbox-0000011", "Floor Depot Warehouse", 4.4, 2100, types=("hardware_store", "store", "establishment")),
+                 # general contractors: a category Google reports back but cannot be asked for
+                 listing("local-remodel-000012", "Mercer Home Remodeling", 4.7, 88, at=(40.27, -74.54), types=("general_contractor", "point_of_interest", "establishment"), phone="(609) 555-0191"),
+                 listing("local-buildgrp-00013", "Princeton Build Group", 4.8, 51, at=(40.30, -74.60), types=("general_contractor", "establishment"), phone="(609) 555-0192")], zips={z: (40.2590, -74.5240) for z in ("08520", "08998", "08999")})
 _room = Room()
 A.requests.post = lambda url, **kw: GOOGLE.post(url, **kw) if "places.googleapis.com" in url else _room.post(url, **kw)
 from tiny_glb import box_glb

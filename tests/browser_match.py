@@ -32,6 +32,13 @@ async def main():
             await ad.click("#addPainter")
             await ad.fill("#f-business", name); await ad.fill("#f-phone", phone); await ad.fill("#f-zips", "08999"); await ad.fill("#f-towns", "Testville")
             await ad.set_checked("#f-verified", verified); await ad.click("#savePainter"); await ad.wait_for_selector("#painterForm", state="hidden")
+        # and a verified flooring company and a general contractor for the same zip: a paint job is never shown them
+        for name, trade in (("Floors " + tag, "flooring"), ("Builds " + tag, "general")):
+            await ad.click("#addPainter"); assert await ad.input_value("#f-trade") == "painter"
+            await ad.fill("#f-business", name); await ad.select_option("#f-trade", trade); await ad.fill("#f-zips", "08999"); await ad.set_checked("#f-verified", True)
+            await ad.click("#savePainter"); await ad.wait_for_selector("#painterForm", state="hidden")
+        badge = lambda name: ad.evaluate("(n) => [...document.querySelectorAll('#painterRows tr')].find(r => r.innerText.includes(n)).querySelector('.badge').textContent", name)
+        assert [await badge("Floors " + tag), await badge("Builds " + tag), await badge("Brightside " + tag)] == ["Flooring", "General contractor", "Painter"]
 
         # customer: photo, estimate, then painters
         cu = await page(BASE)

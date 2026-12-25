@@ -18,7 +18,7 @@
 
   <section id="gate" style="max-width:480px">
     <h1>Owner sign-in</h1>
-    <p class="sub">Painters, jobs and replies. This page is for the owner only.</p>
+    <p class="sub">Pros, jobs and replies. This page is for the owner only.</p>
     <form id="gateForm" style="margin-top:20px">
       <label class="field">Owner password<input id="password" type="password" autocomplete="off" required></label>
       <p class="msg" id="gateMsg" role="alert" hidden></p>
@@ -29,7 +29,7 @@
 
   <section id="panel" hidden>
     <div class="tabs">
-      <button class="btn plain small" type="button" data-tab="painters" aria-pressed="true">Painters</button>
+      <button class="btn plain small" type="button" data-tab="painters" aria-pressed="true">Pros</button>
       <button class="btn plain small" type="button" data-tab="outreach" aria-pressed="false">Outreach</button>
       <button class="btn plain small" type="button" data-tab="jobs" aria-pressed="false">Jobs</button>
       <span style="flex-grow:1"></span>
@@ -38,14 +38,15 @@
     <p class="msg" id="panelMsg" role="alert" hidden></p>
 
     <div id="tab-painters">
-      <div class="row" style="justify-content:space-between;margin-top:18px"><h1 style="margin:0">Painters</h1><button class="btn small" type="button" id="addPainter">Add a painter</button></div>
-      <p class="sub">Customers only see painters marked Verified, for the zip codes listed.</p>
+      <div class="row" style="justify-content:space-between;margin-top:18px"><h1 style="margin:0">Pros</h1><button class="btn small" type="button" id="addPainter">Add a pro</button></div>
+      <p class="sub">Customers only see pros marked Verified, for the zip codes listed, and only the trade their job needs: painters for paint, flooring companies for a floor, general contractors for both.</p>
 
       <form class="card" id="painterForm" hidden>
-        <h3 id="formTitle">Add a painter</h3>
+        <h3 id="formTitle">Add a pro</h3>
         <p class="note" id="joinNote" hidden style="margin-top:10px"></p>
         <div class="grid2" style="margin-top:12px">
           <label class="field">Business name<input id="f-business" required maxlength="120"></label>
+          <label class="field">Trade <small>Which jobs they are shown for.</small><select id="f-trade"><option value="painter">Painter (paint only)</option><option value="flooring">Flooring company (floors only)</option><option value="general">General contractor (paint and floor together)</option></select></label>
           <label class="field">Contact name<input id="f-contact" maxlength="80"></label>
           <label class="field">Phone<input id="f-phone" inputmode="tel" maxlength="40"></label>
           <label class="field">Email<input id="f-email" type="email" maxlength="160"></label>
@@ -64,12 +65,12 @@
 
       <div class="card" style="padding:6px 12px;overflow-x:auto"><table><thead><tr><th>Business</th><th>Covers</th><th>Reach</th><th>Alerts</th><th></th></tr></thead><tbody id="painterRows"></tbody></table></div>
       <p class="fine"><a href="lab.html">Visualizer lab</a>: the test bench for floors, moving things, 3D and “Make it real”.</p>
-      <p class="fine">Alerts are not being sent yet. For now, copy a painter’s job link from the Jobs tab and send it yourself. Painters that customers pick from Google’s list are on the Outreach tab.</p>
+      <p class="fine">Alerts are not being sent yet. For now, copy a pro’s job link from the Jobs tab and send it yourself. Businesses that customers pick from Google’s list are on the Outreach tab.</p>
     </div>
 
     <div id="tab-outreach" hidden>
       <h1 style="margin-top:18px">Outreach</h1>
-      <p class="sub">Painters from Google’s list that customers picked. They have not agreed to hear from us, so the app never contacts them. Call or text them yourself and send the job link.</p>
+      <p class="sub">Businesses from Google’s list that customers picked. They have not agreed to hear from us, so the app never contacts them. Call or text them yourself and send the job link.</p>
       <p class="msg" id="outMsg" role="alert" hidden></p>
       <div id="outList"></div>
       <p class="gcredit" id="outCredit" hidden style="margin-top:12px"><span class="gmaps" translate="no">Google Maps</span><span id="outCredits"></span> · names and phone numbers are looked up live and never saved</p>
@@ -78,7 +79,8 @@
         <h3>Check the Google list</h3>
         <p class="fine" style="margin-top:4px">See what customers in a zip would be shown, or Google’s reason if the list is not working. Each check uses two of the day’s Google lookups.</p>
         <div class="row" style="margin-top:10px;align-items:flex-end">
-          <label class="field" style="margin:0;flex:1 1 140px">Zip code<input id="checkZip" inputmode="numeric" maxlength="5" placeholder="08520"></label>
+          <label class="field" style="margin:0;flex:1 1 120px">Zip code<input id="checkZip" inputmode="numeric" maxlength="5" placeholder="08520"></label>
+          <label class="field" style="margin:0;flex:1 1 160px">Trade<select id="checkTrade"><option value="painter">Painters</option><option value="flooring">Flooring companies</option><option value="general">General contractors</option></select></label>
           <button class="btn small" type="submit" id="checkGo" style="min-height:48px">Check</button>
         </div>
         <p class="msg" id="checkMsg" role="alert" hidden></p>
@@ -88,7 +90,7 @@
 
     <div id="tab-jobs" hidden>
       <h1 style="margin-top:18px">Jobs</h1>
-      <p class="sub">Newest first. Each painter has their own private link to the job.</p>
+      <p class="sub">Newest first. Each pro has their own private link to the job.</p>
       <div id="jobList"></div>
     </div>
   </section>
@@ -100,6 +102,7 @@ const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.orig
 const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const when = (t) => t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
 let secret = '', painters = [], jobs = [], editing = null, outreach = null, joining = null;
+const TRADE = { painter: ['Painter', 'painters'], flooring: ['Flooring', 'flooring companies'], general: ['General contractor', 'general contractors'] };
 
 async function call(path, method, body) {
   const res = await fetch(API + '/api/match/admin/' + path, { method: method || 'GET', headers: Object.assign({ 'Authorization': 'Bearer ' + secret }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
@@ -132,10 +135,11 @@ document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => showT
 // ---------------------------------------------------------------- painters
 function renderPainters() {
   const host = $('painterRows'); host.replaceChildren();
-  if (!painters.length) { const tr = el('tr'), td = el('td', null, 'No painters yet. Add the first one.'); td.colSpan = 5; tr.append(td); host.append(tr); return; }
+  if (!painters.length) { const tr = el('tr'), td = el('td', null, 'No pros yet. Add the first one.'); td.colSpan = 5; tr.append(td); host.append(tr); return; }
   for (const p of painters) {
     const tr = el('tr'), name = el('td');
     name.append(el('strong', null, p.business), document.createElement('br'));
+    name.append(el('span', 'badge grey', TRADE[p.trade][0]), document.createTextNode(' '));
     name.append(el('span', 'badge' + (p.verified ? '' : ' grey'), p.verified ? 'Verified' : 'Not verified'));
     if (!p.active) name.append(document.createTextNode(' '), el('span', 'badge grey', 'Paused'));
     if (p.insured) name.append(document.createTextNode(' '), el('span', 'badge grey', 'Insured'));
@@ -149,10 +153,11 @@ function renderPainters() {
 }
 function openForm(p, join) {
   editing = p || null; joining = join || null;
-  $('formTitle').textContent = p ? 'Edit ' + p.business : join ? 'Add a painter who joined' : 'Add a painter';
-  // A painter joining from Google's list: Google's listing is shown for reference, and the owner types in what the painter gave them.
+  $('formTitle').textContent = p ? 'Edit ' + p.business : join ? 'Add a pro who joined' : 'Add a pro';
+  $('f-trade').value = p ? p.trade : join && join.trade ? join.trade : 'painter';
+  // A business joining from Google's list: Google's listing is shown for reference, and the owner types in what they gave.
   $('joinNote').hidden = !join;
-  $('joinNote').textContent = join ? 'Joining from Google’s list' + (join.name ? ': ' + join.name + (join.phone ? ', ' + join.phone : '') : '') + '. Type in the details the painter gave you. Google’s listing itself is not copied into your records.' : '';
+  $('joinNote').textContent = join ? 'Joining from Google’s list' + (join.name ? ': ' + join.name + (join.phone ? ', ' + join.phone : '') : '') + '. Type in the details they gave you. Google’s listing itself is not copied into your records.' : '';
   for (const k of ['business', 'contact', 'phone', 'email', 'reg_no', 'notes']) $('f-' + k).value = p ? p[k] : '';
   $('f-alerts').value = p ? p.alerts : 'none';
   $('f-zips').value = p ? p.zips.join(', ') : join ? join.zip : ''; $('f-towns').value = p ? p.towns.join(', ') : '';
@@ -163,7 +168,7 @@ $('addPainter').onclick = () => openForm(null);
 $('cancelPainter').onclick = () => { $('painterForm').hidden = true; if (joining) { joining = null; showTab('outreach'); } };
 $('painterForm').onsubmit = async (e) => {
   e.preventDefault();
-  const body = { alerts: $('f-alerts').value, zips: $('f-zips').value, towns: $('f-towns').value, insured: $('f-insured').checked, verified: $('f-verified').checked, active: $('f-active').checked };
+  const body = { trade: $('f-trade').value, alerts: $('f-alerts').value, zips: $('f-zips').value, towns: $('f-towns').value, insured: $('f-insured').checked, verified: $('f-verified').checked, active: $('f-active').checked };
   for (const k of ['business', 'contact', 'phone', 'email', 'reg_no', 'notes']) body[k] = $('f-' + k).value;
   $('savePainter').disabled = true; note('formMsg', '');
   if (joining && !editing) body.place_id = joining.place;
@@ -203,7 +208,7 @@ async function loadOutreach() {
 function renderOutreach() {
   const host = $('outList'), d = outreach, credits = []; host.replaceChildren();
   $('outCredit').hidden = !Object.values(d.places).some(Boolean);
-  if (!d.outreach.length) { host.append(el('p', 'sub', 'Nothing here yet. When a customer picks a painter from the Google list, the request lands here with a job link for you to send.')); return; }
+  if (!d.outreach.length) { host.append(el('p', 'sub', 'Nothing here yet. When a customer picks a business from the Google list, the request lands here with a job link for you to send.')); return; }
   for (const o of d.outreach) {
     const g = d.places[o.place], card = el('div', 'card'), head = el('div', 'row');
     const name = o.business || (g && g.name) || (g === null ? 'Google no longer lists this business' : 'Name not loaded. Tap Refresh.');
@@ -216,7 +221,7 @@ function renderOutreach() {
       card.append(reach);
       for (const c of g.credits || []) if (!credits.includes(c)) credits.push(c);
     }
-    card.append(el('p', 'fine', 'For ' + o.job.first_name + ', ' + o.job.town + ' ' + o.job.zip + ' · sent ' + when(o.job.sent) + ' · AI estimate ' + money(o.job.price) + ' · request ' + STATE[o.job.state].toLowerCase()));
+    card.append(el('p', 'fine', TRADE[o.trade][0] + ' job for ' + o.job.first_name + ', ' + o.job.town + ' ' + o.job.zip + ' · sent ' + when(o.job.sent) + ' · AI estimate ' + money(o.job.price) + ' · request ' + STATE[o.job.state].toLowerCase()));
     card.append(el('p', 'sub', replyText(o, o.job.price) + (o.chosen ? '. The customer chose them.' : '')));
     if (o.note) card.append(el('p', 'fine', '“' + o.note + '”'));
     const act = el('div', 'row'); act.style.marginTop = '10px';
@@ -228,7 +233,7 @@ function renderOutreach() {
       pick.value = o.status;
       pick.onchange = async () => { try { await call('outreach/' + o.id, 'PUT', { status: pick.value }); await loadOutreach(); } catch (err) { note('outMsg', err.message); pick.value = o.status; } };
       const join = el('button', 'btn small', 'Joined'); join.type = 'button';
-      join.onclick = () => { showTabOnly('painters'); openForm(null, { place: o.place, name: g && g.name, phone: g && g.phone, zip: o.job.zip }); };
+      join.onclick = () => { showTabOnly('painters'); openForm(null, { place: o.place, name: g && g.name, phone: g && g.phone, zip: o.job.zip, trade: o.trade }); };
       act.append(pick, join);
     }
     card.append(act); host.append(card);
@@ -245,8 +250,8 @@ $('checkForm').onsubmit = async (e) => {
   if (!/^\d{5}$/.test(zip)) return note('checkMsg', 'Enter a 5-digit zip code.');
   $('checkGo').disabled = true;
   try {
-    const d = await call('google?zip=' + zip);
-    if (!d.results.length) host.append(el('p', 'sub', 'Google returned no painters that pass the checks near ' + zip + '.'));
+    const d = await call('google?zip=' + zip + '&trade=' + $('checkTrade').value);
+    if (!d.results.length) host.append(el('p', 'sub', 'Google returned no ' + TRADE[d.trade][1] + ' that pass the checks near ' + zip + '.'));
     d.results.forEach((r, n) => host.append(el('div', 'line', (n + 1) + '. ' + r.name + ' · ' + r.rating.toFixed(1) + ' ★ from ' + r.reviews.toLocaleString('en-US') + ' reviews' + (r.miles === null ? '' : ' · ' + r.miles + ' mi'))));
     const foot = el('p', 'gcredit'); foot.style.marginTop = '10px';
     const mark = el('span', 'gmaps', 'Google Maps'); mark.setAttribute('translate', 'no');
@@ -266,7 +271,7 @@ function renderJobs() {
   if (!jobs.length) { host.append(el('p', 'sub', 'No jobs yet. They appear here when a customer sends a request.')); return; }
   for (const j of jobs) {
     const card = el('div', 'card'), head = el('div', 'row');
-    head.append(el('h3', null, j.first_name + ', ' + j.town + ' ' + j.zip), el('span', 'badge' + (j.state === 'matched' ? ' dark' : j.state === 'open' ? '' : ' grey'), STATE[j.state]));
+    head.append(el('h3', null, j.first_name + ', ' + j.town + ' ' + j.zip), el('span', 'badge grey', TRADE[j.trade][0]), el('span', 'badge' + (j.state === 'matched' ? ' dark' : j.state === 'open' ? '' : ' grey'), STATE[j.state]));
     card.append(head, el('p', 'fine', 'Sent ' + when(j.created) + ' · AI estimate ' + money(j.estimate.price) + ' (' + money(j.estimate.range[0]) + ' to ' + money(j.estimate.range[1]) + ')' + ([j.phone, j.email].filter(Boolean).length ? ' · ' + [j.phone, j.email].filter(Boolean).join(' · ') : '')));
     const table = el('table'), body = el('tbody');
     for (const k of j.picks) {
@@ -276,7 +281,7 @@ function renderJobs() {
       const what = el('td', null, replyText(k, j.estimate.price));
       if (k.replied) what.append(document.createElement('br'), el('span', 'fine', 'Replied ' + when(k.replied)));
       if (k.note) what.append(document.createElement('br'), el('span', 'fine', '“' + k.note + '”'));
-      const act = el('td'); act.style.textAlign = 'right'; act.append(copyButton('Copy painter link', link('job.html', k.token)));
+      const act = el('td'); act.style.textAlign = 'right'; act.append(copyButton('Copy ' + { painter: 'painter', flooring: 'installer', general: 'contractor' }[j.trade] + ' link', link('job.html', k.token)));
       tr.append(who, what, act); body.append(tr);
     }
     table.append(body); card.append(table);

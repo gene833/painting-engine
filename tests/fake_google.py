@@ -9,12 +9,14 @@ DETAILS = "https://places.googleapis.com/v1/places/"
 HOME = (40.2590, -74.5240)                     # the middle of the test zip
 
 
-def listing(pid, name, rating, reviews, at=HOME, types=("painter", "point_of_interest", "establishment"), status="OPERATIONAL", phone="(609) 555-0100", credit=None):
+def listing(pid, name, rating, reviews, at=HOME, types=("painter", "point_of_interest", "establishment"), status="OPERATIONAL", phone="(609) 555-0100", credit=None, shown=None):
     p = {"id": pid, "displayName": {"text": name, "languageCode": "en"}, "rating": rating, "userRatingCount": reviews, "types": list(types), "primaryType": types[0] if types else None,
          "businessStatus": status, "googleMapsUri": "https://maps.google.com/?cid=" + str(abs(hash(pid)) % 10**12), "nationalPhoneNumber": phone,
          "attributions": [{"provider": credit, "providerUri": "https://example.com"}] if credit else []}
     if at:
         p["location"] = {"latitude": at[0], "longitude": at[1]}
+    if shown:                                  # the category words Google shows for the business
+        p["primaryTypeDisplayName"] = {"text": shown, "languageCode": "en"}
     return p
 
 
@@ -40,7 +42,7 @@ class Google:
             return Reply(*self.error)
         if self.refuse_option and self.refuse_option in json:
             return Reply(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "Unknown name \"" + self.refuse_option + "\""}})
-        if "includedType" not in json:                                   # a zip code on its own
+        if json["textQuery"].endswith(", USA"):                          # a zip code on its own
             at = self.zips.get(json["textQuery"].split(",")[0])
             found = [{"id": "zip-" + json["textQuery"][:5] + "-000000", "types": ["postal_code"], "location": {"latitude": at[0], "longitude": at[1]}}] if at else []
             return Reply(200, {"places": [self._only(p, mask, "places.") for p in found]} if found else {})

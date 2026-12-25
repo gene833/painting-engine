@@ -167,7 +167,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V24</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V25</span></span></div>
   <div id="intro">
     <h1>See your room in a new look</h1>
     <p class="sub">One photo is enough. Change the walls, the floor and the furniture, then see it as a real photo.</p>
@@ -292,10 +292,10 @@ details.owner .line{font-size:13px}
         <div class="row" style="justify-content:center;gap:4px"><button class="btn text small" type="button" id="askAgain">Change my answers</button><button class="btn text small" type="button" id="priceBack">Back to the room</button></div>
       </div>
 
-      <!-- painters: zip, pick up to three, contact details. The same rules as the customer page. -->
+      <!-- pros of the trade the look needs: zip, pick up to three, contact details. The same rules as the customer page. -->
       <div class="card" id="proCard" hidden>
         <form id="zipForm">
-          <h3>Painters near you</h3>
+          <h3 id="proTitle">Painters near you</h3>
           <div class="row" style="margin-top:10px;align-items:flex-end">
             <label class="field" style="margin:0;flex:1 1 140px">Zip code<input id="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="08520"></label>
             <button class="btn small" type="submit" id="zipGo" style="min-height:48px">Find painters</button>
@@ -307,7 +307,7 @@ details.owner .line{font-size:13px}
           <div class="stack" id="pickList" style="margin-top:12px"></div>
           <div class="gbox" id="googleBox" hidden>
             <h4 id="googleTitle"></h4>
-            <p class="fine" style="margin:4px 0 10px">These painters have not joined Paint Studio. Pick one and we reach out to them for you, so a reply can take longer.</p>
+            <p class="fine" id="googleNote" style="margin:4px 0 10px">These painters have not joined Paint Studio. Pick one and we reach out to them for you, so a reply can take longer.</p>
             <div class="stack" id="googleList"></div>
             <p class="gcredit"><span class="gmaps" translate="no">Google Maps</span><span id="googleCredits"></span></p>
           </div>
@@ -315,7 +315,7 @@ details.owner .line{font-size:13px}
         </div>
         <form id="contactForm" hidden style="margin-top:16px">
           <h3>Where should a reply go?</h3>
-          <p class="note" style="margin-top:10px">Only the painters you pick will see your project. Nobody calls you until you say so.</p>
+          <p class="note" id="proPrivacy" style="margin-top:10px">Only the painters you pick will see your project. Nobody calls you until you say so.</p>
           <div style="margin-top:12px">
             <label class="field">First name<input id="cFirst" autocomplete="given-name" maxlength="40"></label>
             <label class="field">Town<input id="cTown" autocomplete="address-level2" maxlength="60"></label>
@@ -326,7 +326,7 @@ details.owner .line{font-size:13px}
           <p class="fine" id="cGoogleNote" hidden style="margin:0 0 12px"></p>
           <button class="btn" type="submit" id="contactSend">Send</button>
           <p class="msg" id="contactMsg" role="alert" hidden></p>
-          <p class="fine">Painters see your first name and town, your picture and the estimate. Your phone or email goes only to the painter you choose. The price is an AI estimate until a painter confirms it, and the agreement for the job is between you and the painter. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
+          <p class="fine"><span id="proFine">Painters see your first name and town, your picture and the estimate. Your phone or email goes only to the painter you choose. The price is an AI estimate until a painter confirms it, and the agreement for the job is between you and the painter.</span> <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
         </form>
       </div>
 
@@ -495,7 +495,11 @@ const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             recent: [], lib: { open: false, family: 0, q: '' },
             step: 'design', ans: {}, askAt: 0 };      // step: 'design' (changing the room), 'ask' (the questions), 'price'
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
-const M = { zip: '', painters: [], google: [], picked: [], limit: 3 };
+const M = { zip: '', trade: '', painters: [], google: [], picked: [], limit: 3 };
+// Which kind of pro a look goes to: painters for paint alone, flooring companies for a floor alone, and a general
+// contractor when it is both, so one company does the whole job. For each: one, many, and many at the start of a line.
+const TRADE = { painter: ['painter', 'painters', 'Painters'], flooring: ['flooring company', 'flooring companies', 'Flooring companies'], general: ['general contractor', 'general contractors', 'General contractors'] };
+function tradeOf(p) { return p.paint && p.floor ? 'general' : p.floor ? 'flooring' : 'painter'; }
 
 // ---------------------------------------------------------------- small helpers
 function loadImage(src) { return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(Error('That picture could not be read')); im.src = src; }); }
@@ -1252,7 +1256,8 @@ function renderAsk(way) {
   const key = list[S.askAt], q = QUESTIONS[key], host = $('askList'), last = S.askAt === list.length - 1; host.replaceChildren(); host.dataset.q = key;
   $('askCount').textContent = (S.askAt + 1) + ' of ' + list.length; $('askBar').style.width = Math.round((S.askAt + (S.ans[key] ? 1 : 0)) / list.length * 100) + '%';
   $('askKind').textContent = askKind(key); $('askTitle').textContent = q.ask; $('askHelp').textContent = q.help; $('askHelp').hidden = !q.help;
-  for (const [value, title, sub] of q.opts) {
+  for (const [value, name, sub] of q.opts) {
+    const title = key === 'supply' && value === 'pro' && tradeOf(priced()) === 'general' ? 'The contractor' : name;
     const b = document.createElement('button'), t = document.createElement('span'), mark = document.createElement('i'); b.type = 'button'; b.className = 'opt'; b.dataset.q = key; b.dataset.value = value;
     b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(S.ans[key] === value)); t.textContent = title;
     if (sub) { const u = document.createElement('small'); u.textContent = sub; t.append(u); }
@@ -1628,28 +1633,38 @@ function priced() {
   for (const r of [out.paint && out.paint.est.range, out.floor && out.floor.range].concat(out.extras.map((x) => x.range))) if (r) { out.total[0] += r[0]; out.total[1] += r[1]; }
   return out;
 }
+// The estimate line by line: what the customer sees, and what goes in the pro's job file.
+function priceLines(p) {
+  const out = [];
+  if (p.paint) out.push({ label: 'Paint the ' + p.paint.parts.join(', ').replace(/, ([^,]*)$/, ' and $1'), range: p.paint.est.range,
+    sub: p.paint.names.join(', ') + (p.paint.scope.primer ? ', with a primer coat over the dark walls' : '') + ', two coats' + (p.paint.scope.supply ? ', you buy the paint' : '') + (p.paint.scope.move ? ', the crew moves the furniture' : '') });
+  if (p.floor) out.push({ label: 'New floor', sub: p.floor.label + ', about ' + p.floor.area + ' sq ft installed', range: p.floor.range });
+  for (const x of p.extras) out.push({ label: x.label, sub: x.sub, range: x.range });
+  return out;
+}
 function renderPrice() {
   if (!S.pic) return;
-  const p = priced(), host = $('priceLines'); host.replaceChildren();
+  const p = priced(), host = $('priceLines'), lines = priceLines(p), t = tradeOf(p), [one, many, Many] = TRADE[t]; host.replaceChildren();
   const line = (title, sub, range, total) => {
     const row = document.createElement('div'), a = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'); row.className = 'priceline' + (total ? ' total' : '');
     a.textContent = title; s.textContent = sub; if (sub) a.append(s); b.textContent = range ? money(range[0]) + ' – ' + money(range[1]) : 'On site'; row.append(a, b); host.append(row);
   };
-  if (p.paint) line('Paint the ' + p.paint.parts.join(', ').replace(/, ([^,]*)$/, ' and $1'), p.paint.names.join(', ') + (p.paint.scope.primer ? ', with a primer coat over the dark walls' : '') + ', two coats'
-    + (p.paint.scope.supply ? ', you buy the paint' : '') + (p.paint.scope.move ? ', the painter moves the furniture' : ''), p.paint.est.range);
-  if (p.floor) line('New floor', p.floor.label + ', about ' + p.floor.area + ' sq ft installed', p.floor.range);
-  for (const x of p.extras) line(x.label, x.sub, x.range);
-  if ((p.paint ? 1 : 0) + (p.floor ? 1 : 0) + p.extras.length > 1) line('Total', '', p.total, true);
+  for (const l of lines) line(l.label, l.sub, l.range);
+  if (lines.length > 1) line('Total', '', p.total, true);
   const z = p.d, size = 'about ' + z.L + ' × ' + z.W + ' ft with a ' + z.H + ' ft ceiling';
   $('priceNote').textContent = !p.paint && !p.floor ? 'Pick a color or a floor to see what it could cost.'
     : (S.scan === 'running' ? 'Sizing your room from the photo. Until then this uses a mid-size room, ' + size + '. '
       : p.sized ? 'Sized from your photo: ' + size + '. An AI guess, so a pro confirms it. '
       : 'Based on a mid-size room, ' + size + '. ') + 'Estimates at typical published rates, not quotes.';
-  $('proBtn').disabled = !p.paint;
-  $('proNote').textContent = p.paint ? '' : p.floor ? 'Painters are the first trade here. Pick a paint color too and this can go to painters; flooring installers come later.' : '';
+  // who it can go to: painters, flooring companies, or a general contractor for both
+  $('proBtn').disabled = !(p.paint || p.floor);
+  $('proBtn').textContent = 'Get this confirmed by a local ' + one;
+  $('proNote').textContent = t === 'general' ? 'Paint and a new floor together go to general contractors, so one company does the whole job.' : '';
+  $('proTitle').textContent = Many + ' near you'; $('zipGo').textContent = 'Find ' + many;
+  if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; $('contactForm').hidden = true; }      // the look now needs another kind of pro: the list is asked for again
 }
 
-// ---------------------------------------------------------------- hand this look to painters
+// ---------------------------------------------------------------- hand this look to local pros
 $('proBtn').onclick = () => { $('proCard').hidden = false; $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('zip').focus({ preventScroll: true }); };
 $('zipForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -1657,10 +1672,10 @@ $('zipForm').onsubmit = async (e) => {
   if (!/^\d{5}$/.test(zip)) return note('zipMsg', 'Enter a 5-digit zip code.');
   $('zipGo').disabled = true;
   try {
-    const d = await call('match/painters?zip=' + zip, null, 'GET');
-    Object.assign(M, { zip: d.zip, painters: d.painters, google: Array.isArray(d.google) ? d.google : [], picked: [], limit: d.limit || 3 });
+    const trade = tradeOf(priced()), d = await call('match/painters?zip=' + zip + '&trade=' + trade, null, 'GET');
+    Object.assign(M, { zip: d.zip, trade, painters: d.painters, google: Array.isArray(d.google) ? d.google : [], picked: [], limit: d.limit || 3 });
     $('pickStep').hidden = false; renderPick();
-  } catch (err) { note('zipMsg', err.status === 503 ? 'Painters are not connected yet. Check back soon.' : err.message); }
+  } catch (err) { note('zipMsg', err.status === 503 ? 'Local pros are not connected yet. Check back soon.' : err.message); }
   finally { $('zipGo').disabled = false; }
 };
 function pickRow(key, name, fill) {
@@ -1673,8 +1688,8 @@ function pickRow(key, name, fill) {
   return b;
 }
 function renderPick() {
-  const host = $('pickList'), total = M.painters.length + M.google.length; host.replaceChildren();
-  $('pickSub').textContent = !total ? 'No verified painters cover ' + M.zip + ' yet. We are adding painters town by town.'
+  const host = $('pickList'), total = M.painters.length + M.google.length, [one, many, Many] = TRADE[M.trade || 'painter']; host.replaceChildren();
+  $('pickSub').textContent = !total ? 'No verified ' + many + ' cover ' + M.zip + ' yet. We are adding ' + many + ' town by town.'
     : 'Pick up to ' + ['one', 'two', 'three'][Math.min(M.limit, total) - 1] + '. Each one gets your picture and estimate, and replies with a price.';
   if (M.painters.length && M.google.length) { const label = document.createElement('p'); label.className = 'picklabel'; label.textContent = 'Verified. Checked by us, and they cover ' + M.zip + '.'; host.append(label); }
   for (const p of M.painters) host.append(pickRow('p' + p.id, p.business, (text) => {
@@ -1702,35 +1717,39 @@ function renderPick() {
   note('pickMsg', total && M.picked.length >= M.limit && total > M.limit ? 'That is the most you can pick. Tap one to swap it out.' : '');
   const n = M.picked.length, g = M.picked.filter((k) => k[0] === 'g').length;
   $('contactForm').hidden = !n;
-  $('cAgreeText').textContent = 'Send my picture, colors and estimate to the ' + (n === 1 ? 'painter' : n + ' painters') + ' I picked.';
-  $('contactSend').textContent = 'Send to ' + (n === 1 ? '1 painter' : n + ' painters');
+  $('googleNote').textContent = 'These ' + many + ' have not joined Paint Studio. Pick one and we reach out to them for you, so a reply can take longer.';
+  $('proPrivacy').textContent = 'Only the ' + many + ' you pick will see your project. Nobody calls you until you say so.';
+  $('proFine').textContent = Many + ' see your first name and town, your picture and the estimate. Your phone or email goes only to the ' + one + ' you choose. The price is an AI estimate until a ' + one + ' confirms it, and the agreement for the job is between you and the ' + one + '.';
+  $('cAgreeText').textContent = 'Send my picture' + (M.trade === 'flooring' ? '' : ', colors') + ' and estimate to the ' + (n === 1 ? one : n + ' ' + many) + ' I picked.';
+  $('contactSend').textContent = 'Send to ' + (n === 1 ? '1 ' + one : n + ' ' + many);
   $('cGoogleNote').hidden = !g;
-  $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This painter comes' : 'These painters come') : g + ' of your painters ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined Paint Studio. We reach out to them for you, so a reply can take longer.' : '';
+  $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This ' + one + ' comes' : 'These ' + many + ' come') : g + ' of your ' + many + ' ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined Paint Studio. We reach out to them for you, so a reply can take longer.' : '';
 }
 $('contactForm').onsubmit = async (e) => {
   e.preventDefault();
-  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic;
-  if (!p.paint) return note('contactMsg', 'Pick a paint color first, so there is a painting price to confirm.');
+  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic, trade = tradeOf(p), [one, many] = TRADE[trade];
+  if (!p.paint && !p.floor) return note('contactMsg', 'Pick a color or a floor first, so there is a price to confirm.');
+  if (trade !== M.trade) return note('contactMsg', 'Your look changed. Find ' + many + ' for it again.');
   if (!first) return note('contactMsg', 'Add your first name.');
   if (!town) return note('contactMsg', 'Add your town.');
-  if (!phone && !email) return note('contactMsg', 'Add a phone number or an email, so the painter you choose can reach you.');
-  if (!$('cAgree').checked) return note('contactMsg', 'Tick the box to send your project to the painters you picked.');
+  if (!phone && !email) return note('contactMsg', 'Add a phone number or an email, so the ' + one + ' you choose can reach you.');
+  if (!$('cAgree').checked) return note('contactMsg', 'Tick the box to send your project to the ' + many + ' you picked.');
   note('contactMsg', ''); $('contactSend').disabled = true; $('contactSend').textContent = 'Sending';
   try {
     // The picture they send is the room as it stands now, and the photo it started from.
     const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
-    const est = p.paint.est, wants = [], rearranged = pic.baked || tags().some((g) => g.said || /( moved| removed| turned)$|^Added /.test(g.text));
-    if (p.floor) wants.push('New flooring: ' + p.floor.label + ', about ' + p.floor.area + ' sq ft (AI estimate ' + money(p.floor.range[0]) + ' to ' + money(p.floor.range[1]) + ')');
-    for (const x of p.extras) wants.push(x.label + ': ' + x.sub + (x.range ? ' (AI estimate ' + money(x.range[0]) + ' to ' + money(x.range[1]) + ')' : ''));
+    // The estimate goes as the customer saw it, line by line. One price to say yes to: the painting estimate plus the middle of each other line.
+    const est = p.paint ? p.paint.est : null, lines = priceLines(p), wants = [], rearranged = pic.baked || tags().some((g) => g.said || /( moved| removed| turned)$|^Added /.test(g.text));
+    const price = (est ? est.price.total : 0) + lines.slice(est ? 1 : 0).reduce((sum, l) => sum + (l.range ? to5((l.range[0] + l.range[1]) / 2) : 0), 0);
     if (rearranged) wants.push('The picture shows the room the way they would like it, which may include things moved, added or taken out');
-    const d = await call('match/jobs', { zip: M.zip, first_name: first, town, phone, email, agree: true,
+    const d = await call('match/jobs', { zip: M.zip, trade, first_name: first, town, phone, email, agree: true,
       painters: M.picked.filter((k) => k[0] === 'p').map((k) => +k.slice(1)), places: M.picked.filter((k) => k[0] === 'g').map((k) => k.slice(1)),
       photos: [{ painted: c.toDataURL('image/jpeg', 0.82), before: S.first.toDataURL('image/jpeg', 0.82) }],
-      job: { dimensions: Object.assign({}, p.d, { P: est.P, A: est.A, C: est.C, T: est.T }), scope: p.paint.scope, sheen: 'Eggshell', price: est.price.total, range: est.range,
+      job: { dimensions: Object.assign({}, p.d, est ? { P: est.P, A: est.A, C: est.C, T: est.T } : {}), scope: p.paint ? p.paint.scope : { move: S.ans.move === 'pro' }, sheen: p.paint ? 'Eggshell' : '', price, range: p.total, lines,
              colors: Object.entries(p.spec.colors).map(([where, col]) => ({ where, name: col.name, hex: col.hex })), size_source: p.sized ? 'photos' : 'rough', noticed: [], wants, preview: pic.baked ? 'ai' : 'paint' } });
     try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
     location.href = 'status.html#' + d.token;
-  } catch (err) { renderPick(); note('contactMsg', err.status === 413 ? 'Your picture is too large to send.' : err.status === 503 ? 'Painters are not connected yet. Check back soon.' : err.message); }
+  } catch (err) { renderPick(); note('contactMsg', err.status === 413 ? 'Your picture is too large to send.' : err.status === 503 ? 'Local pros are not connected yet. Check back soon.' : err.message); }
   finally { $('contactSend').disabled = false; }
 };
 

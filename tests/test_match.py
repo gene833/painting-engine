@@ -109,8 +109,59 @@ def test_customers_see_only_verified_painters_who_cover_the_zip(c):
     r = c.get("/api/match/painters?zip=08520", headers=CODE).get_json()
     assert [p["business"] for p in r["painters"]] == ["Brightside Painting"] and r["limit"] == 3
     shown = r["painters"][0]
-    assert set(shown) == {"id", "business", "verified", "towns", "insured", "registered"}    # no phone, email or notes
+    assert set(shown) == {"id", "business", "trade", "verified", "towns", "insured", "registered"}    # no phone, email or notes
     assert c.get("/api/match/painters?zip=abc", headers=CODE).status_code == 422
+
+
+def test_each_trade_has_its_own_list(c):
+    """Paint alone goes to painters, a floor alone to flooring companies, and both to general contractors."""
+    paint = add_painter(c, "Brightside Painting")                                             # no trade given: a painter, as every pro was before trades
+    floor = add_painter(c, "Garden State Flooring", trade="flooring")
+    both = add_painter(c, "Mercer Home Remodeling", trade="general")
+    assert [paint["trade"], floor["trade"], both["trade"]] == ["painter", "flooring", "general"]
+    names = lambda q: [p["business"] for p in c.get("/api/match/painters?zip=08520" + q, headers=CODE).get_json()["painters"]]
+    assert names("") == ["Brightside Painting"] and names("&trade=painter") == ["Brightside Painting"]
+    assert names("&trade=flooring") == ["Garden State Flooring"] and names("&trade=general") == ["Mercer Home Remodeling"]
+    assert names("&trade=plumber") == ["Brightside Painting"]                                 # anything unknown is read as painter
+    assert c.get("/api/match/painters?zip=08520&trade=flooring", headers=CODE).get_json()["trade"] == "flooring"
+    # the owner can move a pro to another trade
+    r = c.put("/api/match/admin/painters/%d" % paint["id"], json={"trade": "general"}, headers=OWNER).get_json()["painter"]
+    assert r["trade"] == "general" and names("") == [] and names("&trade=general") == ["Brightside Painting", "Mercer Home Remodeling"]
+
+
+def test_a_job_goes_only_to_pros_of_its_trade_and_keeps_the_estimate_line_by_line(c):
+    paint = add_painter(c, "Brightside Painting")
+    floor = add_painter(c, "Garden State Flooring", trade="flooring")
+    other = add_painter(c, "Windsor Carpet", trade="flooring")
+    assert request_job(c, [paint["id"]], trade="flooring").status_code == 422                 # a painter cannot be sent a flooring job
+    assert request_job(c, [floor["id"]]).status_code == 422                                   # nor a flooring company a paint job
+    lines = [{"label": "New floor", "sub": "Walnut hardwood, about 168 sq ft installed", "range": [1345, 2520]},
+             {"label": "Taking out the old carpet", "sub": "about 168 sq ft, hauled away", "range": [120, 270]},
+             {"label": "Stairs", "sub": "about 13 steps: tile stairs are priced on site", "range": None},
+             {"label": "Backwards", "sub": "", "range": [500, 100]}, {"label": "", "range": [1, 2]}, "not a line"]
+    job = {"dimensions": {"L": 14, "W": 12, "H": 8}, "scope": {"move": True}, "sheen": "", "price": 2130, "range": [1465, 2790], "colors": [], "lines": lines, "extra": "dropped"}
+    r = request_job(c, [floor["id"], other["id"]], trade="flooring", job=job)
+    assert r.status_code == 201, r.get_json()
+    token = r.get_json()["token"]
+    seen = c.get("/api/match/jobs/" + token).get_json()
+    assert seen["trade"] == "flooring" and seen["estimate"] == {"price": 2130, "range": [1465, 2790]}
+    listed = c.get("/api/match/admin/jobs", headers=OWNER).get_json()["jobs"][0]
+    assert listed["trade"] == "flooring"
+    view = c.get("/api/match/pick/" + listed["picks"][0]["token"]).get_json()
+    assert view["trade"] == "flooring" and "extra" not in view["job"]
+    assert view["job"]["lines"] == [{"label": "New floor", "sub": "Walnut hardwood, about 168 sq ft installed", "range": [1345, 2520]},
+                                    {"label": "Taking out the old carpet", "sub": "about 168 sq ft, hauled away", "range": [120, 270]},
+                                    {"label": "Stairs", "sub": "about 13 steps: tile stairs are priced on site", "range": None},
+                                    {"label": "Backwards", "sub": "", "range": None}]
+    assert view["job"]["scope"] == {"walls": False, "ceiling": False, "trim": False, "doors": False, "move": True, "supply": False}
+    # the reply and the choice work as for a painter, and the one not chosen is told in the trade's own words
+    assert c.post("/api/match/pick/" + listed["picks"][0]["token"] + "/reply", json={"answer": "accept"}).get_json()["reply"]["price"] == 2130
+    assert c.post("/api/match/jobs/" + token + "/choose", json={"pick": listed["picks"][0]["id"]}).status_code == 200
+    assert c.get("/api/match/pick/" + listed["picks"][1]["token"]).get_json()["why"] == "The customer chose another flooring company."
+    # a paint job says nothing about lines it never had, and stays a painter's job
+    old = request_job(c, [paint["id"]])
+    assert old.status_code == 201 and c.get("/api/match/jobs/" + old.get_json()["token"]).get_json()["trade"] == "painter"
+    assert c.get("/api/match/admin/jobs", headers=OWNER).get_json()["jobs"][0]["trade"] == "painter"
 
 
 def test_a_request_needs_consent_contact_and_one_to_three_painters(c):
@@ -220,7 +271,7 @@ def test_owner_sees_jobs_with_links_and_replies(loop):
 
 def test_job_file_keeps_only_what_it_should():
     d = M.clean_details({**JOB, "rates": {"wall": 1.2}, "secret": "x", "colors": JOB["colors"] + [{"where": "Trim", "name": "<b>", "hex": "red"}]})
-    assert set(d) == {"dimensions", "measured", "scope", "sheen", "price", "range", "colors", "size_source", "noticed", "wants", "preview"} and len(d["colors"]) == 1      # the owner's rates never go to a painter
+    assert set(d) == {"dimensions", "measured", "scope", "sheen", "price", "range", "colors", "size_source", "noticed", "wants", "preview", "lines"} and len(d["colors"]) == 1 and d["lines"] == []      # the owner's rates never go to a painter
     assert d["size_source"] == "rough" and d["noticed"] == []
     seen = M.clean_details({**JOB, "size_source": "photos", "noticed": ["2 small holes, left wall", 7, "x" * 300 if False else "Tray ceiling", ""]})
     assert seen["size_source"] == "photos" and seen["noticed"] == ["2 small holes, left wall", "Tray ceiling"]
