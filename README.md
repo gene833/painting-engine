@@ -154,10 +154,24 @@ instantly, then let AI finish the picture. One photo is enough.
 3. **Walls keep their numbers.** The emptied room is a new picture and its walls come back
    numbered afresh; they are matched to the photo's walls by overlap, so "Wall 2" is the same
    wall whether or not something has been moved or removed.
-4. **Floors with no AI.** Fourteen floors as samples to scroll through sideways. The page draws
-   planks, tile or carpet in the room's own perspective (a horizon worked out from the floor
-   and ceiling lines) and under the room's own light. Boards are aimed along the longer wall
-   automatically. Every analysis also returns a `floor` outline for this.
+4. **A floor library, with no AI.** Four materials, each with its own looks and options, all
+   drawn by the page in the room's own perspective (a horizon worked out from the floor and
+   ceiling lines) and under the room's own light:
+   - Hardwood: twelve tones; narrow, standard or wide planks; straight or herringbone.
+   - Vinyl plank: the same wood looks plus four stone looks, at a lower price.
+   - Tile: eight looks; 12 × 12, 12 × 24 or 24 × 24; grid, brick or diagonal; matching, light
+     or dark grout.
+   - Carpet: twelve colors; plush or loop.
+   Boards are aimed along the longer wall automatically. An option is a change like any other
+   (it can be undone), and a look with its options can be typed ("walnut floor herringbone wide
+   plank"). Every analysis also returns a `floor` outline for this.
+   **Floor price.** Area from the room scan times an installed rate per square foot, low to
+   high (`FLOOR_RATES` and `floorRate()` in `lab.html`): hardwood $8 to $15, vinyl plank $5 to
+   $10, tile $10 to $20, carpet $3 to $8. Wide hardwood adds $3 to $5, herringbone multiplies
+   by 1.45 (1.3 for vinyl), 12 × 24 tile adds $1 to $2, 24 × 24 adds $3 to $6, diagonal tile
+   adds $1 to $3. The look itself does not change the price. These are typical U.S. figures
+   from published cost guides read in December 2026, not local quotes: replace them with real
+   rates when they are known.
 5. **Things: tap to pick, tap more to add.** Each picked thing carries an × that removes just
    that one; a bar under the picture has Remove (all of them, as one step), Select all and
    Clear, with resize, flip, copy and 3D under More. Dragging one moves every picked thing.
@@ -178,8 +192,8 @@ instantly, then let AI finish the picture. One photo is enough.
     AI picture carries an "AI preview" strip), and the last four AI pictures kept as looks.
 11. **Price under the picture.** Painting uses the same math as the customer page
     (`estimate.js`, shared by both pages) with the room scan's size and whichever of walls,
-    ceiling, trim and doors got a color; flooring uses sample per-square-foot rates in
-    `lab.html`. From there the look can go to painters with the same zip, pick and contact steps
+    ceiling, trim and doors got a color; flooring uses the rates under the floor library
+    above. From there the look can go to painters with the same zip, pick and contact steps
     and rules as the customer page. The job file carries the picture (marked as an AI picture
     when it is one), each color with its place, and the flooring wish (`wants`, `preview`).
 
