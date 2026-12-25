@@ -144,6 +144,19 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 .waithead .help{margin:3px 0 0;font-size:14px}
 .scan{position:relative;flex:none;width:76px;height:76px;border-radius:16px;overflow:hidden;background:var(--soft)}
 .scan img{display:block;width:100%;height:100%;object-fit:cover}
+/* making it real: the picture being redrawn, a bar, and the two things being done, each explained */
+.scan.big{width:100%;height:auto;border-radius:18px}
+.scan.big img{height:auto;max-height:30vh}
+#realSheet .meter{margin:14px 0 0}
+.stages{list-style:none;margin:16px 0 0;padding:0}
+.stages li{position:relative;padding:0 0 14px 30px;color:var(--muted)}
+.stages li::before{content:'';position:absolute;left:3px;top:4px;width:14px;height:14px;border-radius:50%;border:2px solid #C3C9C1;background:#fff;box-sizing:border-box}
+.stages li b{display:block;font-size:16px;font-weight:600}
+.stages li span{display:block;margin-top:3px;font-size:14px;line-height:1.4}
+.stages li.doing b,.stages li.done b{color:var(--ink)}
+.stages li.doing::before{border-color:var(--brand);background:var(--brand);animation:pulse 1.4s ease-in-out infinite}
+.stages li.done::before{border-color:var(--brand);background:var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/10px no-repeat}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(.8)}50%{opacity:1;transform:scale(1.1)}}
 .scan i,.demo .shine{position:absolute;inset:0;background:linear-gradient(100deg,transparent 38%,rgba(255,255,255,.65) 50%,transparent 62%);background-size:260% 100%;animation:sweep 2.2s linear infinite}
 @keyframes sweep{from{background-position:130% 0}to{background-position:-130% 0}}
 #waitSheet .meter{margin:14px 0 0}
@@ -237,7 +250,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V28</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V29</span></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -469,6 +482,24 @@ details.owner .line{font-size:13px}
       <div class="tourdots" id="tourDots"></div>
     </div>
     <div class="foot" id="tourFoot" hidden><button class="btn" type="button" id="tourClose">Got it</button></div>
+  </div>
+</div>
+
+<!-- while the AI redraws the room: the picture, a bar, and what "making it real" means, said plainly -->
+<div class="sheet" id="realSheet" role="dialog" aria-modal="true" aria-labelledby="realTitle" hidden>
+  <div class="panel">
+    <div class="body" style="padding-top:calc(18px + env(safe-area-inset-top))">
+      <div class="scan big"><img id="realPhoto" alt="Your room with your changes"><i></i></div>
+      <h2 id="realTitle" style="margin-top:16px">Making it real</h2>
+      <p class="help">Usually a minute or two. Keep this page open.</p>
+      <div class="meter" aria-hidden="true"><i id="realBar"></i></div>
+      <ol class="stages" aria-live="polite">
+        <li id="realA"><b>Redrawing your room as one real photo</b><span>So far your changes are quick previews laid over your photo. Now the AI paints the whole room again with them in it, so the light, the shadows and the edges all match.</span></li>
+        <li id="realB"><b>Reading the new photo</b><span>It finds the walls, floor and furniture again, so you can keep changing the new photo the same way.</span></li>
+      </ol>
+      <p class="fine" id="realList" style="margin-top:2px"></p>
+      <p class="fine">It stays your room: the same walls, windows and layout. It is an AI picture, so small details can come out a little different. Undo takes you back.</p>
+    </div>
   </div>
 </div>
 
@@ -1865,6 +1896,17 @@ function lookSpec() {
 }
 // The AI redraws the room with every change in it. That picture is then read like a new photo and becomes the
 // room, so the next change builds on it. Undo goes back to the picture before.
+// While the room is made real: which of the two steps is running ('a' the redraw, 'b' reading it back), and a bar.
+// The bar is an estimate. It moves toward the end of the step it is in and waits there.
+let realTimer = 0;
+function realing(stage) {
+  clearInterval(realTimer); $('realSheet').hidden = !stage; document.documentElement.classList.toggle('asking', !!stage || S.step === 'ask');
+  if (!stage) return;
+  $('realA').className = stage === 'a' ? 'doing' : 'done'; $('realB').className = stage === 'b' ? 'doing' : '';
+  const t0 = performance.now(), from = stage === 'a' ? 0 : 64, to = stage === 'a' ? 62 : 96, pace = stage === 'a' ? 26000 : 14000;
+  const tick = () => { $('realBar').style.width = (from + (to - from) * (1 - Math.exp(-(performance.now() - t0) / pace))).toFixed(1) + '%'; };
+  tick(); realTimer = setInterval(tick, 400);
+}
 async function finish() {
   const list = tags(); if (S.busy || !list.length) return false;
   if (S.sample) { note('finishMsg', 'Turning it into a real photo works on your own room. Tap “Try it on your room”.'); return false; }
@@ -1874,9 +1916,11 @@ async function finish() {
   let shot = null, seconds = 0, ok = false;
   try {
     const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
-    const d = await call('lab/finish', { photo: c.toDataURL('image/jpeg', 0.92), changes: list.filter((g) => !g.said).map((g) => g.text), requests: list.filter((g) => g.said).map((g) => g.said) });
+    const now = c.toDataURL('image/jpeg', 0.92);
+    $('realPhoto').src = now; $('realList').textContent = 'Going into this photo: ' + label + '.'; $('realSheet').querySelector('.body').scrollTop = 0; realing('a');
+    const d = await call('lab/finish', { photo: now, changes: list.filter((g) => !g.said).map((g) => g.text), requests: list.filter((g) => g.said).map((g) => g.said) });
     shot = d.photo; seconds = d._seconds; log('Made it real', d._seconds, d.units);
-    b.textContent = 'Almost there…';
+    b.textContent = 'Almost there…'; realing('b');
     const seg = await callWhenFree('segment', { photo: shot });
     log('Read the new picture', seg._seconds, segUnits(seg));
     const next = await readPicture(seg, true), img = await loadImage(seg.photo);
@@ -1889,7 +1933,7 @@ async function finish() {
       try { S.looks.push({ img: await loadImage(shot), label, seconds }); if (S.looks.length > 4) S.looks.shift(); S.look = S.looks.length - 1; S.view = 'look'; } catch (e) { /* not a picture */ }
       note('finishMsg', 'The new picture is under Your pictures, on the Looks tab, but it could not be opened for more changes (' + err.message + ') Your changes are still here to try again.');
     } else note('finishMsg', err.message);
-  } finally { S.busy = false; renderAll(); }
+  } finally { S.busy = false; realing(''); renderAll(); }
   if (ok) { scrollTo({ top: 0, behavior: 'smooth' }); flash('This is your room now. Keep changing it, or tap Undo to go back.'); }
   return ok;
 }

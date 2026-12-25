@@ -453,11 +453,13 @@ async def phone(b):
 
     # say anything: floors and colors happen at once, anything else is redrawn, and that picture becomes the room
     before = await pg.evaluate("H.length")
-    await tab(pg, "ask"); await pg.fill("#sayText", "walnut floor, forest green doors and add a plant by the window"); await pg.press("#sayText", "Enter"); await tab(pg, "change")
+    await tab(pg, "ask"); await pg.fill("#sayText", "walnut floor, forest green doors and add a plant by the window"); await pg.press("#sayText", "Enter")
     assert await pg.evaluate("[S.floorKey, S.paint[9], S.asked.join('|')]") == ["walnut", "#4E6B50", "add a plant by the window"]
     assert await pg.locator("#finishBtn").is_disabled() and await pg.locator("#undoBtn").is_disabled()             # while the AI works
+    await pg.wait_for_selector("#realSheet:not([hidden])")                                                      # the same screen as Make it real, naming what was asked
+    assert "“add a plant by the window”" in await pg.inner_text("#realList") and "Making it real" in await pg.inner_text("#realSheet")
     await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
-    talk = await pg.inner_text("#talk")
+    talk = await pg.inner_text("#talk"); await tab(pg, "change")
     assert "Done: walnut hardwood, forest doors." in talk and "Your room was redrawn with: add a plant by the window." in talk
     assert await tags() == [] and await pg.evaluate("[S.looks.length, S.view, S.pic.emptying, H.length, R.length]") == [1, "room", "idle", before + 2, 0]
     assert "walnut" == await pg.evaluate("S.spec.floor") and await pg.evaluate("Object.keys(S.spec.colors)") == ["Wall 1", "Ceiling", "Trim", "Doors"]
@@ -478,7 +480,16 @@ async def phone(b):
     await redo()
     assert await pg.evaluate("[S.pic.baked, S.spent, S.busy]") == [True, spent, False] and await tags() == []
     await undo()
-    await pg.click("#finishBtn"); await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
+    # Make it real: a screen of its own while it works, with the picture, a bar, and what is being done, said plainly
+    await pg.click("#finishBtn"); await pg.wait_for_selector("#realSheet:not([hidden])")
+    real = await pg.inner_text("#realSheet")
+    assert "Making it real" in real and "Usually a minute or two" in real and "Redrawing your room as one real photo" in real and "quick previews laid over your photo" in real
+    assert "Reading the new photo" in real and "Going into this photo: " in real and "It is an AI picture" in real and "Undo takes you back" in real
+    assert await pg.evaluate("[document.getElementById('realA').className, document.getElementById('realB').className, document.getElementById('realPhoto').src.startsWith('data:image/jpeg'), parseFloat(document.getElementById('realBar').style.width) < 62]") == ["doing", "", True, True]
+    await shot("lab-5b-making-it-real")
+    await pg.wait_for_function("document.getElementById('realB').className === 'doing' && document.getElementById('realA').className === 'done' && parseFloat(document.getElementById('realBar').style.width) >= 64", timeout=60000)      # the redraw is done, the new photo is being read
+    await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
+    assert not await pg.locator("#realSheet").is_visible() and await pg.evaluate("document.documentElement.classList.contains('asking')") is False
     assert await pg.evaluate("S.looks.length") == 2 and "add a plant by the window" in await pg.evaluate("S.looks[1].label") and await pg.locator("#redoBtn").is_disabled()
     # the AI's picture can be changed like a photo: a new color on top of it, and a thing taken out once it is ready
     await pg.evaluate("T.save()")
