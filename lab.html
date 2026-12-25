@@ -107,9 +107,36 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 .acts #finishBtn{flex:1.5 1 0;min-width:0}
 .acts #priceBtn{flex:1 1 0;min-width:0;min-height:56px;border-color:var(--brand);color:var(--brand);font-weight:600}
 @media(max-width:899px){.acts .btn{padding:8px 8px;font-size:15px}}
-.ask{margin-top:16px}
-.ask>span{display:block;font-size:15px;font-weight:600}
-.ask .chips{margin-top:8px}
+/* the questions before the price: a screen of their own on a phone, a panel on a desktop; one question at a time */
+html.asking{overflow:hidden}
+.sheet{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--bg)}
+.sheet .panel{flex:1;min-height:0;display:flex;flex-direction:column;width:100%;max-width:560px;margin:0 auto}
+.sheet .head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 0}
+.sheet .head button{width:44px;height:44px;border-radius:50%;border:0;background:transparent;font-size:24px;line-height:1;color:var(--ink)}
+.sheet .head button:active{background:var(--soft)}
+.sheet .head span{font-size:13px;font-weight:600;color:var(--muted)}
+.sheet .meter{height:4px;margin:6px 20px 0;border-radius:2px;background:var(--soft);overflow:hidden}
+.sheet .meter i{display:block;height:100%;width:0;border-radius:2px;background:var(--brand);transition:width .25s ease}
+.sheet .body{flex:1;min-height:0;overflow-y:auto;padding:28px 20px 12px}
+.sheet .kind{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--brand)}
+.sheet h2{margin:8px 0 0;font-size:27px;line-height:1.15;font-weight:700;letter-spacing:-.6px}
+.sheet .help{margin:8px 0 0;font-size:15px;color:var(--muted)}
+.opts{display:flex;flex-direction:column;gap:10px;margin-top:22px}
+.opt{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:12px 16px;border-radius:18px;border:1.5px solid var(--line);background:#fff;text-align:left;transition:border-color .12s,background .12s,transform .08s}
+.opt:active{transform:scale(.985)}
+.opt span{flex:1;min-width:0;font-size:17px;font-weight:600;line-height:1.25}
+.opt small{display:block;margin-top:3px;font-size:13px;font-weight:400;color:var(--muted)}
+.opt i{flex:none;width:26px;height:26px;border-radius:50%;border:1.5px solid #B9C0B8;background:#fff}
+.opt[aria-checked=true]{border-color:var(--brand);background:var(--tint);box-shadow:inset 0 0 0 1px var(--brand)}
+.opt[aria-checked=true] i{border-color:var(--brand);background:var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/16px no-repeat}
+.sheet .foot{padding:10px 20px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg)}
+.sheet .body.next>*{animation:askIn .22s ease both}
+.sheet .body.prev>*{animation:askBackIn .22s ease both}
+@keyframes askIn{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+@keyframes askBackIn{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.sheet .body>*{animation:none!important}.sheet .meter i,.opt{transition:none}}
+@media(min-width:900px){.sheet{background:rgba(29,42,38,.5);align-items:center;justify-content:center}
+  .sheet .panel{flex:none;width:560px;height:auto;max-height:min(90vh,720px);min-height:520px;border-radius:26px;background:var(--bg);box-shadow:0 24px 70px rgba(0,0,0,.35);overflow:hidden}}
 .priceline.total{border-bottom:0;border-top:2px solid var(--ink);margin-top:-1px;font-weight:700}
 .priceline.total b{font-size:20px}
 .priceline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;border-bottom:1px solid #EEF0EA;font-size:15px}
@@ -140,7 +167,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V23</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V24</span></span></div>
   <div id="intro">
     <h1>See your room in a new look</h1>
     <p class="sub">One photo is enough. Change the walls, the floor and the furniture, then see it as a real photo.</p>
@@ -213,15 +240,6 @@ details.owner .line{font-size:13px}
     </div>
 
     <div class="right" id="tools" hidden>
-      <!-- before the price: the few things a photo cannot tell -->
-      <div class="card" id="askCard" hidden>
-        <h3>A few quick questions</h3>
-        <p class="fine" style="margin-top:4px">A photo cannot tell us these. Then you get your price.</p>
-        <div id="askList"></div>
-        <button class="btn" type="button" id="askGo" style="margin-top:18px" disabled>Show my price</button>
-        <button class="btn text" type="button" id="askBack">Back to the room</button>
-      </div>
-
       <!-- the parts of the room, and the choices for the one that is picked -->
       <div class="card" id="changeCard">
         <h3>Colors and floor</h3>
@@ -321,6 +339,25 @@ details.owner .line{font-size:13px}
   </div>
 </main>
 
+<!-- before the price: the few things a photo cannot tell, one at a time -->
+<div class="sheet" id="askCard" role="dialog" aria-modal="true" aria-labelledby="askTitle" hidden>
+  <div class="panel">
+    <div class="head">
+      <button type="button" id="askPrev" aria-label="Previous question">&#8592;</button>
+      <span id="askCount"></span>
+      <button type="button" id="askBack" aria-label="Back to the room">&times;</button>
+    </div>
+    <div class="meter" aria-hidden="true"><i id="askBar"></i></div>
+    <div class="body" id="askBody">
+      <div class="kind" id="askKind"></div>
+      <h2 id="askTitle"></h2>
+      <p class="help" id="askHelp"></p>
+      <div class="opts" id="askList" role="radiogroup" aria-labelledby="askTitle"></div>
+    </div>
+    <div class="foot"><button class="btn" type="button" id="askGo" disabled>Next</button></div>
+  </div>
+</div>
+
 <script src="estimate.js"></script>
 <script src="palette.js"></script>
 <script>
@@ -387,10 +424,14 @@ const OLD_FLOOR = { carpet: [0.7, 1.6], wood: [1, 3], tile: [2, 5] }, OLD_WORDS 
 const STAIR_RATES = { carpet: [15, 55], vinyl: [55, 180], wood: [100, 250] }, STEPS_A_FLIGHT = 13, FURNITURE_FEE = [50, 150];
 // The questions asked before the price: only those that fit what was chosen.
 const QUESTIONS = {
-  move: ['Who moves the furniture?', [['me', 'I will'], ['pro', 'The pro']]],
-  supply: ['Who buys the paint?', [['pro', 'The painter'], ['me', 'I will']]],
-  old: ['Is there an old floor to take out?', [['none', 'No'], ['carpet', 'Carpet'], ['wood', 'Wood or vinyl'], ['tile', 'Tile']]],
-  stairs: ['Any stairs to cover too?', [['0', 'No stairs'], ['1', 'One flight'], ['2', 'Two flights']]],
+  supply: { ask: 'Who buys the paint?', help: '',
+            opts: [['pro', 'The painter', 'Paint and supplies are in the price'], ['me', 'I will', 'You bring the paint, so the price is lower']] },
+  old: { ask: 'Is there an old floor to take out?', help: 'Pulling it up and hauling it away is extra work.',
+         opts: [['none', 'No', 'Nothing to pull up first'], ['carpet', 'Yes, carpet', ''], ['wood', 'Yes, wood, laminate or vinyl', ''], ['tile', 'Yes, tile', '']] },
+  stairs: { ask: 'Any stairs getting the new floor too?', help: '',
+            opts: [['0', 'No stairs', ''], ['1', 'One flight', 'About 13 steps'], ['2', 'Two flights', 'About 26 steps']] },
+  move: { ask: 'Who moves the furniture?', help: 'Beds, dressers, anything in the way of the work.',
+          opts: [['me', 'I will', 'The room is clear before the crew arrives'], ['pro', 'The crew', 'Moved out of the way and back, for a little more']] },
 };
 // A look with its options worked in, ready to draw.
 function floorSpec(key, opt) {
@@ -452,7 +493,7 @@ const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             sel: [], marked: false, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '', floorOpt: null },
             looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
             recent: [], lib: { open: false, family: 0, q: '' },
-            step: 'design', ans: {} };      // step: 'design' (changing the room), 'ask' (the questions), 'price'
+            step: 'design', ans: {}, askAt: 0 };      // step: 'design' (changing the room), 'ask' (the questions), 'price'
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
 const M = { zip: '', painters: [], google: [], picked: [], limit: 3 };
 
@@ -1193,39 +1234,54 @@ function renderThingBar() {
 // Which cards show: the tools while the room is being changed, then the questions, then the price.
 function renderStep() {
   const p = priced(); if (S.step !== 'design' && !(p.paint || p.floor)) S.step = 'design';      // nothing left to price
-  const design = S.step === 'design';
+  const design = S.step !== 'price';      // the questions are a sheet over the room, so the tools stay where they are under it
   $('changeCard').hidden = !design; $('chatCard').hidden = !design; $('actionBar').hidden = !design;
   $('askCard').hidden = S.step !== 'ask'; $('priceCard').hidden = S.step !== 'price';
   if (S.step !== 'price') $('proCard').hidden = true;
   if (!design) $('viewerCard').hidden = true;
+  document.documentElement.classList.toggle('asking', S.step === 'ask');
   if (S.step === 'ask') renderAsk();
 }
 // The questions that fit what was chosen: furniture for any job, paint supply for paint, the old floor and stairs for a floor.
-function asking() { const p = priced(), list = []; if (p.paint || p.floor) list.push('move'); if (p.paint) list.push('supply'); if (p.floor) list.push('old', 'stairs'); return list; }
-function renderAsk() {
-  const host = $('askList'), list = asking(); host.replaceChildren();
-  for (const q of list) {
-    const row = document.createElement('div'), label = document.createElement('span'), chips = document.createElement('div'); row.className = 'ask'; chips.className = 'chips'; label.textContent = QUESTIONS[q][0];
-    for (const [value, text] of QUESTIONS[q][1]) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.dataset.q = q; b.dataset.value = value; b.textContent = text; b.setAttribute('aria-pressed', String(S.ans[q] === value));
-      b.onclick = () => { S.ans[q] = value; renderAsk(); };
-      chips.append(b);
-    }
-    row.append(label, chips); host.append(row);
+function asking() { const p = priced(), list = []; if (p.paint) list.push('supply'); if (p.floor) list.push('old', 'stairs'); if (p.paint || p.floor) list.push('move'); return list; }
+// What a question is about: painting, flooring, or the whole job when it is both.
+function askKind(q) { const p = priced(); return q === 'supply' ? 'Painting' : q !== 'move' ? 'Flooring' : p.paint && p.floor ? 'Painting and flooring' : p.paint ? 'Painting' : 'Flooring'; }
+let askTimer = 0;
+function renderAsk(way) {
+  const list = asking(); S.askAt = Math.max(0, Math.min(S.askAt || 0, list.length - 1));
+  const key = list[S.askAt], q = QUESTIONS[key], host = $('askList'), last = S.askAt === list.length - 1; host.replaceChildren(); host.dataset.q = key;
+  $('askCount').textContent = (S.askAt + 1) + ' of ' + list.length; $('askBar').style.width = Math.round((S.askAt + (S.ans[key] ? 1 : 0)) / list.length * 100) + '%';
+  $('askKind').textContent = askKind(key); $('askTitle').textContent = q.ask; $('askHelp').textContent = q.help; $('askHelp').hidden = !q.help;
+  for (const [value, title, sub] of q.opts) {
+    const b = document.createElement('button'), t = document.createElement('span'), mark = document.createElement('i'); b.type = 'button'; b.className = 'opt'; b.dataset.q = key; b.dataset.value = value;
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(S.ans[key] === value)); t.textContent = title;
+    if (sub) { const u = document.createElement('small'); u.textContent = sub; t.append(u); }
+    b.append(t, mark); b.onclick = () => answer(key, value); host.append(b);
   }
-  $('askGo').disabled = !list.every((q) => S.ans[q]);
+  $('askPrev').style.visibility = S.askAt ? 'visible' : 'hidden';
+  $('askGo').textContent = last ? 'Show my price' : 'Next'; $('askGo').disabled = !S.ans[key]; $('askGo').parentNode.hidden = !S.ans[key];      // a tap on an answer moves on by itself: the button is for an answer already given
+  if (way) { const body = $('askBody'); body.classList.remove('next', 'prev'); void body.offsetWidth; body.classList.add(way); body.scrollTop = 0; }
 }
-function goStep(step) { S.step = step; S.sel = []; S.marked = false; S.view = 'room'; renderAll(); scrollTo({ top: 0, behavior: 'smooth' }); }
-$('priceBtn').onclick = () => goStep('ask');
-$('askGo').onclick = () => { if (asking().every((q) => S.ans[q])) goStep('price'); };
+// A tap on an answer keeps it and moves on by itself; Next does the same for an answer already given.
+function answer(key, value) { S.ans[key] = value; renderAsk(); clearTimeout(askTimer); askTimer = setTimeout(askNext, 280); }
+function askNext() {
+  clearTimeout(askTimer); const list = asking(); if (S.step !== 'ask' || !S.ans[list[S.askAt]]) return;
+  if (S.askAt < list.length - 1) { S.askAt++; renderAsk('next'); } else if (list.every((q) => S.ans[q])) goStep('price'); else { S.askAt = list.findIndex((q) => !S.ans[q]); renderAsk('next'); }
+}
+function goStep(step) { clearTimeout(askTimer); S.step = step; S.sel = []; S.marked = false; S.view = 'room'; renderAll(); scrollTo({ top: 0, behavior: 'smooth' }); }
+// See my price: straight to the price when every question that fits already has an answer, else to the first one that has none.
+$('priceBtn').onclick = () => { const at = asking().findIndex((q) => !S.ans[q]); if (at < 0) return goStep('price'); S.askAt = at; goStep('ask'); };
+$('askGo').onclick = askNext;
+$('askPrev').onclick = () => { clearTimeout(askTimer); if (S.askAt > 0) { S.askAt--; renderAsk('prev'); } };
 $('askBack').onclick = () => goStep('design');
-$('askAgain').onclick = () => goStep('ask');
+$('askAgain').onclick = () => { S.askAt = 0; goStep('ask'); };
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.step === 'ask') goStep('design'); });
 $('priceBack').onclick = () => goStep('design');
 function renderAll() {
   renderStep(); renderChange(); renderLib(); renderThingBar(); renderTags(); renderLooks(); renderPrice(); render();
 }
 function renderTags() {
-  const list = tags(), host = $('tagList'); host.replaceChildren(); host.hidden = S.step !== 'design';      // the price lists what is in it, so the tags step aside
+  const list = tags(), host = $('tagList'); host.replaceChildren(); host.hidden = S.step === 'price';      // the price lists what is in it, so the tags step aside
   for (const g of list) {
     const b = document.createElement('button'), x = document.createElement('b'); b.type = 'button'; b.append(document.createTextNode(g.text)); x.textContent = '×'; b.append(x);
     b.setAttribute('aria-label', 'Take back: ' + g.text);
@@ -1514,7 +1570,7 @@ async function finish() {
 }
 $('finishBtn').onclick = finish;
 function renderLooks() {
-  const host = $('lookList'); host.replaceChildren(); $('looksCard').hidden = !S.looks.length || S.step !== 'design';
+  const host = $('lookList'); host.replaceChildren(); $('looksCard').hidden = !S.looks.length || S.step === 'price';
   S.looks.forEach((l, i) => {
     const f = document.createElement('figure'), im = document.createElement('img'), c = document.createElement('figcaption'), x = document.createElement('button');
     f.className = i === S.look && S.view === 'look' ? 'on' : ''; im.src = l.img.src; im.alt = 'Look ' + (i + 1) + ': ' + l.label; c.textContent = l.label;

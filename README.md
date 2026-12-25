@@ -192,9 +192,13 @@ instantly, then let AI finish the picture. One photo is enough.
     AI picture carries an "AI preview" strip), and the last four AI pictures kept as looks.
 11. **Price at the end.** No price shows while the room is being changed. "See my price" (next
     to "Make it real", on once a color or a floor is chosen) asks the few things a photo cannot
-    tell, only the ones that fit: who moves the furniture, who buys the paint (with paint), and
-    for a floor whether an old floor comes out and whether stairs are covered too. Then the
-    price shows line by line with a total. Painting uses the same math as the customer page
+    tell, only the ones that fit: who buys the paint (with paint), for a floor whether an old
+    floor comes out and whether stairs are covered too, and who moves the furniture. The
+    questions are a screen of their own on a phone (a panel on a desktop), one at a time: a
+    label says whether the question is about painting, flooring or both, the answers are big
+    cards, a tap keeps the answer and moves on, and the last one leads straight to the price.
+    Answers are remembered, so "See my price" goes straight to the price the next time. Then
+    the price shows line by line with a total. Painting uses the same math as the customer page
     (`estimate.js`, shared by both pages) with the room scan's size and whichever of walls,
     ceiling, trim and doors got a color; the furniture and paint answers go into that math.
     Flooring uses the rates under the floor library above, plus:
