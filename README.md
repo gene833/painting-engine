@@ -5,21 +5,21 @@ Python backend (`ai_beta/`) that talks to two AI services.
 
 ## Pages
 
-- `index.html` is the customer flow, one screen at a time: start, photos, AI at work, colors,
-  questions, price. On the colors screen a customer can tap things in the photo to remove or keep
-  them (tapping adds to a selection, and one Remove takes them all in a single edit), use a
-  suggestion button, or type a request such as "remove the blinds". A tapped wall (or
-  ceiling, trim, doors) is outlined on the photo until another one is picked or a color is chosen. The contractor view is its own screen at `#contractor`, out of the customer's
-  path. Contractor rates are saved in the browser and drive the customer's price on that device.
-- `classic.html` is the earlier single-page tester layout, kept as it was: manual outlines, the
+- `index.html` is the main page: the visualizer. A door with one button, a photo, then the room,
+  where walls, trim, floors and furniture can be changed, priced and sent to local pros. See
+  "The visualizer" below.
+- `paint-flow.html` is the earlier paint-only customer flow, kept at its own address: start,
+  photos, AI at work, colors, questions, price, painters. Its contractor view is at
+  `#contractor`; contractor rates saved there in the browser also drive the visualizer's
+  painting price on that device.
+- `lab.html` is the visualizer's old address. It forwards to the main page.
+- `classic.html` is the first single-page tester layout, kept as it was: manual outlines, the
   hand-drawn sample room, project import, touch-up-only test, connection check.
 
-Both pages talk to the same backend. The price arithmetic in `index.html` is the same as the
-classic page's calculator.
+All of them talk to the same backend.
 
 - `terms.html` and `privacy.html` are the plain-language terms and privacy notice.
-- `lab.html` is the visualizer lab: a test bench that is not part of the customer flow.
-- `estimate.js` is the estimate math, shared by `index.html` and `lab.html`.
+- `estimate.js` is the estimate math, shared by `index.html` and `paint-flow.html`.
 - `status.html`, `job.html`, `admin.html` (with `match.css`) are the painter-matching pages: the
   customer's status page, the painter's private job page, and the owner page. See below.
 
@@ -163,11 +163,33 @@ attribution. These businesses are never called "our painters".
 - Google prefers its Maps logo for attribution. The text "Google Maps", styled to Google's rules,
   is used until the official logo file is added.
 
-## Visualizer lab
+## The visualizer
 
-`lab.html` is a test bench for the next visualizer, apart from the customer flow and behind the
-same access code. It tries one idea: rebuild a photo as layers on a simple stage, change things
-instantly, then let AI finish the picture. One photo is enough.
+`index.html`, the main page. It rebuilds a photo as layers on a simple stage, changes things
+instantly, then lets AI finish the picture. One photo is enough.
+
+**The door.** The first screen asks for nothing: a drawn room that changes by itself (as it
+was, then three looks), one button ("Try it on your room"), and three promises (free to try, no
+sign-up, nobody calls until the customer says so). The button opens the phone's camera or
+photo library. Only after a photo is picked does the page ask for the access code (while this
+is a private preview) and the yes to the photo being sent to OpenAI and Fal.ai.
+
+**The wait.** While the photo is read (about half a minute) it fills the screen with a light
+passing over it, the list of what is being done, a bar that nears the end and waits there (an
+estimate, not a count), and one question: paint, floors, both or just looking. "Floors" opens
+the room on the floor.
+
+**The sample room.** The owner can save the room on their screen as the sample room: open a
+room from a photo of their own, then "For the owner" at the bottom → owner password → "Save as
+the sample room" (`POST /api/match/admin/sample`; a new one replaces the old; "Remove the sample
+room" takes it away). The server keeps the photo, its outlines, the emptied room and the size,
+re-saved as plain pictures. When there is one, the door shows "or play with a sample room"
+(`GET /api/match/sample`, no access code). In it colors, floors, taking things out and the price
+all work with no photo, no code and no AI call; "Make it real", typed requests the AI has to
+draw, 3D and sending to a pro say they work on the customer's own photo and lead back to the
+door. Use only a photo you have the right to show publicly.
+
+Then the room:
 
 1. **The room opens fast.** As soon as walls, floor and things are found, the room is shown on
    the customer's own photo and floors and colors work. Two things carry on in the background:
@@ -193,7 +215,7 @@ instantly, then let AI finish the picture. One photo is enough.
    (it can be undone), and a look with its options can be typed ("walnut floor herringbone wide
    plank"). Every analysis also returns a `floor` outline for this.
    **Floor price.** Area from the room scan times an installed rate per square foot, low to
-   high (`FLOOR_RATES` and `floorRate()` in `lab.html`): hardwood $8 to $15, vinyl plank $5 to
+   high (`FLOOR_RATES` and `floorRate()` in `index.html`): hardwood $8 to $15, vinyl plank $5 to
    $10, tile $10 to $20, carpet $3 to $8. Wide hardwood adds $3 to $5, herringbone multiplies
    by 1.45 (1.3 for vinyl), 12 × 24 tile adds $1 to $2, 24 × 24 adds $3 to $6, diagonal tile
    adds $1 to $3. The look itself does not change the price. These are typical U.S. figures
@@ -297,13 +319,13 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 89 checks: 41 on a test room with known outlines, 15 on matching and trades, 6 on the room scan, 19 on the Google list and outreach, 6 on the lab, 2 on the color palette
+python -m pytest tests -q          # 100 checks: 41 on a test room with known outlines, 15 on matching and trades, 6 on the room scan, 19 on the Google list and outreach, 6 on the visualizer, 11 on the sample room, 2 on the color palette
 python tools/make_palette.py       # rebuilds palette.js; --check fails if the file is not what the script makes
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
-python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
+python tests/browser_flow.py       # optional: taps through the earlier paint-only flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
-python tests/browser_lab.py        # optional: the visualizer lab on a phone and with a mouse (parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real)
+python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait, parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real, the price, pros by trade, the sample room)
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the

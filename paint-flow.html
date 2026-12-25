@@ -1,0 +1,1404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>Paint Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#F7F6F2;--ink:#1D2A26;--muted:#5C6661;--line:#D9DDD6;--soft:#E6E8E2;--brand:#285B48;--brand-ink:#1D4636;--tint:#E4EBE4;--warn:#8A4B12}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#E9E8E2;color:var(--ink);font:16px/1.45 'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:520px;margin:0 auto;background:var(--bg);min-height:100vh;min-height:100dvh}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.screen{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:0 20px calc(20px + env(safe-area-inset-bottom))}
+.grow{flex-grow:1;min-height:16px}
+.bar{display:flex;align-items:center;justify-content:space-between;min-height:52px;gap:12px}
+.brand{font-size:17px;font-weight:700;letter-spacing:-.3px}
+.step{font-size:13px;color:var(--muted)}
+.back{min-width:64px;height:44px;padding:0;border:0;background:transparent;color:var(--brand);font-size:15px;font-weight:600;text-align:left}
+h1{margin:0;font-size:30px;line-height:1.12;font-weight:700;letter-spacing:-.8px}
+h2{margin:26px 0 8px;font-size:18px;font-weight:700;letter-spacing:-.3px}
+.sub{margin:8px 0 0;font-size:15px;color:var(--muted)}
+.fine{margin:10px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.msg{margin:10px 0 0;font-size:14px;font-weight:500;color:var(--warn);min-height:0}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;height:56px;border-radius:16px;border:1px solid var(--brand);background:var(--brand);color:#fff;font-size:17px;font-weight:600;text-decoration:none}
+.btn.plain{height:52px;background:#fff;border-color:var(--line);color:var(--ink);font-size:16px}
+.btn.text{height:48px;background:transparent;border-color:transparent;color:var(--brand);font-size:15px}
+.btn:disabled{opacity:.45;cursor:default}
+.stack{display:flex;flex-direction:column;gap:10px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+label.btn{cursor:pointer;position:relative}
+label.btn:focus-within{outline:2px solid var(--brand);outline-offset:2px}
+
+/* start */
+.hero{display:block;width:100%;height:auto;border-radius:20px;margin:4px 0 20px}
+.steps{list-style:none;margin:20px 0 0;padding:0;display:flex;flex-direction:column;gap:12px}
+.steps li{display:flex;align-items:center;gap:12px;font-size:15px;line-height:1.35}
+.steps b{width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--brand);font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;margin-bottom:12px}
+.field input,.field select,.field textarea{width:100%;min-height:48px;padding:10px 14px;border-radius:14px;border:1px solid #C9CEC6;background:#fff;font-size:16px;font-weight:400}
+
+/* photos */
+.tip{display:flex;align-items:center;gap:14px;margin-top:18px;padding:14px;border-radius:18px;background:#fff;border:1px solid var(--soft)}
+.tip svg{width:68px;height:68px;flex-shrink:0}
+.tip strong{display:block;font-size:16px;line-height:1.25}
+.tip span{display:block;margin-top:4px;font-size:14px;line-height:1.4;color:var(--muted)}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.slot{position:relative;aspect-ratio:4/3;border-radius:12px;border:1px dashed #B9C0B7;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:var(--muted);overflow:hidden}
+.slot.next{border:1.5px solid var(--ink);color:var(--ink)}
+.slot.full{border:0}
+.slot img{width:100%;height:100%;object-fit:cover;display:block}
+.slot button{position:absolute;top:0;right:0;width:44px;height:44px;border:0;background:transparent;padding:0;display:flex;align-items:flex-start;justify-content:flex-end}
+.slot button span{margin:4px;width:24px;height:24px;border-radius:50%;background:rgba(29,42,38,.82);color:#fff;font-size:15px;line-height:24px;text-align:center}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.4;margin-bottom:12px}
+.check input{width:22px;height:22px;margin:0;flex-shrink:0;accent-color:var(--brand)}
+
+/* working */
+.workphoto{border-radius:20px;overflow:hidden;background:#E3E6DF;aspect-ratio:4/3;margin:4px 0 20px}
+.workphoto img{width:100%;height:100%;object-fit:cover;display:block}
+.track{height:8px;border-radius:4px;background:#E3E6DF;overflow:hidden;margin:18px 0}
+.track span{display:block;height:8px;border-radius:4px;background:var(--brand);width:4%;transition:width .4s}
+.worksteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
+.worksteps li{display:flex;align-items:center;gap:12px}
+.worksteps i{width:28px;height:28px;border-radius:50%;border:2px solid #C9CEC6;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.worksteps li.on i{border-color:var(--brand)}
+.worksteps li.done i{border-color:var(--brand);background:var(--brand)}
+.worksteps li.done i::after{content:"";width:10px;height:5px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translateY(-1px)}
+.worksteps strong{display:block;font-size:16px;font-weight:500;color:var(--muted)}
+.worksteps li.on strong,.worksteps li.done strong{font-weight:600;color:var(--ink)}
+.worksteps span{display:block;font-size:13px;color:var(--muted)}
+.notes{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+.notes p{margin:0;padding:10px 12px;border-radius:12px;background:#F3EBDD;color:#5C4514;font-size:13px;line-height:1.4}
+
+/* studio */
+.photo{margin:0 -20px;background:#E3E6DF;line-height:0;display:flex;justify-content:center}
+.frame{position:relative;max-width:100%}
+.photo canvas{display:block;max-width:100%;max-height:56vh;width:auto;height:auto;touch-action:manipulation}
+.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.rowscroll{display:flex;gap:8px;overflow-x:auto;margin:0 -20px;padding:2px 20px;scrollbar-width:none}
+.rowscroll::-webkit-scrollbar{display:none}
+.thumbs{margin-top:10px}
+.thumb{flex-shrink:0;width:64px;height:48px;padding:0;border-radius:10px;border:2px solid transparent;overflow:hidden;background:#E3E6DF}
+.thumb[aria-pressed=true]{border-color:var(--ink)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.hint{margin:12px 0 10px;font-size:14px;color:var(--muted)}
+.chip{flex-shrink:0;height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:600}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip.small{height:36px;font-size:13px;min-width:72px}
+.swatches{margin-top:12px;gap:2px}
+.sw{position:relative;flex-shrink:0;width:66px;padding:4px 0 0;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;font-weight:500;white-space:nowrap;cursor:pointer}
+.sw i{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;border:1px solid rgba(0,0,0,.14);font-style:normal;font-size:22px;color:var(--muted);background:#fff}
+.sw[aria-pressed=true] i,.sw[data-on=true] i{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--ink)}
+
+.frame canvas.hl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;max-height:none;animation:hlIn .18s ease-out}
+@keyframes hlIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.frame canvas.hl{animation:none}}
+.veil{position:absolute;inset:0;background:rgba(29,42,38,.38);display:flex;align-items:center;justify-content:center;line-height:1.3}
+.veil span{max-width:82%;padding:12px 18px;border-radius:14px;background:#fff;font-size:15px;font-weight:600;text-align:center}
+.pop{position:absolute;left:10px;right:10px;bottom:10px;padding:8px 8px 8px 16px;border-radius:18px;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.22);display:flex;align-items:center;gap:8px;line-height:1.3}
+.pop strong{flex-grow:1;font-size:16px}
+.pop button{height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:15px;font-weight:600}
+.pop button.go{background:var(--brand);border-color:var(--brand);color:#fff}
+.pop button.x{width:44px;padding:0;border-color:transparent;font-size:20px;font-weight:400}
+.pop button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.toast{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);min-height:44px;padding:6px 6px 6px 14px;border-radius:16px;background:var(--ink);color:#fff;font-size:14px;font-weight:500;line-height:1.3;display:flex;align-items:center;gap:8px}
+.toast span{padding-right:8px}
+.toast button{height:36px;padding:0 14px;border-radius:12px;border:0;background:#fff;color:var(--ink);font-size:14px;font-weight:600;flex-shrink:0}
+.ask{margin-top:14px;padding:14px;border-radius:18px;background:#fff;border:1px solid var(--soft)}
+.ask>label{display:block;font-size:14px;font-weight:700;margin-bottom:10px}
+.ask .rowscroll{margin:0 -14px 10px;padding:0 14px}
+.idea{flex-shrink:0;height:36px;padding:0 14px;border-radius:18px;border:1px solid #C9D6CD;background:#EEF3EE;color:var(--brand-ink);font-size:13px;font-weight:600}
+.ask form{display:flex;gap:8px;margin:0}
+.ask input{flex-grow:1;min-width:0;height:48px;padding:0 14px;border-radius:14px;border:1px solid #C9CEC6;background:var(--bg);font-size:16px}
+.ask form button{width:48px;height:48px;flex-shrink:0;border-radius:14px;border:0;background:var(--brand);color:#fff;font-size:20px}
+.ask button:disabled,.ask input:disabled{opacity:.5}
+
+/* questions */
+.q{margin-top:22px}
+.q>strong{display:block;font-size:16px;margin-bottom:10px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opts.cols2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.opts.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.opt{min-height:48px;padding:6px 16px;border-radius:14px;border:1px solid var(--line);background:#fff;font-size:15px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.opt small{font-size:12px;font-weight:500}
+.opt[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.opts.pills .opt{border-radius:24px}
+.opt.scanopt{width:100%;align-items:flex-start;padding:10px 16px;margin-bottom:8px;text-align:left}
+.opt.scanopt small{font-size:13px}
+#noticedList .check{align-items:flex-start;min-height:0;padding:7px 0;font-size:15px;font-weight:500}
+#noticedList .info{padding:7px 0 7px 32px;font-size:15px;color:var(--muted)}
+.exact{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.exact .field{margin:0}
+.exact .wide{grid-column:span 3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+
+/* price */
+.roomrow{display:flex;align-items:center;gap:14px;padding:4px 0 18px}
+.roomrow img{width:96px;height:72px;border-radius:12px;object-fit:cover;flex-shrink:0;background:#E3E6DF}
+.roomrow strong{display:block;font-size:16px}
+.roomrow span{display:block;margin-top:3px;font-size:13px;line-height:1.4;color:var(--muted)}
+.eyebrow{margin:0;font-size:15px;font-weight:600;color:var(--muted)}
+.range{font-size:38px;line-height:1.08;font-weight:700;letter-spacing:-1.3px;margin-top:6px}
+.card{margin-top:18px;border-radius:18px;background:#fff;border:1px solid var(--soft);padding:6px 16px}
+.line{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:38px;font-size:15px;border-bottom:1px solid #EEF0EA}
+.line:last-child{border-bottom:0}
+.line b{font-weight:600;white-space:nowrap}
+.line.total{min-height:46px;font-size:16px;font-weight:700}
+.line.total b{font-weight:700}
+.sheet{margin-bottom:10px;padding:14px;border-radius:16px;background:var(--tint);color:var(--brand-ink);font-size:14px;line-height:1.4}
+.sheet .btn{margin-top:10px}
+.btn.wrap{height:auto;min-height:56px;padding:8px 14px;font-size:16px;line-height:1.25;text-align:center}
+form.fill{display:flex;flex-direction:column;flex-grow:1}
+.pickrow{display:flex;align-items:flex-start;gap:12px;width:100%;padding:14px;border-radius:16px;border:1px solid var(--line);background:#fff;text-align:left}
+.pickrow i{flex-shrink:0;width:26px;height:26px;margin-top:1px;border-radius:50%;border:2px solid #B9C0B6;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:15px;font-weight:700;color:transparent}
+.pickrow[aria-pressed=true]{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
+.pickrow[aria-pressed=true] i{background:var(--brand);border-color:var(--brand);color:#fff}
+.pickrow:disabled{opacity:.5}
+.pickrow strong{display:block;font-size:16px;line-height:1.25}
+.pickrow small{display:block;margin-top:4px;font-size:13px;color:var(--muted)}
+.fine a,.glink{color:var(--brand)}
+.picklabel{margin:0 0 -2px;font-size:13px;font-weight:600;color:var(--muted)}
+.gbox{margin-top:16px;padding:16px 14px 12px;border-radius:18px;border:1px solid var(--line);background:#fff}
+.gbox h2{margin:0;font-size:17px;line-height:1.25;font-weight:700;letter-spacing:-.2px}
+.gbox .pickrow{background:var(--bg)}
+.gbox .glink{display:block;margin:6px 4px 0;font-size:13px;text-align:right}
+.gcredit{margin:14px 0 0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px;color:#5E5E5E}
+.gmaps{font-family:Roboto,Arial,sans-serif;font-size:13px;font-weight:400;font-style:normal;letter-spacing:normal;color:#5E5E5E;white-space:nowrap}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.tag{height:22px;padding:0 8px;border-radius:11px;background:#ECEDE8;color:var(--muted);font-size:12px;font-weight:600;display:inline-flex;align-items:center}
+.tag.ok{background:var(--tint);color:var(--brand);font-weight:700}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.grid2 .field{margin:0}
+a.link{color:var(--brand);font-weight:600}
+@media (prefers-reduced-motion:reduce){.track span{transition:none}}
+</style>
+</head>
+<body>
+<main>
+
+<!-- 1. Start -->
+<section class="screen" id="s-start">
+  <div class="bar"><span class="brand">paint studio</span><span class="step">Earlier paint-only flow</span></div>
+  <svg class="hero" viewBox="0 0 350 216" role="img" aria-label="A living room corner with the walls shown in sage green">
+    <polygon points="0,0 350,0 350,34 224,52 0,28" fill="#F4F2EC"/><polygon points="0,28 224,52 224,166 0,188" fill="#B7C1A8"/><polygon points="224,52 350,34 350,182 224,166" fill="#A5B097"/>
+    <polygon points="0,188 224,166 350,182 350,216 0,216" fill="#B79F84"/><polygon points="0,181 224,160 224,166 0,188" fill="#FFFFFF"/><polygon points="224,160 350,175 350,182 224,166" fill="#F0F0EC"/>
+    <polygon points="34,66 126,76 126,132 34,128" fill="#FFFFFF"/><polygon points="39,72 121,81 121,127 39,124" fill="#C5DAE3"/><polygon points="258,80 316,73 316,116 258,120" fill="#2E3B4E"/><polygon points="263,85 311,79 311,111 263,115" fill="#D9B48F"/>
+    <polygon points="58,126 186,118 192,138 58,148" fill="#8C9AA6"/><polygon points="58,148 192,138 206,174 68,190" fill="#7D8B96"/>
+  </svg>
+  <h1>See your room in a new color</h1>
+  <p class="sub">Take a few photos, try colors on your own walls, and get an estimate.</p>
+  <ol class="steps">
+    <li><b>1</b>Photograph the room from a corner</li>
+    <li><b>2</b>Try colors on your own walls</li>
+    <li><b>3</b>Answer a few questions and see your estimate</li>
+  </ol>
+  <div class="grow"></div>
+  <a class="btn plain" id="myRequest" href="status.html" hidden style="margin-bottom:14px">See replies from your painters</a>
+  <label class="field">Access code<input id="token" type="password" autocomplete="off" placeholder="Private preview code"></label>
+  <button class="btn" id="startBtn" type="button">Add photos</button>
+  <p class="msg" id="startMsg" aria-live="polite"></p>
+  <p class="fine">Private preview. Your access code is not saved. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
+</section>
+
+<!-- 2. Photos -->
+<section class="screen" id="s-photos" hidden>
+  <div class="bar"><button class="back" type="button" data-go="start">Back</button><span class="step">Step 1 of 4</span></div>
+  <h1>Photograph the room</h1>
+  <div class="tip">
+    <svg viewBox="0 0 64 64" role="img" id="mapSvg" aria-label="Room seen from above">
+      <rect x="12" y="12" width="40" height="40" rx="3" fill="#F7F6F2" stroke="#8FA39A" stroke-width="2"/>
+      <polygon id="mapCone" points="12,52 52,30 34,12" fill="#285B48" fill-opacity="0.28"/>
+      <circle id="mapDot" cx="12" cy="52" r="5.5" fill="#285B48"/>
+    </svg>
+    <div><strong id="tipTitle">Stand as close to a corner as you can</strong><span id="tipBody"></span></div>
+  </div>
+  <div class="slots" id="slots"></div>
+  <div class="two">
+    <label class="btn plain">Take a photo<input class="vh" type="file" id="camera" accept="image/*" capture="environment"></label>
+    <label class="btn plain">From library<input class="vh" type="file" id="library" accept="image/*" multiple></label>
+  </div>
+  <p class="msg" id="photoMsg" aria-live="polite"></p>
+  <div class="grow"></div>
+  <label class="check"><input type="checkbox" id="consent"><span>I agree to send these photos to OpenAI and Fal.ai for processing.</span></label>
+  <button class="btn" id="analyzeBtn" type="button" disabled>Get my room ready</button>
+</section>
+
+<!-- 3. AI at work -->
+<section class="screen" id="s-working" hidden>
+  <div class="bar"><span class="brand">paint studio</span><span class="step" id="workCount">Step 1 of 4</span></div>
+  <div class="workphoto"><img id="workImg" alt="The photo being prepared"></div>
+  <h1 id="workTitle">Getting your room ready</h1>
+  <p class="sub" id="workSub">About a minute per photo. After this, colors switch instantly.</p>
+  <div class="track"><span id="workBar"></span></div>
+  <ol class="worksteps" id="workSteps">
+    <li><i></i><div><strong>Touching up the photo</strong><span>Lighting and color, nothing moved</span></div></li>
+    <li><i></i><div><strong>Finding walls, ceiling and trim</strong><span>Also furniture, blinds and pictures</span></div></li>
+    <li><i></i><div><strong>Cleaning up the edges</strong><span>Straight lines, paint kept off the trim</span></div></li>
+  </ol>
+  <div class="notes" id="workNotes" aria-live="polite"></div>
+  <div class="grow"></div>
+  <div class="stack">
+    <button class="btn" id="workNext" type="button" hidden>See my room</button>
+    <button class="btn plain" id="workRetry" type="button" hidden>Try again</button>
+    <button class="btn text" id="workBack" type="button" hidden>Back to photos</button>
+  </div>
+</section>
+
+<!-- 4. Colors -->
+<section class="screen" id="s-studio" hidden>
+  <div class="bar"><button class="back" type="button" data-go="photos">Photos</button><span class="brand" style="font-size:16px">Your room</span><button class="chip small" id="beforeBtn" type="button" aria-pressed="false">Before</button></div>
+  <div class="photo"><div class="frame"><canvas id="canvas" role="img" aria-label="Your room with the chosen paint colors"></canvas><canvas class="hl" id="hl" aria-hidden="true" hidden></canvas><img id="beforeImg" alt="Your original photo" hidden>
+    <div class="veil" id="veil" hidden><span id="veilText" aria-live="polite"></span></div>
+    <div class="pop" id="pop" hidden><strong id="popName"></strong><button type="button" class="go" id="popRemove">Remove</button><button type="button" id="popKeep" aria-pressed="false">Keep</button><button type="button" class="x" id="popClose" aria-label="Close">×</button></div>
+    <div class="toast" id="toast" hidden aria-live="polite"><span id="toastText"></span><button type="button" id="toastUndo" hidden>Undo</button></div>
+  </div></div>
+  <div class="rowscroll thumbs" id="thumbs" hidden></div>
+  <p class="hint" id="studioHint" aria-live="polite">Pick a color to see it on your walls.</p>
+  <div class="rowscroll" id="surfaces"></div>
+  <div class="rowscroll swatches" id="swatches"></div>
+  <div class="ask" id="ask">
+    <label for="askText">Change something in the photo</label>
+    <div class="rowscroll" id="ideas"></div>
+    <form id="askForm"><input id="askText" type="text" autocomplete="off" enterkeyhint="send" placeholder="Or tell me, like remove the blinds"><button type="submit" aria-label="Send">↑</button></form>
+    <p class="fine" id="askNote"></p>
+  </div>
+  <p class="fine" id="tapNote">Tap a wall to paint it, or a thing to remove it.</p>
+  <div class="grow"></div>
+  <button class="btn" type="button" data-go="questions">Get my estimate</button>
+</section>
+
+<!-- 5. Questions -->
+<section class="screen" id="s-questions" hidden>
+  <div class="bar"><button class="back" type="button" data-go="studio">Colors</button><span class="step">Step 3 of 4</span></div>
+  <h1>A few quick questions</h1>
+  <p class="sub">Your photos show the room. These fill in what a camera can't.</p>
+  <div class="q"><strong>What are we painting?</strong><div class="opts pills" id="qScope"></div></div>
+  <div class="q"><strong>Who moves the furniture?</strong><div class="opts cols2" id="qMover"></div></div>
+  <div class="q"><strong>Who buys the paint?</strong><div class="opts cols2" id="qBuyer"></div></div>
+  <div class="q"><strong>About how big is the room?</strong>
+    <button class="opt scanopt" id="qScan" type="button" aria-pressed="false" hidden><span>From your photos</span><small id="qScanText"></small></button>
+    <p class="fine" id="qScanNote" hidden style="margin:0 0 10px">Sizing up your room from the photos…</p>
+    <div class="opts cols3" id="qSize"></div>
+    <button class="btn text" id="exactBtn" type="button" aria-expanded="false" style="justify-content:flex-start;height:44px">I know the exact size</button>
+    <div class="exact" id="exact" hidden>
+      <label class="field">Length (ft)<input id="xL" type="number" inputmode="decimal" min="1" max="100" step="0.5" value="12"></label>
+      <label class="field">Width (ft)<input id="xW" type="number" inputmode="decimal" min="1" max="100" step="0.5" value="14"></label>
+      <label class="field">Height (ft)<input id="xH" type="number" inputmode="decimal" min="1" max="30" step="0.5" value="8"></label>
+      <div class="wide">
+        <label class="field">Doors<input id="xD" type="number" inputmode="numeric" min="0" max="30" step="1" value="2"></label>
+        <label class="field">Windows<input id="xV" type="number" inputmode="numeric" min="0" max="30" step="1" value="1"></label>
+      </div>
+    </div>
+    <p class="fine" id="sizeNote">A rough size is fine. The painter confirms the real measurements.</p>
+  </div>
+  <div class="q" id="qNoticed" hidden><strong>What we noticed</strong><div id="noticedList"></div>
+    <p class="fine">From your photos. Untick anything that is not there. A painter checks all of this on site.</p></div>
+  <div class="q"><strong>Which finish?</strong><div class="opts pills" id="qSheen"></div></div>
+  <p class="msg" id="qMsg" aria-live="polite"></p>
+  <div class="grow"></div>
+  <button class="btn" id="priceBtn" type="button">See my estimate</button>
+</section>
+
+<!-- 6. Price -->
+<section class="screen" id="s-price" hidden>
+  <div class="bar"><button class="back" type="button" data-go="questions">Questions</button><span class="step">Step 4 of 4</span></div>
+  <div class="roomrow"><img id="priceThumb" alt="Your room with the chosen colors"><div><strong id="priceTitle">Your room</strong><span id="priceScope"></span></div></div>
+  <h1 class="eyebrow">Your estimate</h1>
+  <div class="range" id="priceRange"></div>
+  <p class="sub">Before tax. An AI estimate from your photos and answers, not a final quote. It becomes a price when a painter confirms it.</p>
+  <div class="card" id="priceLines"></div>
+  <p class="fine" id="priceNote"></p>
+  <div class="grow"></div>
+  <div class="stack">
+    <button class="btn wrap" id="sendBtn" type="button">Get this price confirmed by a local painter</button>
+    <button class="btn text" type="button" data-go="studio">Change colors</button>
+  </div>
+  <p class="fine" style="text-align:center">The agreement for the job is between you and the painter.</p>
+  <p class="fine" style="text-align:center"><a class="link" href="#contractor">Contractor view</a> · <a class="link" href="#price" id="saveJob">Save job file</a></p>
+</section>
+
+<!-- Connect with a local painter: zip, pick up to three, who to reply to. -->
+<section class="screen" id="s-zip" hidden>
+  <div class="bar"><button class="back" type="button" data-go="price">Estimate</button><span class="step">Painters · 1 of 3</span></div>
+  <h1>Where is the room?</h1>
+  <p class="sub">Your zip code finds painters who work near you.</p>
+  <form id="zipForm" class="fill" novalidate>
+    <label class="field" style="margin-top:20px">Zip code<input id="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="08520"></label>
+    <p class="msg" id="zipMsg" role="alert"></p>
+    <div class="grow"></div>
+    <div class="sheet">Only the painters you pick will see your project. Nobody calls you until you say so.</div>
+    <button class="btn" type="submit" id="zipNext">Find painters</button>
+  </form>
+</section>
+
+<section class="screen" id="s-pick" hidden>
+  <div class="bar"><button class="back" type="button" data-go="zip">Zip code</button><span class="step">Painters · 2 of 3</span></div>
+  <h1 id="pickTitle">Pick up to three painters</h1>
+  <p class="sub" id="pickSub"></p>
+  <div class="stack" id="pickList" style="margin-top:16px"></div>
+  <!-- From Google's Places service, looked up when the screen opens. Kept in its own box with Google's attribution. -->
+  <div class="gbox" id="googleBox" hidden>
+    <h2 id="googleTitle"></h2>
+    <p class="fine" style="margin:4px 0 12px">These painters have not joined Paint Studio. Pick one and we reach out to them for you, so a reply can take longer.</p>
+    <div class="stack" id="googleList"></div>
+    <p class="gcredit"><span class="gmaps" translate="no">Google Maps</span><span id="googleCredits"></span></p>
+  </div>
+  <div class="grow"></div>
+  <p class="msg" id="pickMsg" role="alert"></p>
+  <button class="btn" type="button" id="pickNext" disabled>Continue</button>
+  <button class="btn text" type="button" id="pickSave" hidden>Save my job file for later</button>
+</section>
+
+<section class="screen" id="s-contact" hidden>
+  <div class="bar"><button class="back" type="button" data-go="pick">Painters</button><span class="step">Painters · 3 of 3</span></div>
+  <h1>Who should they reply to?</h1>
+  <p class="sub">Painters see your first name and town. Your phone or email goes only to the one you choose.</p>
+  <form id="contactForm" class="fill" novalidate>
+    <div class="two" style="margin-top:20px">
+      <label class="field">First name<input id="cFirst" autocomplete="given-name" maxlength="40"></label>
+      <label class="field">Town<input id="cTown" autocomplete="address-level2" maxlength="60"></label>
+    </div>
+    <label class="field">Phone<input id="cPhone" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="One of these is enough"></label>
+    <label class="field">Email<input id="cEmail" type="email" inputmode="email" autocomplete="email" maxlength="160" placeholder="One of these is enough"></label>
+    <label class="check"><input type="checkbox" id="cAgree"><span id="cAgreeText">Send my photos, colors and estimate to the painters I picked.</span></label>
+    <p class="fine" id="cGoogleNote" hidden style="margin:0 0 12px"></p>
+    <p class="msg" id="contactMsg" role="alert"></p>
+    <div class="grow"></div>
+    <div class="sheet">Only the painters you pick will see your project. Nobody calls you until you say so.</div>
+    <button class="btn" type="submit" id="contactSend">Send to my painters</button>
+  </form>
+  <p class="fine">The agreement for the job is between you and the painter. Your request stays open for 30 days, and you can withdraw it any time. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
+</section>
+
+<section class="screen" id="s-contractor" hidden>
+  <div class="bar"><button class="back" type="button" id="contractorBack">Back</button><span class="step">Contractor view</span></div>
+  <h1>Review this job</h1>
+  <div class="range" id="cPrice"></div>
+  <p class="sub" id="cRange"></p>
+  <h2>Your rates</h2>
+  <p class="sub" style="margin:0 0 12px">Each contractor sets their own prices. Changes are saved on this device and change the customer's price here.</p>
+  <div class="grid2" id="rates"></div>
+  <button class="btn text" id="resetRates" type="button">Reset to sample rates</button>
+  <h2>Job quantities</h2>
+  <div class="card" id="cQuant" style="margin-top:0"></div>
+  <h2>Job economics</h2>
+  <div class="card" id="cEcon" style="margin-top:0"></div>
+  <h2>Your response</h2>
+  <label class="field">Response<select id="responseType"><option value="accept">Accept for review</option><option value="counter">Counter price</option><option value="flag">Flag measurement</option></select></label>
+  <label class="field">Counter price ($)<input id="counter" type="number" inputmode="decimal" min="1"></label>
+  <label class="field">Notes<textarea id="notes" rows="3" placeholder="Explain any correction"></textarea></label>
+  <div class="stack">
+    <button class="btn" id="record" type="button">Record response</button>
+    <button class="btn plain" id="exportBtn" type="button">Export job file</button>
+  </div>
+  <p class="msg" id="response" aria-live="polite"></p>
+  <p class="fine">Responses stay in this browser session. No customer data is sent to any contractor. <a class="link" href="classic.html">Tester tools (old page)</a></p>
+</section>
+
+</main>
+<script src="estimate.js"></script>
+<script>
+'use strict';
+// ---------------------------------------------------------------------------
+// Paint Studio customer flow. One screen at a time:
+//   start -> photos -> working -> studio -> questions -> price   (+ contractor)
+// The AI calls, the outline format and the price maths are the same as V9;
+// this file only changes how the customer moves through them.
+// ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const AI_ORIGIN = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
+const MAX_PHOTOS = 4;
+const SWATCHES = [['Sage', '#b7c1a8'], ['Warm white', '#f4efe5'], ['Greige', '#c6bca9'], ['Blue', '#8fa6b5'], ['Forest', '#526b55'], ['Charcoal', '#444b51'], ['Clay', '#ba806c'], ['Sand', '#dfd0bc']];
+// Surface ids in the outline the server sends: 1-6 walls, 7 ceiling, 8 trim, 9 doors.
+const KEYS = ['', 'wall1', 'wall2', 'wall3', 'wall4', 'wall5', 'wall6', 'ceiling', 'trim', 'door'];
+const RATE_LABELS = { wall: 'Wall $/sq ft', ceil: 'Ceiling $/sq ft', baseboard: 'Baseboard $/ft', door: 'Door $/face', casing: 'Casing $/opening', wage: 'Painter day wage $', burden: 'Labor burden %', overhead: 'Overhead $/hr', margin: 'Target margin %', minimum: 'Minimum job $', patchSmall: 'Small hole patch $', patchMedium: 'Medium patch $', patchLarge: 'Large patch $', crack: 'Crack repair $', stain: 'Stain block $/spot', peel: 'Peeling area $' };
+const SIZES = { small: { L: 10, W: 10, H: 8, D: 1, V: 1, hint: '10 × 10 ft' }, medium: { L: 12, W: 14, H: 8, D: 2, V: 1, hint: '12 × 14 ft' }, large: { L: 16, W: 20, H: 8, D: 2, V: 2, hint: '16 × 20 ft' } };
+
+const state = {
+  photos: [],          // { data, w, h } uploads, downsized, ready to send
+  views: [],           // prepared photos with outlines, ready to recolor
+  view: 0,
+  surface: 'all',
+  before: false,
+  wallColorName: '',
+  busy: false,
+  sel: [],             // things tapped in the photo; Remove or Keep applies to all of them
+  match: { zip: '', painters: [], google: [], picked: [], limit: 3 },   // connecting with a local painter
+  scan: null,          // room scan from the photos: { status: 'pending' | 'done' | 'failed', data, off: Set of unticked findings }
+  marked: false,       // true while the picked wall (or ceiling, trim, doors) is outlined on the photo
+  toast: null,         // { text, undo } shown over the photo
+  editing: null,       // what the AI is doing to the photo right now, or null
+  answers: { scope: { walls: true, ceiling: false, trim: false, doors: false }, mover: 'me', buyer: 'painter', size: 'medium', exact: false, sizeTouched: false, sheen: 'Eggshell' },
+  rates: loadRates(),
+  job: null,
+  events: []
+};
+
+// ---------------------------------------------------------------- navigation
+const SCREENS = ['start', 'photos', 'working', 'studio', 'questions', 'price', 'zip', 'pick', 'contact', 'contractor'];
+const ready = () => state.views.length > 0;
+function allowed(name) {
+  if (state.busy) return 'working';
+  if (name === 'working') return ready() ? 'studio' : (state.photos.length ? 'photos' : 'start');
+  if (['studio', 'questions', 'price', 'zip', 'pick', 'contact'].includes(name) && !ready()) return state.photos.length ? 'photos' : 'start';
+  if (name === 'pick' && !state.match.zip) return 'zip';
+  if (name === 'contact' && !state.match.picked.length) return state.match.zip ? 'pick' : 'zip';
+  return SCREENS.includes(name) ? name : 'start';
+}
+function show(name) {
+  for (const s of SCREENS) $('s-' + s).hidden = s !== name;
+  window.scrollTo(0, 0);
+  if (name === 'photos') renderPhotos();
+  if (name === 'studio') renderStudio();
+  if (name === 'questions') renderQuestions();
+  if (name === 'price') renderPrice();
+  if (name === 'pick') renderPick();
+  if (name === 'contact') renderContact();
+  if (name === 'contractor') renderContractor();
+}
+function go(name, force, replace) {
+  const target = force ? name : allowed(name);
+  if (location.hash !== '#' + target) history[replace ? 'replaceState' : 'pushState'](null, '', '#' + target);
+  show(target);
+}
+function syncToAddress() {
+  const target = allowed(location.hash.slice(1) || 'start');
+  if (location.hash !== '#' + target) history.replaceState(null, '', '#' + target);
+  if ($('s-' + target).hidden) show(target);
+}
+window.addEventListener('popstate', syncToAddress);
+window.addEventListener('hashchange', syncToAddress);
+document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go)));
+try { const mine = localStorage.getItem('paintStudioRequest'); if (mine && /^[A-Za-z0-9_-]{20,64}$/.test(mine)) { $('myRequest').href = 'status.html#' + mine; $('myRequest').hidden = false; } } catch (err) { /* private browsing */ }
+
+// --------------------------------------------------------------------- start
+$('startBtn').onclick = () => {
+  if ($('token').value.trim().length < 24) { $('startMsg').textContent = 'Enter your access code to continue.'; $('token').focus(); return; }
+  $('startMsg').textContent = '';
+  go('photos');
+};
+
+// -------------------------------------------------------------------- photos
+const CORNERS = [[12, 52, '12,52 52,30 34,12'], [52, 52, '52,52 12,30 30,12'], [52, 12, '52,12 12,34 30,52'], [12, 12, '12,12 52,34 34,52']];
+async function addFiles(list) {
+  const files = Array.from(list || []);
+  let skipped = 0;
+  for (const file of files) {
+    if (state.photos.length >= MAX_PHOTOS) { skipped++; continue; }
+    if (!file.type.startsWith('image/')) { skipped++; continue; }
+    const url = URL.createObjectURL(file), img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); skipped++; continue; }
+    // Downsize once here; this copy is what gets shown, sent and compared against.
+    const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    if (Math.min(c.width, c.height) < 128) { skipped++; continue; }
+    state.photos.push({ data: c.toDataURL('image/jpeg', 0.92), w: c.width, h: c.height });
+  }
+  $('photoMsg').textContent = skipped ? (state.photos.length >= MAX_PHOTOS ? 'Four photos is the most for one room.' : 'One file could not be used. Try a JPEG or PNG photo.') : '';
+  renderPhotos();
+}
+function renderPhotos() {
+  const n = state.photos.length, corner = CORNERS[Math.min(n, 3)];
+  $('mapDot').setAttribute('cx', corner[0]); $('mapDot').setAttribute('cy', corner[1]); $('mapCone').setAttribute('points', corner[2]);
+  $('mapSvg').setAttribute('aria-label', 'Room seen from above. Stand in the marked corner and aim at the opposite corner.');
+  $('tipTitle').textContent = n === 0 ? 'Stand as close to a corner as you can' : n < MAX_PHOTOS ? 'Now the next corner' : 'That covers the room';
+  $('tipBody').textContent = n === 0 ? 'Bed or dresser in the way? Get as close as you can. Furniture in the shot is fine. Fit in the ceiling line and the floor.'
+    : n < MAX_PHOTOS ? 'One photo is enough to start. Four shows every wall.' : 'Tap Get my room ready.';
+  const slots = $('slots'); slots.replaceChildren();
+  for (let i = 0; i < MAX_PHOTOS; i++) {
+    const d = document.createElement('div');
+    if (i < n) {
+      d.className = 'slot full';
+      const im = document.createElement('img'); im.src = state.photos[i].data; im.alt = 'Photo ' + (i + 1);
+      const x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', 'Remove photo ' + (i + 1));
+      const mark = document.createElement('span'); mark.textContent = '×'; x.append(mark);
+      x.onclick = () => { state.photos.splice(i, 1); renderPhotos(); };
+      d.append(im, x);
+    } else { d.className = 'slot' + (i === n ? ' next' : ''); d.textContent = String(i + 1); }
+    slots.append(d);
+  }
+  $('analyzeBtn').disabled = !n || !$('consent').checked;
+  $('analyzeBtn').textContent = n > 1 ? 'Get my room ready · ' + n + ' photos' : 'Get my room ready';
+}
+$('camera').onchange = (e) => { addFiles(e.target.files).then(() => { e.target.value = ''; }); };
+$('library').onchange = (e) => { addFiles(e.target.files).then(() => { e.target.value = ''; }); };
+$('consent').onchange = renderPhotos;
+$('analyzeBtn').onclick = analyze;
+
+// ------------------------------------------------------------------- AI work
+async function api(kind, photo, extra) {
+  const res = await fetch(AI_ORIGIN + '/api/' + kind, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + $('token').value.trim() },
+    body: JSON.stringify(Object.assign({ photo, consent: true }, extra || {})),
+    signal: AbortSignal.timeout(205000)
+  });
+  let d = {};
+  try { d = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = Error(d.error || 'Processing failed'); err.status = res.status; throw err; }
+  return d;
+}
+function decodeData(src) {
+  if (typeof src !== 'string' || !/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(src)) throw Error('Invalid image');
+  const im = new Image(); im.src = src; return im.decode().then(() => im);
+}
+function friendly(message) {
+  if (/no usable wall mask|wall coverage|missing segmentation masks/i.test(message)) return 'The AI could not find the walls in this photo. Try one that shows more wall, with the ceiling line and the floor in view.';
+  if (/daily usage limit/i.test(message)) return 'Today\'s limit of AI calls for this preview is used up. It resets at midnight UTC.';
+  if (/another beta request is active/i.test(message)) return 'Another room is still being prepared. Give it a minute and try again.';
+  if (/timed? ?out|aborted|timeout/i.test(message)) return 'That took too long and was stopped. Try again.';
+  if (/failed to fetch|networkerror|load failed/i.test(message)) return 'Could not reach the server. Check your connection and try again.';
+  return message;
+}
+function workStep(i, total, step) {
+  // step 0 touch-up, 1 finding surfaces, 2 cleaning edges, 3 photo done
+  $('workCount').textContent = total > 1 ? 'Photo ' + (i + 1) + ' of ' + total : 'Step 1 of 4';
+  $('workImg').src = state.photos[i].data;
+  [...$('workSteps').children].forEach((li, k) => { li.className = step > k ? 'done' : step === k ? 'on' : ''; });
+  $('workBar').style.width = Math.round(100 * (i + Math.min(step, 3) / 3) / total) + '%';
+}
+function workEnd(title, sub, notes, buttons, reset) {
+  if (reset) { [...$('workSteps').children].forEach((li) => { li.className = ''; }); $('workBar').style.width = '0%'; }
+  $('workTitle').textContent = title; $('workSub').textContent = sub;
+  $('workNotes').replaceChildren(...notes.map((t) => { const p = document.createElement('p'); p.textContent = t; return p; }));
+  for (const id of ['workNext', 'workRetry', 'workBack']) $(id).hidden = !buttons.includes(id);
+}
+async function analyze() {
+  if (state.busy || !state.photos.length) return;
+  if (!$('consent').checked) { $('photoMsg').textContent = 'Please tick the box to agree before we send your photos.'; return; }
+  if ($('token').value.trim().length < 24) { go('start'); $('startMsg').textContent = 'Enter your access code to continue.'; return; }
+  const total = state.photos.length, notes = [], failures = [], views = [];
+  let denied = false;
+  workEnd('Getting your room ready', 'About a minute per photo. After this, colors switch instantly.', [], []);
+  go('working', true); state.busy = true;
+  try {
+    for (let i = 0; i < total && !denied; i++) {
+      const original = state.photos[i].data;
+      let enhanced = original;
+      workStep(i, total, 0);
+      try {
+        const edit = await api('retouch', original);
+        const [a, b] = await Promise.all([decodeData(original), decodeData(edit.preview)]);
+        if (Math.abs((a.width / a.height) / (b.width / b.height) - 1) <= 0.08) enhanced = edit.preview;
+        else notes.push('Photo ' + (i + 1) + ': the touch-up came back a different shape, so your original photo was used.');
+      } catch (e) {
+        if (e.status === 401) { denied = true; break; }
+        notes.push('Photo ' + (i + 1) + ': touch-up skipped, your original photo was used. ' + friendly(e.message));
+      }
+      workStep(i, total, 1);
+      try {
+        const data = await api('segment', enhanced);
+        workStep(i, total, 2);
+        const v = await prepareView({ photo: data.photo, mask: data.mask, soft: data.mask_format === 2, labels: data.labels, object_map: data.object_map, objects: data.objects });
+        v.original = original; v.applied = new Set(); v.paint = {}; v.kept = new Set(); v.changes = 0; v.undo = null;
+        for (const w of data.warnings || []) notes.push('Photo ' + (i + 1) + ': ' + w);
+        views.push(v);
+      } catch (e) {
+        if (e.status === 401) { denied = true; break; }
+        failures.push('Photo ' + (i + 1) + ': ' + friendly(e.message));
+      }
+      workStep(i, total, 3);
+    }
+  } finally { state.busy = false; }
+  if (denied) { workEnd('That access code was not accepted', 'Check the code and try again. Nothing was sent for processing.', [], ['workBack'], true); $('workBack').textContent = 'Back to start'; $('workBack').onclick = () => go('start'); return; }
+  $('workBack').textContent = 'Back to photos'; $('workBack').onclick = () => go('photos');
+  if (!views.length) { workEnd('We could not prepare that room', 'Nothing was changed. You can try again or pick different photos.', failures, ['workRetry', 'workBack'], true); return; }
+  state.views = views; state.view = 0; state.surface = 'all'; state.before = false; state.wallColorName = ''; state.sel = []; state.marked = false; state.toast = null;
+  startScan();                                  // sizes the room up in the background while colors are tried
+  const all = notes.concat(failures);
+  if (!all.length) { go('studio', false, true); return; }
+  workEnd(views.length === total ? 'Your room is ready' : views.length + ' of ' + total + ' photos are ready', 'A few things to know before you look:', all, ['workNext']);
+}
+$('workNext').onclick = () => go('studio', false, true);
+$('workRetry').onclick = analyze;
+
+// ----------------------------------------------------- outlines and recolor
+const linear = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
+// Outline formats. 1: red = surface id, edges softened here. 2 (soft): green = how much of the
+// pixel is paintable, blue = a second surface sharing the pixel (high 4 bits) and the first
+// surface's share of it (low 4 bits), so edges and seams blend cleanly.
+async function prepareView(entry) {
+  const [im, mask] = await Promise.all([decodeData(entry.photo), decodeData(entry.mask)]);
+  if (im.width !== mask.width || im.height !== mask.height || im.width * im.height > 3000000) throw Error('The outline did not match the photo');
+  const scale = Math.min(1, 1280 / Math.max(im.width, im.height));
+  const w = Math.round(im.width * scale), h = Math.round(im.height * scale), c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(im, 0, 0, w, h);
+  const base = x.getImageData(0, 0, w, h);
+  x.imageSmoothingEnabled = false; x.drawImage(mask, 0, 0, w, h);
+  const soft = !!entry.soft, mp = x.getImageData(0, 0, w, h).data, n = w * h;
+  const ids = new Uint8Array(n), lum = new Float32Array(n), alpha = new Uint8Array(n), present = new Uint8Array(10);
+  const sec = soft ? new Uint8Array(n) : null, mix = soft ? new Uint8Array(n) : null, shade2 = soft ? new Uint8Array(n) : null, samples = [[], [], [], []];
+  for (let p = 0; p < n; p++) {
+    const k = p * 4, id = mp[k] <= 9 ? mp[k] : 0;
+    ids[p] = id; present[id] = 1;
+    lum[p] = 0.2126 * linear[base.data[k]] + 0.7152 * linear[base.data[k + 1]] + 0.0722 * linear[base.data[k + 2]];
+    if (soft && id) { alpha[p] = mp[k + 1]; const s2 = mp[k + 2] >> 4; if (s2 >= 1 && s2 <= 9 && s2 !== id) { sec[p] = s2; mix[p] = mp[k + 2] & 15; } }
+    const g = id >= 1 && id <= 6 ? 0 : id === 7 ? 1 : id === 8 ? 2 : id === 9 ? 3 : -1;
+    if (g >= 0 && p % 13 === 0 && (!soft || alpha[p] > 250)) samples[g].push(lum[p]);
+  }
+  // Brightness of each pixel relative to its surface's typical brightness, so shading carries over to the new color.
+  const refs = samples.map((s) => { s.sort((a, b) => a - b); return Math.max(0.08, s[Math.floor(s.length * 0.65)] || 0.5); });
+  const toShade = (l, id) => Math.round(Math.min(2.5, Math.max(0.05, l / (refs[id <= 6 ? 0 : id - 6] || 0.5))) / 2.5 * 255);
+  const shade = new Uint8Array(n);
+  for (let p = 0; p < n; p++) { shade[p] = toShade(lum[p], ids[p]); if (soft && sec[p]) shade2[p] = toShade(lum[p], sec[p]); }
+  if (!soft) for (let y = 0; y < h; y++) for (let x0 = 0; x0 < w; x0++) {
+    const p = y * w + x0, id = ids[p]; if (!id) continue;
+    let same = 4, total = 4;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if ((!dx && !dy) || x0 + dx < 0 || x0 + dx >= w || y + dy < 0 || y + dy >= h) continue;
+      const weight = dx && dy ? 1 : 2; total += weight; if (ids[p + dy * w + dx] === id) same += weight;
+    }
+    alpha[p] = Math.round(255 * same / total);
+  }
+  // Which removable object, if any, each pixel belongs to (for tap-to-remove).
+  let objIds = null;
+  if (entry.object_map) {
+    const om = await decodeData(entry.object_map);
+    x.drawImage(om, 0, 0, w, h);
+    const od = x.getImageData(0, 0, w, h).data; objIds = new Uint8Array(n);
+    for (let p = 0; p < n; p++) objIds[p] = od[p * 4];
+  }
+  return { soft, present, photo: entry.photo, labelsData: entry.labels || null, objectMapData: entry.object_map || null, objects: (entry.objects || []).map((o) => ({ id: o.id, kind: o.kind, name: o.name, box: Array.isArray(o.box) ? o.box.slice(0, 4).map(Number) : null })), objIds, w, h, base, ids, shade, alpha, sec, mix, shade2, buffer: new ImageData(w, h) };
+}
+function paintInto(v, ctx) {
+  const { base, ids, shade, alpha, sec, mix, shade2, w, h, buffer } = v, d = buffer.data, src = base.data;
+  d.set(src);
+  // One lookup table per painted surface: the paint color at every brightness the surface has.
+  const lut = KEYS.map((key, id) => {
+    const hex = v.paint[key];
+    if (!id || !hex || !v.applied.has(id)) return null;
+    const rgb = [1, 3, 5].map((j) => linear[parseInt(hex.slice(j, j + 2), 16)]), t = new Uint8ClampedArray(768);
+    for (let q = 0; q < 256; q++) for (let j = 0; j < 3; j++) t[q * 3 + j] = 255 * Math.pow(Math.min(1, rgb[j] * q / 255 * 2.5), 1 / 2.2);
+    return t;
+  });
+  for (let p = 0, n = w * h; p < n; p++) {
+    const id = ids[p]; if (!id) continue;
+    const t = lut[id], s2 = sec ? sec[p] : 0, t2 = s2 ? lut[s2] : null; if (!t && !t2) continue;
+    const k = p * 4, a = alpha[p] / 255, q = shade[p] * 3;
+    let r = src[k], g = src[k + 1], b = src[k + 2];
+    if (s2) {
+      const f = 0.5 + mix[p] / 30, q2 = shade2[p] * 3;
+      const r1 = t ? t[q] : r, g1 = t ? t[q + 1] : g, b1 = t ? t[q + 2] : b, r2 = t2 ? t2[q2] : r, g2 = t2 ? t2[q2 + 1] : g, b2 = t2 ? t2[q2 + 2] : b;
+      r = r1 * f + r2 * (1 - f); g = g1 * f + g2 * (1 - f); b = b1 * f + b2 * (1 - f);
+    } else { r = t[q]; g = t[q + 1]; b = t[q + 2]; }
+    d[k] = src[k] + (r - src[k]) * a; d[k + 1] = src[k + 1] + (g - src[k + 1]) * a; d[k + 2] = src[k + 2] + (b - src[k + 2]) * a;
+  }
+  ctx.putImageData(buffer, 0, 0);
+}
+
+// -------------------------------------------------------------------- studio
+const canvas = $('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+let drawPending = false;
+function draw() {
+  if (drawPending) return; drawPending = true;
+  requestAnimationFrame(() => {
+    drawPending = false;
+    const v = state.views[state.view]; if (!v) return;
+    if (canvas.width !== v.w) canvas.width = v.w;
+    if (canvas.height !== v.h) canvas.height = v.h;
+    paintInto(v, ctx);
+  });
+}
+function wallNames(v) {
+  const found = [1, 2, 3, 4, 5, 6].filter((id) => v.present[id]);
+  const names = found.length === 1 ? ['Wall'] : found.length === 2 ? ['Left wall', 'Right wall'] : found.length === 3 ? ['Left wall', 'Middle wall', 'Right wall'] : found.map((_, j) => 'Wall ' + (j + 1) + ' from the left');
+  return found.map((id, j) => [KEYS[id], names[j]]);
+}
+function surfaceList(v) {
+  const list = [['all', 'All walls']].concat(wallNames(v).length > 1 ? wallNames(v) : []);
+  if (v.present[7]) list.push(['ceiling', 'Ceiling']);
+  if (v.present[8]) list.push(['trim', 'Trim']);
+  if (v.present[9]) list.push(['door', 'Doors']);
+  return list;
+}
+function currentColor(v) {
+  if (state.surface === 'all') { const ids = [1, 2, 3, 4, 5, 6].filter((id) => v.present[id]); const first = v.applied.has(ids[0]) ? v.paint[KEYS[ids[0]]] : null; return ids.every((id) => v.applied.has(id) && v.paint[KEYS[id]] === first) ? first : null; }
+  const id = KEYS.indexOf(state.surface); return v.applied.has(id) ? v.paint[state.surface] : null;
+}
+function setColor(hex, name) {
+  const v = state.views[state.view]; if (!v) return;
+  const key = state.surface;
+  if (key === 'all') {
+    for (const a of state.views) for (let id = 1; id <= 6; id++) { a.applied.add(id); a.paint[KEYS[id]] = hex; }
+    state.wallColorName = name || 'a custom color';
+  } else if (/^wall/.test(key)) {            // one wall: this photo only, wall numbers differ between photos
+    v.applied.add(KEYS.indexOf(key)); v.paint[key] = hex;
+    state.wallColorName = '';
+  } else {                                    // ceiling, trim and doors are the same in every photo
+    for (const a of state.views) { a.applied.add(KEYS.indexOf(key)); a.paint[key] = hex; }
+  }
+  state.before = false; state.toast = null; state.marked = false;
+  renderStudio();
+}
+function renderStudio() {
+  const v = state.views[state.view]; if (!v) return;
+  const list = surfaceList(v);
+  if (!list.some((s) => s[0] === state.surface)) { state.surface = 'all'; state.marked = false; }
+  $('beforeBtn').setAttribute('aria-pressed', String(state.before));
+  $('beforeImg').hidden = !state.before; if (state.before) $('beforeImg').src = v.original;
+  const thumbs = $('thumbs'); thumbs.hidden = state.views.length < 2; thumbs.replaceChildren();
+  if (state.views.length > 1) state.views.forEach((a, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'thumb'; b.setAttribute('aria-pressed', String(i === state.view)); b.setAttribute('aria-label', 'Photo ' + (i + 1));
+    const im = document.createElement('img'); im.src = a.original; im.alt = ''; b.append(im);
+    b.onclick = () => { if (state.editing) return; state.view = i; state.before = false; state.sel = []; state.marked = false; state.toast = null; renderStudio(); };
+    thumbs.append(b);
+  });
+  const surfaces = $('surfaces'); surfaces.replaceChildren();
+  for (const [key, label] of list) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.setAttribute('aria-pressed', String(key === state.surface));
+    b.onclick = () => { state.surface = key; state.marked = true; state.sel = []; state.before = false; renderStudio(); };
+    surfaces.append(b);
+  }
+  const active = currentColor(v), sw = $('swatches'); sw.replaceChildren();
+  for (const [name, hex] of SWATCHES) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw'; b.setAttribute('aria-pressed', String(active === hex));
+    const chip = document.createElement('i'); chip.style.background = hex; b.append(chip, name);
+    b.onclick = () => setColor(hex, name);
+    sw.append(b);
+  }
+  const custom = document.createElement('label'); custom.className = 'sw'; custom.dataset.on = String(!!active && !SWATCHES.some((s) => s[1] === active));
+  const plus = document.createElement('i'); plus.textContent = '+'; if (active && !SWATCHES.some((s) => s[1] === active)) { plus.style.background = active; plus.textContent = ''; }
+  const pick = document.createElement('input'); pick.type = 'color'; pick.className = 'vh'; pick.value = active || '#b7c1a8'; pick.setAttribute('aria-label', 'Custom color');
+  pick.oninput = (e) => setColor(e.target.value, '');
+  custom.append(plus, 'Custom', pick); sw.append(custom);
+  const painted = state.views.some((a) => a.applied.size);
+  const picked = (list.find((s) => s[0] === state.surface) || list[0])[1], label = picked.toLowerCase();
+  $('studioHint').textContent = state.before ? 'This is your original photo.' : state.marked && !state.sel.length ? picked + ' selected. Now pick a color.' : painted ? 'Painting: ' + label + '. Pick another color any time.' : 'Pick a color to see it on your walls.';
+  renderChanges(v);
+  draw();
+}
+$('beforeBtn').onclick = () => { if (state.editing) return; state.before = !state.before; state.sel = []; renderStudio(); };
+canvas.addEventListener('click', (e) => {
+  const v = state.views[state.view]; if (!v || state.before) return;
+  const box = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - box.left) / box.width * v.w), y = Math.floor((e.clientY - box.top) / box.height * v.h);
+  if (x < 0 || y < 0 || x >= v.w || y >= v.h) return;
+  if (state.editing) return;
+  const thing = v.objIds ? v.objIds[y * v.w + x] : 0;
+  if (thing && canChange(v) && v.objects.some((o) => o.id === thing)) {
+    // Tapping a thing adds it to the selection; tapping it again takes it back out.
+    const at = state.sel.indexOf(thing);
+    if (at >= 0) state.sel.splice(at, 1); else state.sel.push(thing);
+    state.marked = false; state.toast = null; renderStudio(); return;
+  }
+  if (state.sel.length) return;               // a stray tap must not lose the selection; the X on the bar clears it
+  const id = v.ids[y * v.w + x];
+  if (!id) return;
+  const key = KEYS[id];
+  // With a single wall there is no "just that one" to pick, so it stays on All walls.
+  state.surface = /^wall/.test(key) && wallNames(v).length < 2 ? 'all' : key;
+  state.marked = true;                        // outlined until another one is tapped or a color is chosen
+  renderStudio();
+});
+
+// ------------------------------------------------------ changes to the photo
+// Tap a thing, use a suggestion, or type. Each removal is one AI edit of that area only.
+const MAX_CHANGES = 3;
+const KIND_TEXT = {
+  blinds: ['Remove blinds', 'Removing the blinds', 'Blinds removed', 'The blinds'],
+  curtain: ['Remove curtains', 'Removing the curtains', 'Curtains removed', 'The curtains'],
+  furniture: ['Clear the furniture', 'Clearing the furniture', 'Furniture cleared', 'The furniture'],
+  art: ['Remove pictures', 'Removing the pictures', 'Pictures removed', 'The pictures'],
+  tv: ['Remove the TV', 'Removing the TV', 'TV removed', 'The TV']
+};
+const KIND_WORDS = [
+  ['blinds', /\b(blinds?|shades?|shutters?)\b/],
+  ['curtain', /\b(curtains?|drapes?|drapery)\b/],
+  ['art', /\b(paintings?|pictures?|art|artwork|frames?|posters?|photos?)\b/],
+  ['tv', /\b(tvs?|televisions?|flat ?screens?)\b/],
+  ['furniture', /\b(furniture|sofa|couch|chairs?|tables?|beds?|dresser|desk|cabinet|shelf|shelves|bookcase|nightstand|ottoman|recliner|loveseat|sectional|bench|stool)\b/]
+];
+// Furniture is taken out by having the AI redraw the whole photo, which takes longer than a patch.
+const SLOW = 'The whole photo is redrawn, so this takes about a minute';
+const slowFor = (kinds, text) => kinds.includes('furniture') ? text + '. ' + SLOW : text;
+const canChange = (v) => !!(v && v.labelsData && v.objectMapData);
+const changesLeft = (v) => Math.max(0, MAX_CHANGES - (v.changes || 0));
+const say = (text, undo) => { state.toast = text ? { text, undo: !!undo } : null; };
+
+async function applyEdit(extra, busyText, doneText) {
+  const i = state.view, v = state.views[i];
+  if (!canChange(v) || state.editing) return false;
+  if (!changesLeft(v)) { say('No changes left on this photo.'); renderStudio(); return false; }
+  state.editing = busyText; state.sel = []; state.before = false; say(''); renderStudio();
+  try {
+    const kinds = Object.fromEntries(v.objects.map((o) => [o.id, o.kind]));
+    const e = await api('edit', v.photo, Object.assign({ labels: v.labelsData, object_map: v.objectMapData, kinds }, extra));
+    const gone = new Set(e.removed || []);
+    // After a whole-photo redraw the server sends a fresh list of things; after a patch, the old list minus what went.
+    const fresh = Array.isArray(e.objects);
+    const objects = fresh ? e.objects : v.objects.filter((o) => !gone.has(o.id));
+    const next = await prepareView({ photo: e.photo, mask: e.mask, soft: e.mask_format === 2, labels: e.labels, object_map: e.object_map, objects });
+    // Colors already chosen carry over; the earlier picture is kept for Undo.
+    let kept = new Set([...v.kept].filter((id) => !gone.has(id))), applied = v.applied, paint = v.paint;
+    if (fresh) {
+      // Things marked Keep are matched to the fresh list by kind and place.
+      const overlap = (a, b) => { if (!a || !b) return 0; const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); if (w <= 0 || h <= 0) return 0; const both = w * h; return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both); };
+      const wasKept = v.objects.filter((o) => v.kept.has(o.id) && !gone.has(o.id));
+      kept = new Set(objects.filter((o) => wasKept.some((k) => k.kind === o.kind && overlap(k.box, o.box) > 0.4)).map((o) => o.id));
+      ({ applied, paint } = carryPaint(v, e.same_walls || {}));
+      if (/^wall/.test(state.surface)) state.surface = 'all';
+    }
+    Object.assign(next, { original: v.original, applied, paint, kept, changes: (v.changes || 0) + 1, undo: v, emptied: v.emptied || !!extra.empty });
+    state.views[i] = next;
+    say(doneText + (e.warnings && e.warnings.length ? '. ' + e.warnings[0] : ''), true);
+    return true;
+  } catch (err) {
+    say(err.status === 401 ? 'That access code was not accepted.' : friendly(err.message));
+    return false;
+  } finally { state.editing = null; renderStudio(); }
+}
+// The walls are found afresh after a whole-photo redraw and can be numbered differently
+// (a wall that was hidden may appear). Paint stays with the wall it was on; when every wall
+// had the same color, walls that are new get it too.
+function carryPaint(v, same) {
+  const applied = new Set([...v.applied].filter((id) => id > 6)), paint = {};
+  for (const key of ['ceiling', 'trim', 'door']) if (key in v.paint) paint[key] = v.paint[key];
+  const had = [1, 2, 3, 4, 5, 6].filter((id) => v.present[id]);
+  const colors = had.map((id) => v.applied.has(id) ? v.paint[KEYS[id]] : null);
+  const one = colors.length && colors[0] && colors.every((c) => c === colors[0]) ? colors[0] : null;
+  for (let id = 1; id <= 6; id++) {
+    const from = same[id], hex = from && v.applied.has(from) ? v.paint[KEYS[from]] : one;
+    if (hex) { applied.add(id); paint[KEYS[id]] = hex; }
+  }
+  return { applied, paint };
+}
+function removeKind(kind) {
+  const v = state.views[state.view], ids = v.objects.filter((o) => o.kind === kind && !v.kept.has(o.id)).map((o) => o.id);
+  if (!ids.length) { say('Nothing like that is left to remove.'); renderStudio(); return Promise.resolve(false); }
+  return applyEdit({ remove: ids }, slowFor([kind], KIND_TEXT[kind][1]), KIND_TEXT[kind][2]);
+}
+// Everything movable goes. If something is marked Keep, only the furniture that is not kept goes.
+function emptyRoom() {
+  const v = state.views[state.view];
+  if (v.objects.some((o) => v.kept.has(o.id))) return removeKind('furniture');
+  return applyEdit({ empty: true }, 'Emptying the room. ' + SLOW, 'Room emptied');
+}
+function removeOne(id) {
+  const o = state.views[state.view].objects.find((x) => x.id === id); if (!o) return;
+  const name = o.kind === 'tv' ? 'TV' : o.name.toLowerCase();
+  // Furniture comes out together with whatever is sitting on it; the highlight shows both.
+  return applyEdit({ remove: [id] }, slowFor([o.kind], 'Removing the ' + name), o.name + ' removed');
+}
+// Everything selected goes in one AI edit, so it costs one change however many things it is.
+function removeSelected() {
+  const v = state.views[state.view], picked = v.objects.filter((o) => state.sel.includes(o.id));
+  if (!picked.length) return;
+  if (picked.length === 1) return removeOne(picked[0].id);
+  return applyEdit({ remove: picked.map((o) => o.id) }, slowFor(picked.map((o) => o.kind), 'Removing ' + picked.length + ' things'), picked.length + ' things removed');
+}
+function undoChange() {
+  const i = state.view, v = state.views[i]; if (!v || !v.undo || state.editing) return;
+  const back = v.undo; back.changes = v.changes;        // the AI edit was still used, so it still counts
+  state.views[i] = back; state.sel = []; say('Put back.'); renderStudio();
+}
+function parseAsk(text) {
+  const t = (' ' + text.toLowerCase() + ' ').replace(/[^a-z ,.;'\-]/g, ' ').replace(/\b(from|in|on|off|of) (the|this|my|that) (photo|picture|image|room|wall|window)s?\b/g, ' ');
+  const actions = []; let verb = null;
+  for (const clause of t.split(/,|;|\.|\band\b|\bthen\b|\bbut\b|\balso\b/).map((c) => c.trim()).filter(Boolean)) {
+    if (/\b(keep|leave|stays?|don'?t (remove|touch|change)|do not (remove|touch|change))\b/.test(clause)) verb = 'keep';
+    else if (/\b(remove|clear|take (out|away|down|off)|get rid|delete|erase|hide|lose|without|no)\b/.test(clause)) verb = 'remove';
+    if (!verb) continue;
+    const noun = clause.replace(/\b(please|can|could|would|you|i|we|want|like|to|i'd|keep|leave|don'?t|do|not|remove|touch|change|clear|take|out|away|down|off|get|rid|of|delete|erase|hide|lose|no|without|stays?|the|that|those|these|this|my|our|all|any|a|an|it|them|just|only|there|here|up|or|some)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const kind = (KIND_WORDS.find((k) => k[1].test(clause)) || [])[0] || null;
+    actions.push({ verb, kind, noun });
+  }
+  return actions;
+}
+async function ask(text) {
+  if (!canChange(state.views[state.view]) || state.editing) return;
+  if (/\b(empty|clear)( out)? (the |this |my )?(whole |entire )?room\b|\b(remove|clear|take out) (everything|it all|all of it)\b/i.test(text)) { await emptyRoom(); return; }
+  const actions = parseAsk(text);
+  if (!actions.length) { say('Try: remove the blinds, or keep the pictures.'); renderStudio(); return; }
+  for (const a of actions) {
+    const v = state.views[state.view], ofKind = a.kind ? v.objects.filter((o) => o.kind === a.kind) : [];
+    if (a.verb === 'keep') {
+      if (ofKind.length) { ofKind.forEach((o) => v.kept.add(o.id)); say(KIND_TEXT[a.kind][3] + ' will stay.'); }
+      else say(a.noun ? 'I did not find that in this photo.' : 'Tap the thing in the photo to keep it.');
+      continue;
+    }
+    let ok = false;
+    const open = ofKind.filter((o) => !v.kept.has(o.id));
+    // "the couch" means that one piece, not all the furniture; "the picture" is unclear when there are several.
+    const oneOfSeveral = a.kind === 'art' && /^(picture|painting|frame|poster|photo)$/.test(a.noun) && open.length > 1;
+    const named = a.kind === 'furniture' && a.noun && a.noun !== 'furniture';
+    if (ofKind.length && !open.length) say('Those are marked to keep. Tap one to change that.');
+    else if (oneOfSeveral) say('There are ' + open.length + ' pictures. Tap the one you mean, or say remove the pictures.');
+    else if (open.length && !named) ok = await removeKind(a.kind);
+    else if (a.noun.length >= 2) { const shown = /^tvs?$/.test(a.noun) ? 'TV' : a.noun; ok = await applyEdit({ find: a.noun }, 'Looking for the ' + shown, 'Removed the ' + shown); }
+    else say('Tap the thing in the photo, or name it.');
+    if (!ok) break;
+  }
+  renderStudio();
+}
+let hlShown = null;                            // what the layer over the photo shows now, so it is only redrawn on a change
+function highlight(v, ids) {
+  const hl = $('hl'); hl.hidden = !ids.length; if (!ids.length) { hlShown = null; return; }
+  const what = 'things' + ids.slice().sort((a, b) => a - b).join(',');
+  if (hlShown && hlShown.v === v && hlShown.what === what) return;
+  hlShown = { v, what };
+  hl.width = v.w; hl.height = v.h;
+  const on = new Uint8Array(256); ids.forEach((id) => { on[id] = 1; });
+  const im = new ImageData(v.w, v.h), d = im.data;
+  for (let p = 0, n = v.w * v.h; p < n; p++) if (on[v.objIds[p]]) { const k = p * 4; d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 95; }
+  hl.getContext('2d').putImageData(im, 0, 0);
+}
+// Groups of touching pixels with the given value that are smaller than `limit` are flipped,
+// which fills small holes (outlets, switch plates) or drops stray specks. Groups that reach
+// the edge of the photo are left alone when `keepEdge` is set.
+function flipSmall(mask, w, h, value, limit, keepEdge) {
+  const n = w * h, seen = new Uint8Array(n), stack = new Int32Array(n);
+  for (let start = 0; start < n; start++) {
+    if (seen[start] || mask[start] !== value) continue;
+    let top = 0, count = 0, edge = false; stack[top++] = start; seen[start] = 1;
+    while (top > count) {
+      const p = stack[count++], x = p % w;
+      if (x === 0 || x === w - 1 || p < w || p >= n - w) edge = true;
+      if (x > 0 && !seen[p - 1] && mask[p - 1] === value) { seen[p - 1] = 1; stack[top++] = p - 1; }
+      if (x < w - 1 && !seen[p + 1] && mask[p + 1] === value) { seen[p + 1] = 1; stack[top++] = p + 1; }
+      if (p >= w && !seen[p - w] && mask[p - w] === value) { seen[p - w] = 1; stack[top++] = p - w; }
+      if (p < n - w && !seen[p + w] && mask[p + w] === value) { seen[p + w] = 1; stack[top++] = p + w; }
+    }
+    if (count < limit && !(keepEdge && edge)) for (let k = 0; k < count; k++) mask[stack[k]] = 1 - value;
+  }
+}
+// Draws a border just inside the picked surface: a white line with a thin dark edge on each
+// side, so it shows on light and dark walls alike. Nothing is drawn over the middle of the wall.
+function outlineSurface(v) {
+  const hl = $('hl'), key = state.surface;
+  const want = new Uint8Array(10);
+  if (key === 'all') { for (let id = 1; id <= 6; id++) want[id] = 1; } else want[KEYS.indexOf(key)] = 1;
+  const shownWidth = canvas.getBoundingClientRect().width || 390;
+  const unit = Math.max(1, v.w / shownWidth);                  // photo pixels per screen pixel
+  const what = 'surface' + key + ':' + Math.round(unit * 4);
+  hl.hidden = false;
+  if (hlShown && hlShown.v === v && hlShown.what === what) return;
+  hlShown = { v, what };
+  const w = v.w, h = v.h, n = w * h, mask = new Uint8Array(n);
+  for (let p = 0; p < n; p++) mask[p] = want[v.ids[p]];
+  flipSmall(mask, w, h, 0, Math.round(n * 0.0025), true);      // small holes inside the surface
+  flipSmall(mask, w, h, 1, Math.round(n * 0.0003), false);     // stray specks of it
+  // distance from each pixel of the surface to its edge, in thirds of a pixel
+  const far = 60000, d = new Uint16Array(n);
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
+    if (!mask[p]) continue;
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { d[p] = 3; continue; }
+    let m = far;
+    if (d[p - 1] + 3 < m) m = d[p - 1] + 3;
+    if (d[p - w] + 3 < m) m = d[p - w] + 3;
+    if (d[p - w - 1] + 4 < m) m = d[p - w - 1] + 4;
+    if (d[p - w + 1] + 4 < m) m = d[p - w + 1] + 4;
+    d[p] = m;
+  }
+  for (let y = h - 2, p; y > 0; y--) for (let x = w - 2; x > 0; x--) {
+    p = y * w + x; if (!mask[p]) continue;
+    let m = d[p];
+    if (d[p + 1] + 3 < m) m = d[p + 1] + 3;
+    if (d[p + w] + 3 < m) m = d[p + w] + 3;
+    if (d[p + w + 1] + 4 < m) m = d[p + w + 1] + 4;
+    if (d[p + w - 1] + 4 < m) m = d[p + w - 1] + 4;
+    d[p] = m;
+  }
+  const dark = 1 * unit, white = 2.5 * unit, total = dark * 2 + white;   // widths on screen: 1, 2.5 and 1
+  const clamp = (t) => t < 0 ? 0 : t > 1 ? 1 : t;
+  hl.width = w; hl.height = h;
+  const im = new ImageData(w, h), px = im.data;
+  for (let p = 0; p < n; p++) {
+    if (!mask[p]) continue;
+    const t = d[p] / 3 - 0.5; if (t > total + 1) continue;
+    const light = clamp(t - dark + 0.5) * clamp(dark + white - t + 0.5), edge = clamp(total - t + 0.5), k = p * 4;
+    px[k] = 29 + 226 * light; px[k + 1] = 42 + 213 * light; px[k + 2] = 38 + 217 * light;
+    px[k + 3] = 255 * edge * (0.62 + 0.36 * light);
+  }
+  hl.getContext('2d').putImageData(im, 0, 0);
+}
+function renderChanges(v) {
+  const ok = canChange(v), busy = !!state.editing;
+  $('ask').hidden = !ok;
+  const picked = ok && !busy && !state.before ? v.objects.filter((o) => state.sel.includes(o.id)) : [];
+  $('tapNote').textContent = picked.length ? 'Tap more things to remove them together.' : ok ? 'Tap a wall to paint it, or a thing to remove it.' : 'Tap a wall in the photo to paint just that one.';
+  if (ok) {
+    const ideas = $('ideas'); ideas.replaceChildren();
+    if (!v.emptied) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'idea'; b.textContent = 'Empty the room'; b.disabled = busy || !changesLeft(v);
+      b.onclick = emptyRoom;
+      ideas.append(b);
+    }
+    for (const kind of Object.keys(KIND_TEXT)) {
+      if (kind === 'furniture' || !v.objects.some((o) => o.kind === kind && !v.kept.has(o.id))) continue;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'idea'; b.textContent = KIND_TEXT[kind][0]; b.disabled = busy || !changesLeft(v);
+      b.onclick = () => removeKind(kind);
+      ideas.append(b);
+    }
+    ideas.hidden = !ideas.children.length;
+    const left = changesLeft(v);
+    $('askNote').textContent = (left === 1 ? '1 change left on this photo.' : left + ' changes left on this photo.') + ' AI redraws what was behind, so treat those spots as a sketch.';
+    $('askText').disabled = busy; $('askForm').querySelector('button').disabled = busy;
+  }
+  $('veil').hidden = !busy; $('veilText').textContent = busy ? state.editing + '…' : '';
+  $('pop').hidden = !picked.length;
+  if (picked.length) {
+    const allKept = picked.every((o) => v.kept.has(o.id));
+    $('popName').textContent = picked.length === 1 ? picked[0].name : picked.length + ' selected';
+    $('popRemove').disabled = !changesLeft(v);
+    $('popKeep').setAttribute('aria-pressed', String(allKept)); $('popKeep').textContent = allKept ? 'Kept' : 'Keep';
+  }
+  if (!picked.length && state.marked && !busy && !state.before) outlineSurface(v); else highlight(v, picked.map((o) => o.id));
+  const t = state.toast;
+  $('toast').hidden = !t || !!picked.length || busy || state.before;
+  if (t) { $('toastText').textContent = t.text; $('toastUndo').hidden = !(t.undo && v.undo); }
+}
+$('popRemove').onclick = removeSelected;
+$('popKeep').onclick = () => {
+  const v = state.views[state.view], picked = v ? v.objects.filter((o) => state.sel.includes(o.id)) : []; if (!picked.length) return;
+  if (picked.every((o) => v.kept.has(o.id))) { picked.forEach((o) => v.kept.delete(o.id)); say(''); }
+  else { picked.forEach((o) => v.kept.add(o.id)); say(picked.length === 1 ? picked[0].name + ' stays as it is.' : picked.length + ' things stay as they are.'); }
+  state.sel = []; renderStudio();
+};
+$('popClose').onclick = () => { state.sel = []; renderStudio(); };
+$('toastUndo').onclick = undoChange;
+$('askForm').onsubmit = (e) => { e.preventDefault(); const text = $('askText').value.trim(); if (!text) return; $('askText').value = ''; $('askText').blur(); ask(text); };
+
+// ----------------------------------------------------------------- questions
+function optionButtons(host, options, isOn, onPick) {
+  host.replaceChildren();
+  for (const [value, label, hint] of options) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'opt'; b.setAttribute('aria-pressed', String(isOn(value)));
+    b.append(label); if (hint) { const s = document.createElement('small'); s.textContent = hint; b.append(s); }
+    b.onclick = () => { onPick(value); $('qMsg').textContent = ''; renderQuestions(); };
+    host.append(b);
+  }
+}
+// ---------------------------------------------------------------- room scan
+// One AI look at all the photos: rough size, doors and windows, shape, visible damage.
+// It runs in the background after the room is ready and pre-fills the questions. An AI guess,
+// never a measurement: the customer can pick another size or untick anything it got wrong.
+async function startScan() {
+  const mine = state.scan = { status: 'pending', data: null, off: new Set() };
+  state.answers.sizeTouched = false; if (state.answers.size === 'scan') state.answers.size = 'medium';
+  try {
+    const res = await fetch(AI_ORIGIN + '/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + $('token').value.trim() },
+      body: JSON.stringify({ photos: state.photos.slice(0, MAX_PHOTOS).map((p) => p.data), consent: true }), signal: AbortSignal.timeout(100000) });
+    const d = await res.json();
+    if (!res.ok || !d.scan) throw Error(d.error || 'scan failed');
+    if (state.scan !== mine) return;
+    mine.data = d.scan; mine.status = 'done';
+    const a = state.answers, early = ['#working', '#studio', '#questions'].includes(location.hash);
+    if (early && !a.sizeTouched && !a.exact) a.size = 'scan';      // not once they are looking at an estimate
+  } catch (err) { if (state.scan === mine) mine.status = 'failed'; }
+  if (state.scan === mine && location.hash === '#questions') renderQuestions();
+}
+const scanData = () => state.scan && state.scan.status === 'done' ? state.scan.data : null;
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+function roomDims() {
+  const a = state.answers, sc = scanData();
+  if (a.exact) return { L: +$('xL').value, W: +$('xW').value, H: +$('xH').value, D: +$('xD').value, V: +$('xV').value, source: 'measured' };
+  if (a.size === 'scan' && sc) return { L: sc.length_ft, W: sc.width_ft, H: sc.ceiling_ft, D: sc.doors, V: sc.windows, source: 'photos' };
+  const z = SIZES[a.size] || SIZES.medium;
+  return { L: z.L, W: z.W, H: z.H, D: z.D, V: z.V, source: 'rough' };
+}
+// What each finding costs to fix, at the contractor's rates: [rate key, hours] each.
+const REPAIRS = { hole: { small: ['patchSmall', 0.25], medium: ['patchMedium', 0.5], large: ['patchLarge', 1.25] }, nail_pops: ['patchSmall', 0.15], crack: ['crack', 0.4], water_stain: ['stain', 0.3], peeling: ['peel', 0.75] };
+const ISSUE_WORDS = { hole: ['hole', 'holes'], crack: ['crack', 'cracks'], peeling: ['area of peeling paint', 'areas of peeling paint'], water_stain: ['water stain', 'water stains'], nail_pops: ['nail pop', 'nail pops'], scuffs: ['scuffed area', 'scuffed areas'], wallpaper: ['wallpapered area', 'wallpapered areas'], other: ['thing to check', 'things to check'] };
+function issueText(i) {
+  const w = ISSUE_WORDS[i.kind] || ISSUE_WORDS.other, sized = i.kind === 'hole' ? i.size + ' ' : '';
+  const what = i.count > 1 ? i.count + ' ' + sized + w[1] : (/^[aeiou]/.test(sized || w[0]) ? 'An ' : 'A ') + sized + w[0];
+  return what[0].toUpperCase() + what.slice(1) + (i.where ? ', ' + i.where : '');
+}
+// The wall color chosen in the studio, as a brightness from 0 (black) to 1 (white).
+function chosenWallLight() {
+  const v = state.views[0]; if (!v) return null;
+  const hex = [1, 2, 3, 4, 5, 6].map((id) => v.applied.has(id) && v.paint[KEYS[id]]).find(Boolean); if (!hex) return null;
+  const n = parseInt(hex.slice(1), 16);
+  return (0.2126 * (n >> 16 & 255) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255;
+}
+// Everything the scan found, as rows for the questions screen and the job file.
+function findings() {
+  const sc = scanData(); if (!sc) return [];
+  const rows = sc.issues.map((i, n) => ({ key: 'i' + n, text: issueText(i), issue: i, toggle: true }));
+  const light = chosenWallLight();
+  if (sc.wall_tone === 'dark' && state.answers.scope.walls && (light === null || light > 0.5)) rows.push({ key: 'primer', text: 'The walls are a dark color now, so a primer coat is included', toggle: true, primer: true });
+  const info = [];
+  if (sc.shape !== 'rectangular') info.push(sc.shape === 'L-shaped' ? 'L-shaped room' : 'Room is not a plain rectangle');
+  if (sc.angled_walls) info.push('Angled walls');
+  if (sc.ceiling_type !== 'flat' && sc.ceiling_type !== 'other') info.push(sc.ceiling_type[0].toUpperCase() + sc.ceiling_type.slice(1) + ' ceiling');
+  if (sc.ceiling_texture === 'popcorn') info.push('Popcorn ceiling');
+  if (sc.crown_molding) info.push('Crown molding');
+  if (sc.closets) info.push(plural(sc.closets, 'closet'));
+  if (sc.notes) info.push(sc.notes);
+  return rows.concat(info.map((t, n) => ({ key: 'n' + n, text: t, toggle: false })));
+}
+function repairsFor(rates) {
+  const off = state.scan ? state.scan.off : new Set(), out = { amount: 0, hours: 0, primer: false, noticed: [] };
+  for (const f of findings()) {
+    if (f.toggle && off.has(f.key)) continue;
+    out.noticed.push(f.text);
+    if (f.primer) { out.primer = true; continue; }
+    if (!f.issue) continue;
+    const rule = REPAIRS[f.issue.kind], pick = Array.isArray(rule) ? rule : rule && rule[f.issue.size], n = Math.min(10, f.issue.count);
+    if (pick) { out.amount += rates[pick[0]] * n; out.hours += pick[1] * n; }
+  }
+  return out;
+}
+function renderQuestions() {
+  const a = state.answers, sc = scanData();
+  optionButtons($('qScope'), [['walls', 'Walls'], ['ceiling', 'Ceiling'], ['trim', 'Trim and baseboards'], ['doors', 'Doors']], (k) => a.scope[k], (k) => { a.scope[k] = !a.scope[k]; });
+  optionButtons($('qMover'), [['me', 'I will'], ['painter', 'The painter']], (k) => a.mover === k, (k) => { a.mover = k; });
+  optionButtons($('qBuyer'), [['painter', 'The painter'], ['me', 'I will']], (k) => a.buyer === k, (k) => { a.buyer = k; });
+  optionButtons($('qSize'), Object.keys(SIZES).map((k) => [k, k[0].toUpperCase() + k.slice(1), SIZES[k].hint]), (k) => !a.exact && a.size === k, (k) => { a.size = k; a.exact = false; a.sizeTouched = true; });
+  optionButtons($('qSheen'), ['Flat', 'Eggshell', 'Satin', 'Semi-gloss'].map((k) => [k, k]), (k) => a.sheen === k, (k) => { a.sheen = k; });
+  $('qScan').hidden = !sc; $('qScanNote').hidden = !(state.scan && state.scan.status === 'pending');
+  if (sc) {
+    $('qScan').setAttribute('aria-pressed', String(!a.exact && a.size === 'scan'));
+    $('qScanText').textContent = 'About ' + sc.length_ft + ' × ' + sc.width_ft + ' ft, ' + sc.ceiling_ft + ' ft ceiling, ' + plural(sc.doors, 'door') + ', ' + plural(sc.windows, 'window');
+  }
+  const found = findings(), list = $('noticedList'); list.replaceChildren();
+  $('qNoticed').hidden = !found.length;
+  for (const f of found) {
+    if (!f.toggle) { const d = document.createElement('div'); d.className = 'info'; d.textContent = f.text; list.append(d); continue; }
+    const l = document.createElement('label'), box = document.createElement('input'), t = document.createElement('span');
+    l.className = 'check'; box.type = 'checkbox'; box.checked = !state.scan.off.has(f.key); t.textContent = f.text;
+    box.onchange = () => { if (box.checked) state.scan.off.delete(f.key); else state.scan.off.add(f.key); };
+    l.append(box, t); list.append(l);
+  }
+  $('exact').hidden = !a.exact; $('exactBtn').setAttribute('aria-expanded', String(a.exact));
+  $('exactBtn').textContent = a.exact ? 'Use a rough size instead' : 'I know the exact size';
+  $('sizeNote').textContent = a.exact ? 'Measure wall to wall. Exact sizes give a tighter estimate.' : a.size === 'scan' && sc ? 'An AI guess from your photos. Pick another size if it looks off. The painter confirms the real measurements.' : 'A rough size is fine. The painter confirms the real measurements.';
+}
+$('qScan').onclick = () => { const a = state.answers; a.size = 'scan'; a.exact = false; a.sizeTouched = true; $('qMsg').textContent = ''; renderQuestions(); };
+$('exactBtn').onclick = () => {
+  const a = state.answers;
+  if (!a.exact) { const z = roomDims(); $('xL').value = z.L; $('xW').value = z.W; $('xH').value = z.H; $('xD').value = z.D; $('xV').value = z.V; }
+  a.exact = !a.exact; a.sizeTouched = true;
+  renderQuestions();
+};
+$('priceBtn').onclick = () => {
+  const a = state.answers;
+  if (!Object.values(a.scope).some(Boolean)) { $('qMsg').textContent = 'Pick at least one thing to paint.'; return; }
+  if (a.exact && ['xL', 'xW', 'xH', 'xD', 'xV'].some((id) => !$(id).checkValidity() || $(id).value === '')) { $('qMsg').textContent = 'Check the room size numbers.'; return; }
+  $('qMsg').textContent = '';
+  go('price');
+};
+
+// ------------------------------------------------------------------ estimate
+// Same arithmetic as the V9 calculator. d: room, s: scope, r: contractor rates.
+function buildJob() {
+  const a = state.answers, z = roomDims(), sc = scanData(), r = state.rates, fix = repairsFor(r);
+  const d = { L: z.L, W: z.W, H: z.H, D: z.D, V: z.V, extra: 0, notchWidth: 0, notchDepth: 0, verified: z.source === 'measured', source: z.source };
+  if (z.source === 'photos' && sc.size_confidence === 'high') d.spread = 0.12;      // a confident scan narrows the range a little
+  const scope = { walls: a.scope.walls, ceiling: a.scope.ceiling, trim: a.scope.trim, doors: a.scope.doors, move: a.mover === 'painter', supply: a.buyer === 'me', primer: fix.primer };
+  const est = estimate(d, scope, r, 55, fix);
+  state.job = { source: 'guided flow', dimensions: Object.assign({}, d, { P: est.P, A: est.A, C: est.C, T: est.T }), scope, rates: Object.assign({}, r), price: est.price, range: est.range, noticed: fix.noticed, primer: fix.primer };
+  return state.job;
+}
+function lineRow(host, label, value, cls) {
+  const d = document.createElement('div'); d.className = 'line' + (cls ? ' ' + cls : '');
+  const a = document.createElement('span'), b = document.createElement('b'); a.textContent = label; b.textContent = value; d.append(a, b); host.append(d);
+}
+
+// --------------------------------------------------------------------- price
+function renderPrice() {
+  const job = buildJob(), p = job.price, a = state.answers, v = state.views[0];
+  if (v) { const c = document.createElement('canvas'); c.width = v.w; c.height = v.h; paintInto(v, c.getContext('2d')); $('priceThumb').src = c.toDataURL('image/jpeg', 0.8); }
+  $('priceTitle').textContent = state.wallColorName ? 'Your room in ' + state.wallColorName : 'Your room';
+  const parts = [['walls', 'walls'], ['ceiling', 'ceiling'], ['trim', 'trim'], ['doors', 'doors']].filter((x) => a.scope[x[0]]).map((x) => x[1]);
+  const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : (parts[0] || 'nothing selected');
+  $('priceScope').textContent = list[0].toUpperCase() + list.slice(1) + ', ' + a.sheen.toLowerCase() + ' finish. ' + (a.mover === 'painter' ? 'Painter moves the furniture.' : 'You move the furniture.') + (a.buyer === 'me' ? ' You supply the paint.' : '');
+  $('priceRange').textContent = money(job.range[0]) + ' to ' + money(job.range[1]);
+  const names = { 'Baseboards': 'Baseboards', 'Casings': 'Door and window casings', 'Door faces': 'Doors', 'Furniture': 'Moving furniture', 'Preparation and setup': 'Prep and setup' };
+  const lines = $('priceLines'); lines.replaceChildren();
+  for (const [label, value] of p.rows) if (value) lineRow(lines, names[label] || label, money(value));
+  lineRow(lines, a.buyer === 'me' ? 'Supplies' : 'Paint and supplies', money(p.materials));
+  const listed = p.service + p.materials, floor = p.cost / (1 - job.rates.margin / 100), gap = p.total - listed;
+  if (gap >= 1) lineRow(lines, job.rates.minimum >= Math.max(listed, floor) ? 'Job minimum' : floor > listed ? 'Labor and overhead' : 'Rounding', money(gap));
+  lineRow(lines, 'Middle of the range', money(p.total), 'total');
+  const d = job.dimensions;
+  const sized = 'a room about ' + d.L + ' × ' + d.W + ' ft with ' + d.H + ' ft ceilings, ' + plural(d.D, 'door') + ' and ' + plural(d.V, 'window');
+  $('priceNote').textContent = (d.source === 'photos' ? 'Sized from your photos: ' + sized + '. That is an AI guess, so the painter confirms it.' : d.source === 'measured' ? 'Based on your measurements: ' + sized + '.' : 'Based on ' + sized + '.')
+    + (job.primer ? ' Includes a primer coat over the dark walls.' : '') + ' Sample rates until a painter sets their own. Colors on screen are approximate, so check a real paint sample before you buy.';
+}
+function saveJob() {
+  const job = state.job || buildJob();
+  const file = Object.assign({}, job, {
+    colors: state.views.map((v) => Object.assign({}, v.paint)), wallColorName: state.wallColorName, sheen: state.answers.sheen, answers: state.answers,
+    events: state.events, photoCount: state.views.length,
+    note: 'Local estimate; photos not embedded. Measurements are the customer\'s answers, not AI measurements.'
+  });
+  const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url; link.download = 'paint-job.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$('saveJob').onclick = (e) => { e.preventDefault(); saveJob(); };
+
+// ------------------------------------------------- connect with a local painter
+// After the estimate: zip code, pick up to three painters, say who they should reply to.
+// The painters get a private link to the job file; replies come back on a status page.
+async function matchApi(path, body) {
+  const res = await fetch(AI_ORIGIN + '/api/match/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers: Object.assign({ 'Authorization': 'Bearer ' + $('token').value.trim() }, body ? { 'Content-Type': 'application/json' } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(60000)
+  });
+  let d = {};
+  try { d = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) { const err = Error(d.error || 'Something went wrong. Try again.'); err.status = res.status; throw err; }
+  return d;
+}
+const matchError = (err) => err.status === 401 ? 'That access code was not accepted.' : err.status === 503 ? 'Painters are not connected yet. Check back soon.' : err.status === 413 ? 'Your photos are too large to send. Try with fewer photos.' : friendly(err.message);
+$('sendBtn').onclick = () => go('zip');
+$('zipForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const zip = $('zip').value.trim();
+  if (!/^\d{5}$/.test(zip)) { $('zipMsg').textContent = 'Enter a 5-digit zip code.'; return; }
+  $('zipMsg').textContent = ''; $('zipNext').disabled = true; $('zipNext').textContent = 'Finding painters';
+  try {
+    const d = await matchApi('painters?zip=' + zip);
+    state.match = { zip: d.zip, painters: d.painters, google: Array.isArray(d.google) ? d.google : [], picked: [], limit: d.limit || 3 };
+    go('pick');
+  } catch (err) { $('zipMsg').textContent = matchError(err); }
+  finally { $('zipNext').disabled = false; $('zipNext').textContent = 'Find painters'; }
+};
+// One tappable painter row. key is 'p' + our painter id, or 'g' + a Google place ID.
+function pickRow(key, name, fill) {
+  const m = state.match, on = m.picked.includes(key), b = document.createElement('button');
+  b.type = 'button'; b.className = 'pickrow'; b.setAttribute('aria-pressed', String(on));
+  b.disabled = !on && m.picked.length >= m.limit;
+  const mark = document.createElement('i'); mark.textContent = '✓';
+  const text = document.createElement('span'), title = document.createElement('strong'); title.textContent = name; text.append(title);
+  fill(text);
+  b.append(mark, text);
+  b.onclick = () => { const at = m.picked.indexOf(key); if (at >= 0) m.picked.splice(at, 1); else if (m.picked.length < m.limit) m.picked.push(key); renderPick(); };
+  return b;
+}
+const fromGoogle = () => state.match.picked.filter((k) => k[0] === 'g').length;
+function renderPick() {
+  const m = state.match, host = $('pickList'), total = m.painters.length + m.google.length, none = !total;
+  $('pickTitle').textContent = none ? 'No painters here yet' : total === 1 ? 'One painter near ' + m.zip : 'Pick up to ' + ['one', 'two', 'three'][Math.min(m.limit, total) - 1] + ' painters';
+  $('pickSub').textContent = none ? 'No verified painters cover ' + m.zip + ' yet. We are adding painters town by town.'
+    : 'Each one gets your photos, colors and estimate, and replies with a price.' + (m.painters.length && !m.google.length ? ' They have been checked by us and cover ' + m.zip + '.' : '');
+  host.replaceChildren();
+  if (m.painters.length && m.google.length) { const label = document.createElement('p'); label.className = 'picklabel'; label.textContent = 'Verified. Checked by us, and they cover ' + m.zip + '.'; host.append(label); }
+  for (const p of m.painters) host.append(pickRow('p' + p.id, p.business, (text) => {
+    const tags = document.createElement('span'); tags.className = 'tags';
+    const tag = (label, ok) => { const t = document.createElement('span'); t.className = 'tag' + (ok ? ' ok' : ''); t.textContent = label; tags.append(t); };
+    tag('Verified', true); if (p.insured) tag('Insurance on file'); if (p.registered) tag('NJ registered');
+    text.append(tags);
+    if (p.towns.length) { const where = document.createElement('small'); where.textContent = 'Works in ' + p.towns.slice(0, 4).join(', ') + (p.towns.length > 4 ? ' and nearby' : ''); text.append(where); }
+  }));
+  // Top rated on Google: live from Google's Places service, in its own box, with Google's attribution beside the ratings.
+  const box = $('googleList'), credits = [];
+  $('googleBox').hidden = !m.google.length; box.replaceChildren();
+  $('googleTitle').textContent = 'Top rated on Google near ' + m.zip;
+  for (const g of m.google) {
+    const item = document.createElement('div');
+    item.append(pickRow('g' + g.place, g.name, (text) => {
+      const line = document.createElement('small');
+      line.textContent = g.rating.toFixed(1) + ' ★ from ' + g.reviews.toLocaleString('en-US') + (g.reviews === 1 ? ' Google review' : ' Google reviews') + (g.miles === null ? '' : g.miles < 1 ? ' · under a mile away' : ' · about ' + g.miles + (g.miles === 1 ? ' mile away' : ' miles away'));
+      text.append(line);
+    }));
+    if (g.maps) { const a = document.createElement('a'); a.className = 'glink'; a.href = g.maps; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'See reviews on Google Maps'; item.append(a); }
+    for (const c of g.credits || []) if (!credits.includes(c)) credits.push(c);
+    box.append(item);
+  }
+  $('googleCredits').textContent = credits.length ? 'Listing data also from ' + credits.join(', ') : '';
+  $('pickMsg').textContent = !none && m.picked.length >= m.limit && total > m.limit ? 'That is the most you can pick. Tap one to swap it out.' : '';
+  $('pickNext').hidden = none; $('pickNext').disabled = !m.picked.length;
+  $('pickNext').textContent = m.picked.length ? 'Continue with ' + (m.picked.length === 1 ? '1 painter' : m.picked.length + ' painters') : 'Continue';
+  $('pickSave').hidden = !none;
+}
+$('pickNext').onclick = () => go('contact');
+$('contactForm').addEventListener('input', () => { $('contactMsg').textContent = ''; });
+$('pickSave').onclick = saveJob;
+function renderContact() {
+  const n = state.match.picked.length;
+  $('cAgreeText').textContent = 'Send my photos, colors and estimate to the ' + (n === 1 ? 'painter' : n + ' painters') + ' I picked.';
+  $('contactSend').textContent = 'Send to ' + (n === 1 ? '1 painter' : n + ' painters');
+  $('contactMsg').textContent = '';
+  const g = fromGoogle();
+  $('cGoogleNote').hidden = !g;
+  $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This painter comes' : 'These painters come') : g + ' of your painters ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined Paint Studio. We reach out to them for you, so a reply can take longer.' : '';
+}
+// The colors on the walls, in words a painter can read: one line if every wall is the same.
+function chosenColors(v) {
+  const nameOf = (hex) => (SWATCHES.find((sw) => sw[1].toLowerCase() === String(hex).toLowerCase()) || ['Custom color'])[0];
+  const out = [], walls = wallNames(v).filter(([key]) => v.applied.has(KEYS.indexOf(key)) && v.paint[key]);
+  if (walls.length && walls.every(([key]) => v.paint[key] === v.paint[walls[0][0]])) out.push({ where: 'Walls', name: nameOf(v.paint[walls[0][0]]), hex: v.paint[walls[0][0]] });
+  else for (const [key, label] of walls) out.push({ where: label, name: nameOf(v.paint[key]), hex: v.paint[key] });
+  for (const [key, label] of [['ceiling', 'Ceiling'], ['trim', 'Trim'], ['door', 'Doors']]) if (v.applied.has(KEYS.indexOf(key)) && v.paint[key]) out.push({ where: label, name: nameOf(v.paint[key]), hex: v.paint[key] });
+  return out.filter((c) => /^#[0-9a-f]{6}$/i.test(c.hex));
+}
+$('contactForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), say = (t) => { $('contactMsg').textContent = t; };
+  if (!first) return say('Add your first name.');
+  if (!town) return say('Add your town.');
+  if (!phone && !email) return say('Add a phone number or an email, so the painter you choose can reach you.');
+  if (!$('cAgree').checked) return say('Tick the box to send your project to the painters you picked.');
+  say(''); $('contactSend').disabled = true; $('contactSend').textContent = 'Sending';
+  try {
+    const job = buildJob();
+    const photos = state.views.slice(0, MAX_PHOTOS).map((v) => {
+      const c = document.createElement('canvas'); c.width = v.w; c.height = v.h; paintInto(v, c.getContext('2d'));
+      return { painted: c.toDataURL('image/jpeg', 0.82), before: /^data:image\/jpeg;base64,/.test(v.original || '') ? v.original : null };
+    });
+    const d = await matchApi('jobs', { zip: state.match.zip, first_name: first, town, phone, email, painters: state.match.picked.filter((k) => k[0] === 'p').map((k) => +k.slice(1)), places: state.match.picked.filter((k) => k[0] === 'g').map((k) => k.slice(1)), agree: true, photos,
+      job: { dimensions: job.dimensions, scope: job.scope, sheen: state.answers.sheen, price: job.price.total, range: job.range, colors: chosenColors(state.views[0]), size_source: job.dimensions.source, noticed: job.noticed } });
+    try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
+    location.href = 'status.html#' + d.token;
+  } catch (err) { renderContact(); say(matchError(err)); }
+  finally { $('contactSend').disabled = false; }
+};
+
+// ---------------------------------------------------------------- contractor
+function saveRates() { try { localStorage.setItem('paintStudioRates', JSON.stringify(state.rates)); } catch (e) { /* storage unavailable */ } }
+function renderRates() {
+  const host = $('rates'); host.replaceChildren();
+  for (const k of Object.keys(RATE_DEFAULTS)) {
+    const l = document.createElement('label'); l.className = 'field'; l.textContent = RATE_LABELS[k];
+    const i = document.createElement('input'); i.type = 'number'; i.inputMode = 'decimal'; i.min = '0'; i.step = '0.01'; i.value = state.rates[k]; if (k === 'margin') i.max = '85';
+    i.oninput = () => { const n = Number(i.value); if (i.value !== '' && i.checkValidity() && Number.isFinite(n)) { state.rates[k] = n; saveRates(); renderJobNumbers(); } };
+    l.append(i); host.append(l);
+  }
+}
+function renderJobNumbers() {
+  const job = buildJob(), p = job.price, d = job.dimensions;
+  $('cPrice').textContent = money(p.total);
+  $('cRange').textContent = 'Customer sees ' + money(job.range[0]) + ' to ' + money(job.range[1]) + (d.verified ? ' (exact size given).' : ' (rough size).');
+  const q = $('cQuant'); q.replaceChildren();
+  for (const [k, val] of [['Net wall area', Math.round(d.A) + ' sq ft'], ['Ceiling', Math.round(d.C) + ' sq ft'], ['Baseboards', Math.round(d.T) + ' ft'], ['Doors / windows', d.D + ' / ' + d.V], ['Wall / ceiling / trim gallons', [p.wg, p.cg, p.tg].join(' / ')], ['Estimated painter-hours', p.hours.toFixed(1)]]) lineRow(q, k, val);
+  const e = $('cEcon'); e.replaceChildren();
+  lineRow(e, 'Estimated operating cost', money(p.cost));
+  lineRow(e, 'Estimated operating margin', p.total ? ((p.total - p.cost) / p.total * 100).toFixed(1) + '%' : 'n/a');
+}
+function renderContractor() { renderRates(); renderJobNumbers(); }
+$('resetRates').onclick = () => { state.rates = Object.assign({}, RATE_DEFAULTS); saveRates(); renderContractor(); };
+$('contractorBack').onclick = () => go(ready() ? 'price' : 'start');
+$('record').onclick = () => {
+  const action = $('responseType').value, notes = $('notes').value.trim(), counter = Number($('counter').value);
+  if ((action !== 'accept' && !notes) || (action === 'counter' && !(counter > 0))) { $('response').textContent = 'Enter a reason, and a counter price if you are countering.'; return; }
+  state.events.push({ action, notes, counter: action === 'counter' ? counter : null, at: new Date().toISOString() });
+  $('response').textContent = 'Response recorded on this device.';
+};
+$('exportBtn').onclick = saveJob;
+
+// ---------------------------------------------------------------------- boot
+{
+  const first = allowed(location.hash.slice(1) || 'start');
+  history.replaceState(null, '', '#' + first);
+  show(first);
+}
+</script>
+</body>
+</html>

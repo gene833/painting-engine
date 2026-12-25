@@ -144,15 +144,17 @@ def test_make_it_real(furnished, monkeypatch):
     assert c.post("/api/lab/finish", json=body, headers=AUTH).status_code == 429 and len(F.CALLS) == calls
 
 
-def test_lab_page_and_viewer_are_served_and_the_customer_page_does_not_load_them():
+def test_the_main_page_is_the_visualizer_and_the_earlier_flow_is_parked():
     c = A.app.test_client()
-    page = c.get("/lab.html")
-    assert page.status_code == 200 and b"Visualizer lab" in page.data and b"vendor/model-viewer/model-viewer-umd.min.js" in page.data
+    page = c.get("/")
+    assert page.status_code == 200 and b"See your room in a new look" in page.data and b"vendor/model-viewer/model-viewer-umd.min.js" in page.data
+    old = c.get("/lab.html")                                                                                   # the lab's old address forwards to the main page
+    assert old.status_code == 200 and b"location.replace('./'" in old.data and len(old.data) < 1000
     js = c.get("/vendor/model-viewer/model-viewer-umd.min.js")
     assert js.status_code == 200 and js.content_type.startswith("text/javascript") and len(js.data) > 500_000
     assert c.get("/vendor/model-viewer/../../ai_beta/app.py").status_code == 404
-    home = c.get("/").data
-    assert b"model-viewer" not in home and b"lab.html" not in home and b"/api/lab/" not in home
+    home = c.get("/paint-flow.html").data                                                                      # the earlier paint-only flow, kept at its own address
+    assert b"Photograph the room" in home and b"model-viewer" not in home and b"/api/lab/" not in home
     assert c.get("/healthz").get_json()["lab"] is True
     # the estimate math is one shared file, loaded by the customer page and the lab alike
     shared = c.get("/estimate.js")
