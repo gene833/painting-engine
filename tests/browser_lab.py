@@ -208,8 +208,42 @@ async def phone(b):
     assert await tags() == ["Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: clay"]
     assert await pg.evaluate("T.walls()") == [1, 1, 1]                                                          # walls keep their numbers in the emptied room
 
+    # the color library: all of our own colors, by family, by name, or the closest to a color code
+    await part(str(walls[1]))
+    assert await pg.inner_text("#libBtn") == "All 1,610 colors" and not await pg.locator("#lib").is_visible()
+    await pg.click("#libBtn")
+    assert await pg.locator("#lib").is_visible() and await pg.locator("#libFamilies .chip").count() == 14 and await pg.inner_text("#libBtn") == "Fewer colors"
+    assert await pg.locator("#libStrips .strip").count() == 16 and await pg.locator("#libStrips .lsw").count() == 112   # whites first: sixteen strips of seven
+    await pg.locator("#libFamilies [data-family=Greens]").click()
+    assert await pg.locator("#libStrips .strip").count() == 15
+    await pg.evaluate("T.save()")
+    await pg.locator("#libStrips .lsw[title='Fern 4']").click()
+    assert await pg.evaluate("S.paint[%d]" % walls[1]) == await pg.evaluate("LIB.byName.get('fern 4')") and (await tags())[1] == "Wall 2: fern 4"
+    on = (await pg.evaluate("T.diff(%d)" % walls[1]))[0]; other = (await pg.evaluate("T.diff(%d)" % walls[0]))[0]
+    assert on > 30 and other < 1.5, (on, other)
+    assert await pg.evaluate("[...document.querySelectorAll('#libStrips .lsw[aria-pressed=true]')].map(b => b.title)") == ["Fern 4"]
+    assert await pg.locator("#choiceRoll .color").nth(1).get_attribute("title") == "Fern 4"                        # used colors come first in the quick roll
+    await part("7"); await color("Fern 4")                                                                       # so the next part takes it with one tap
+    assert "Ceiling: fern 4" in await tags() and "Fern 4" in await pg.inner_text("#priceLines")
+    await pg.fill("#libSearch", "juni")
+    assert await pg.evaluate("[...document.querySelectorAll('#libStrips .strip > span')].map(b => b.textContent)") == ["Juniper"]
+    await pg.fill("#libSearch", "#2F4058")
+    found = await pg.evaluate("(() => { const a = oklab('#2F4058'), cells = [...document.querySelectorAll('#libStrips .lsw')], b = oklab(cells[0].dataset.color); return [cells.length, document.querySelector('#libStrips .strip > span').textContent, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])]; })()")
+    assert found[0] == 14 and found[1] == "Closest to #2F4058" and found[2] < 0.04, found
+    await pg.fill("#libSearch", "zzz"); assert "No color by that name" in await pg.inner_text("#libStrips")
+    await pg.fill("#libSearch", "")
+    assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
+    await shot("lab-9-color-library")
+    # typed: a color by its name, and one wall by its number
+    await pg.fill("#sayText", "wall 1 merlot 6 and trim snow 2"); await pg.press("#sayText", "Enter")
+    assert await pg.evaluate("[S.paint[%d] === LIB.byName.get('merlot 6'), S.paint[8] === LIB.byName.get('snow 2'), S.busy]" % walls[0]) == [True, True, False]
+    assert "Done: merlot 6 wall 1, snow 2 trim." in await pg.inner_text("#talk")
+    for _ in range(3):
+        await undo()
+    await pg.click("#libBtn"); assert not await pg.locator("#lib").is_visible()
+    assert await tags() == ["Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: clay"]
+
     # things: a tap picks one, a tap on another adds it, and each picked thing carries an × on its corner
-    top = await pg.evaluate("scrollY")
     await tap(await pg.evaluate("T.center('Furniture 1')"))
     assert await picked() == ["Furniture 1"] and await pg.evaluate("S.staged") is False and await pg.locator("#thingBar").is_visible()
     spot = await pg.evaluate("(() => { const b = document.querySelector('#drops button').getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(), r = placed(S.sel[0]), k = c.width / S.pic.w; return [b.left + b.width / 2 - c.left - (r.x + r.w) * k, b.top + b.height / 2 - c.top - r.y * k, b.width]; })()")
@@ -249,6 +283,7 @@ async def phone(b):
     await pg.click("#clearBtn"); assert await picked() == [] and not await pg.locator("#thingBar").is_visible()
     # dragging one picked thing moves every picked thing, without scrolling the page; Undo puts them all back
     await tap(await pg.evaluate("T.center('Picture 1')")); await tap(await pg.evaluate("T.center('Furniture 1')"))
+    top = await pg.evaluate("scrollY")
     await drag(await pg.evaluate("T.center('Furniture 1')"), -96, 32)
     moved = await pg.evaluate("(() => { const f = T.thing('Furniture 1'), p = T.thing('Picture 1'); return [f.moved, p.moved, f.ax0 - f.ax > 100, Math.abs((f.ax0 - f.ax) - (p.ax0 - p.ax)) < 2, placed(f).s > 1.05, S.sel.length, S.staged]; })()")
     assert moved == [True, True, True, True, True, 2, True], moved
@@ -320,6 +355,8 @@ async def phone(b):
     await pg.wait_for_function("T.thing('Picture 1').hidden", timeout=90000)
     assert await tags() == ["Ceiling: butter", "Picture 1 removed"]
     await undo(); assert await tags() == ["Ceiling: butter"]
+    await pg.fill("#sayText", "trim pine 6"); await pg.press("#sayText", "Enter")
+    assert await tags() == ["Ceiling: butter", "Trim: pine 6"]
 
     # before / after: left of the line is the customer's own photo; the picture can be shared
     await pg.locator("[data-view=compare]").click()
@@ -354,6 +391,10 @@ async def phone(b):
     text = await job.inner_text("main")
     assert "the look they want (AI picture, not a photo)" in text and "The customer also wants" in text and "New flooring: Walnut look, about 168 sq ft" in text
     assert "Navy" in text and "Butter" in text and "Forest" in text and "An AI guess from the customer’s photos" in text
+    # a color from our library arrives with its name and the numbers a paint counter can use
+    pine = await job.evaluate("[...document.querySelectorAll('#colors > span')].map(e => e.innerText).find(t => t.includes('Pine 6'))")
+    assert pine.startswith("Trim: Pine 6") and " · RGB " in pine and " · LRV " in pine and "#" in pine, pine
+    assert "not a paint brand’s" in text
     await job.wait_for_function("[...document.querySelectorAll('#photos img')].length === 2 && [...document.querySelectorAll('#photos img')].every(i => i.complete && i.naturalWidth > 100)", timeout=20000)
     for page in (pg, job):
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
@@ -402,8 +443,12 @@ async def desktop(b):
     assert await pg.evaluate("T.tags()") == ["Furniture 1 removed", "Picture 1 removed"]
     await pg.click("#undoBtn"); await pg.click("#undoBtn")
     assert await pg.evaluate("T.tags()") == [] and await pg.evaluate("S.staged") is False
+    await pg.locator("#partList [data-part='%d']" % (await pg.evaluate("S.pic.surfaces[0]"))).click()
+    await pg.click("#libBtn"); await pg.locator("#libFamilies [data-family=Blues]").click()
+    await pg.locator("#libStrips .lsw[title='Denim 5']").click()
+    assert await pg.evaluate("T.tags()") == ["Wall 1: denim 5"] and await pg.locator("#libStrips .lsw").count() == 105
+    await pg.click("#undoBtn"); await pg.click("#libBtn")
     if SHOTS:
-        await pg.locator("#partList [data-part='%d']" % (await pg.evaluate("S.pic.surfaces[0]"))).click()
         await pg.locator("#choiceRoll .color[title=Sage]").click()
         await pg.locator("#partList [data-part=floor]").click(); await pg.locator("#choiceRoll [data-floor=natural]").click()
         await pg.mouse.click(*await on_screen(await pg.evaluate("T.center('Furniture 1')")))

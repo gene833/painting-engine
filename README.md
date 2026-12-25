@@ -183,6 +183,18 @@ instantly, then let AI finish the picture. One photo is enough.
     and rules as the customer page. The job file carries the picture (marked as an AI picture
     when it is one), each color with its place, and the flooring wish (`wants`, `preview`).
 
+12. **Our own color library** (`palette.js`, 1,610 colors). Under the quick colors, "All colors"
+    opens families of strips, seven steps each from light to dark, like a fan deck. A tap paints
+    the picked part; search finds a color by name ("Fern 4") or the closest of ours to a color
+    code; colors used lately come first in the quick roll; and a name typed in the chat works
+    too ("wall 1 merlot 6"). The palette is made by `tools/make_palette.py` from a grid in the
+    OKLCH color space, with whites and neutrals given the most strips and neighbouring strips
+    staggered in lightness so any paint-like color has one of ours close by. It is **not taken
+    from any paint company's list**, and the names are our own (one word per strip plus the
+    step). Never rename or reorder strips once customers have used them; add new ones. The
+    painter's job file shows each color with its code, red-green-blue values and light
+    reflectance (LRV), and says to match the nearest real paint and confirm with a sample.
+
 The page is written the way a customer would see it: no costs or timings in view. What each step
 took and cost is kept in a closed "For the owner" section at the bottom. Nothing from the lab is
 stored on the server except a request the customer chooses to send to painters. The 3D viewer is
@@ -224,12 +236,13 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 81 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan, 15 on the Google list and outreach, 6 on the lab
+python -m pytest tests -q          # 83 checks: 41 on a test room with known outlines, 13 on painter matching, 6 on the room scan, 15 on the Google list and outreach, 6 on the lab, 2 on the color palette
+python tools/make_palette.py       # rebuilds palette.js; --check fails if the file is not what the script makes
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
-python tests/browser_lab.py        # optional: the visualizer lab on a phone and with a mouse (parts and colors, floors, picking several things, undo and redo, say it, make it real)
+python tests/browser_lab.py        # optional: the visualizer lab on a phone and with a mouse (parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real)
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the

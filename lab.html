@@ -59,6 +59,16 @@
 .roll .color[aria-pressed=true] i,.roll .color[data-on=true] i{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--brand)}
 .roll .color span{display:block;margin-top:8px;line-height:1.2}
 .roll .color input{position:absolute;left:0;top:0;width:100%;height:60px;opacity:0;cursor:pointer}
+/* the color library: families, then strips of seven from light to dark, like a fan deck */
+#libBtn{margin-top:2px}
+#lib{margin-top:12px}
+#libSearch{width:100%;min-height:46px;padding:10px 14px;border-radius:14px;border:1px solid #C9CEC6;background:#fff;font-size:16px}
+#libFamilies .dot{width:16px;height:16px}
+.strip{margin-top:12px}
+.strip>span{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px}
+.strip>div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.lsw{position:relative;aspect-ratio:1/1;min-height:36px;border-radius:9px;border:0;padding:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14)}
+.lsw[aria-pressed=true]{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--brand);z-index:1}
 .rollwrap{position:relative}
 .rollwrap .nudge{display:none;position:absolute;top:32px;z-index:2;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);background:#fff;font-size:16px;line-height:1;padding:0;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .rollwrap.colors .nudge{top:24px}
@@ -114,7 +124,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V20</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Lab · V21</span></span></div>
   <div id="intro">
     <h1>See your room in a new look</h1>
     <p class="sub">One photo is enough. Change the walls, the floor and the furniture, then see it as a real photo.</p>
@@ -195,6 +205,13 @@ details.owner .line{font-size:13px}
         <div class="chips" id="turnRow" hidden><button class="chip" type="button" id="turn90">Turn the boards</button><button class="chip" type="button" id="turnMore" aria-expanded="false">Fine-tune</button></div>
         <label class="field" id="turnField" style="margin:12px 0 0" hidden>Direction<input type="range" id="turn" min="0" max="175" step="5" value="0"></label>
         <p class="fine" id="choiceNote"></p>
+        <button class="chip" type="button" id="libBtn" aria-expanded="false">All colors</button>
+        <div id="lib" hidden>
+          <input id="libSearch" type="search" autocomplete="off" maxlength="30" placeholder="Search a color, like Fern 4" aria-label="Search colors by name or code">
+          <div class="parts" id="libFamilies" aria-label="Color families"></div>
+          <div id="libStrips"></div>
+          <p class="fine">These are our own colors, and a screen only gets close. Your painter matches the nearest real paint and shows you a sample before any wall is painted.</p>
+        </div>
       </div>
 
       <div class="card">
@@ -277,6 +294,7 @@ details.owner .line{font-size:13px}
 </main>
 
 <script src="estimate.js"></script>
+<script src="palette.js"></script>
 <script>
 'use strict';
 const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
@@ -321,7 +339,8 @@ const ROUGH = { L: 12, W: 14, H: 8, D: 2, V: 1 };
 const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             paint: {}, floorKey: '', turn: 0, turnSet: false, asked: [], staged: false,
             sel: [], marked: false, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '' },
-            looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false };
+            looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
+            recent: [], lib: { open: false, family: 0, q: '' } };
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
 const M = { zip: '', painters: [], google: [], picked: [], limit: 3 };
 
@@ -365,7 +384,28 @@ function log(what, seconds, units) {
 }
 let flashTimer = 0;
 function flash(text) { clearTimeout(flashTimer); note('flashMsg', text); flashTimer = setTimeout(() => note('flashMsg', ''), 5000); }
-const colorName = (hex) => (COLORS.find((c) => c[0].toLowerCase() === String(hex).toLowerCase()) || [0, 'Custom color'])[1];
+// Our own color library (palette.js): families of strips, seven steps each from light to dark. A color's name is its strip and its step.
+const LIB = { byHex: new Map(), byName: new Map(), strips: [], lab: null };
+PALETTE.forEach(([family, strips], f) => strips.forEach(([name, hexes]) => {
+  const list = [];
+  for (let i = 0; i < 7; i++) { const hex = '#' + hexes.slice(i * 6, i * 6 + 6), full = name + ' ' + (i + 1); list.push(hex); LIB.byHex.set(hex, full); LIB.byName.set(full.toLowerCase(), hex); }
+  LIB.strips.push({ family: f, name, key: name.toLowerCase(), hexes: list });
+}));
+const colorName = (hex) => { const h = String(hex).toUpperCase(), basic = COLORS.find((c) => c[0].toUpperCase() === h); return basic ? basic[1] : LIB.byHex.get(h) || 'Custom color'; };
+// Where a color sits for the eye (OKLab), so "closest" means closest to look at.
+function oklab(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), q = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * q, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q];
+}
+// The library colors nearest to any color, nearest first.
+function nearest(hex, count) {
+  if (!LIB.lab) LIB.lab = [...LIB.byHex.keys()].map((h) => [h, oklab(h)]);
+  const t = oklab(hex);
+  return LIB.lab.map(([h, v]) => [h, (v[0] - t[0]) ** 2 + (v[1] - t[1]) ** 2 + (v[2] - t[2]) ** 2]).sort((a, b) => a[1] - b[1]).slice(0, count).map((v) => v[0]);
+}
+// Library colors used lately come first in the roll of quick colors, so one can go on the next wall with a tap.
+function remember(hex) { const h = String(hex).toUpperCase(); if (LIB.byHex.has(h)) S.recent = [h].concat(S.recent.filter((v) => v !== h)).slice(0, 6); }
 function surfName(id) {
   if (id === 7) return 'Ceiling'; if (id === 8) return 'Trim'; if (id === 9) return 'Doors';
   const walls = S.pic.surfaces.filter((s) => s <= 6);
@@ -887,9 +927,11 @@ function fillColors(host, target) {
     s.textContent = label; b.append(i, s); b.onclick = () => setPaint(target, hex); host.append(b);
   };
   item('', 'As it is');
+  const mine = LIB.byHex.has(now.toUpperCase()) && !S.recent.includes(now.toUpperCase()) ? [now.toUpperCase()].concat(S.recent) : S.recent;
+  for (const hex of mine) item(hex, colorName(hex));
   for (const [hex, label] of COLORS) item(hex, label);
   // any color at all, from the phone's or computer's own color picker
-  const own = !!now && !COLORS.some((c) => c[0].toLowerCase() === now.toLowerCase());
+  const own = !!now && colorName(now) === 'Custom color';
   const lab = document.createElement('label'), i = document.createElement('i'), s = document.createElement('span'), custom = document.createElement('input'); let fresh = true;
   lab.className = 'color'; lab.dataset.on = String(own); if (own) i.style.background = now; else i.textContent = '+';
   s.textContent = 'Custom'; custom.type = 'color'; custom.value = now || '#B9C4A7'; custom.setAttribute('aria-label', 'Any color');
@@ -941,6 +983,43 @@ function renderChange() {
     : S.target === 'walls' ? (many ? 'Every wall gets this color. To paint one wall, tap it in the picture or pick it here.' : 'One wall was found in this photo, so all of it gets this color.')
     : 'Only ' + (/^Wall/.test(name) ? name : 'the ' + name.toLowerCase()) + (name === 'Doors' ? ' get' : ' gets') + ' this color.';
 }
+// The color library: a family of strips at a time, or whatever the search finds. A tap paints the picked part.
+function renderLib() {
+  const show = S.target !== 'floor' && parts().length > 0, open = show && S.lib.open;
+  $('libBtn').hidden = !show; $('lib').hidden = !open;
+  $('libBtn').setAttribute('aria-expanded', String(open)); $('libBtn').textContent = open ? 'Fewer colors' : 'All ' + LIB.byHex.size.toLocaleString('en-US') + ' colors';
+  if (!open) return;
+  const q = S.lib.q.trim().toLowerCase(), fams = $('libFamilies'), host = $('libStrips');
+  if (!fams.children.length) PALETTE.forEach(([family, strips], f) => {
+    const b = document.createElement('button'), dot = document.createElement('span'); b.type = 'button'; b.className = 'chip'; b.dataset.family = family;
+    dot.className = 'dot'; dot.style.background = '#' + strips[Math.min(strips.length - 1, 7)][1].slice(18, 24); b.append(dot, document.createTextNode(family));
+    b.onclick = () => { S.lib.family = f; S.lib.q = ''; $('libSearch').value = ''; renderLib(); };
+    fams.append(b);
+  });
+  [...fams.children].forEach((b, f) => b.setAttribute('aria-pressed', String(!q && f === S.lib.family)));
+  const key = q ? 'q:' + q : 'f:' + S.lib.family;
+  if (host.dataset.key !== key) {
+    host.dataset.key = key; host.replaceChildren();
+    const code = q.match(/^#?([0-9a-f]{6})$/), word = q.match(/^([a-z]+)\s*([1-7])?$/); let list = [];
+    if (code) { const near = nearest('#' + code[1], 14); list = [{ name: 'Closest to #' + code[1].toUpperCase(), hexes: near.slice(0, 7) }, { name: 'Also close', hexes: near.slice(7) }]; }
+    else if (q) list = word ? LIB.strips.filter((s) => s.key.startsWith(word[1])) : [];
+    else list = LIB.strips.filter((s) => s.family === S.lib.family);
+    for (const strip of list) {
+      const row = document.createElement('div'), label = document.createElement('span'), cells = document.createElement('div'); row.className = 'strip'; label.textContent = strip.name;
+      for (const hex of strip.hexes) {
+        const b = document.createElement('button'), name = LIB.byHex.get(hex); b.type = 'button'; b.className = 'lsw'; b.dataset.color = hex; b.title = name; b.setAttribute('aria-label', name); b.style.background = hex;
+        b.onclick = () => setPaint(S.target, hex);
+        cells.append(b);
+      }
+      row.append(label, cells); host.append(row);
+    }
+    if (!list.length) { const none = document.createElement('p'); none.className = 'fine'; none.textContent = 'No color by that name. Pick a family, or type a color code like #7A9A6B to find the closest.'; host.append(none); }
+  }
+  const now = ((S.target === 'walls' ? S.paint.walls : colorFor(+S.target)) || '').toUpperCase();
+  host.querySelectorAll('.lsw').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === now)));
+}
+$('libBtn').onclick = () => { S.lib.open = !S.lib.open; renderLib(); if (S.lib.open) reveal($('lib')); render(); };
+$('libSearch').oninput = () => { S.lib.q = $('libSearch').value; renderLib(); };
 // On a phone, bring the choices into the clear part of the screen when a part is picked in the picture.
 function reveal(el) {
   if (!narrow.matches) return;
@@ -958,7 +1037,7 @@ function renderThingBar() {
   $('copyBtn').hidden = !one; $('make3d').hidden = !one; $('cutoutBtn').hidden = !one || one.sprite === one.cutout;
 }
 function renderAll() {
-  renderChange(); renderThingBar(); renderTags(); renderLooks(); renderPrice(); render();
+  renderChange(); renderLib(); renderThingBar(); renderTags(); renderLooks(); renderPrice(); render();
 }
 function renderTags() {
   const list = tags(), host = $('tagList'); host.replaceChildren();
@@ -979,6 +1058,7 @@ function setFloor(key) {
   log(S.floorKey ? 'Floor: ' + FLOORS[S.floorKey].label : 'Floor: as it is', S.floorKey ? (performance.now() - t0) / 1000 : null, 0);
 }
 function setPaint(target, hex) {
+  remember(hex);
   if ((S.paint[target] || '') === hex && !(target === 'walls' && [1, 2, 3, 4, 5, 6].some((id) => S.paint[id]))) { if (S.marked) { S.marked = false; render(); } return; }
   act(() => {
     if (target === 'walls') for (let id = 1; id <= 6; id++) delete S.paint[id];        // "all walls" replaces single-wall choices
@@ -1092,8 +1172,17 @@ async function say(text) {
   const pic = S.pic, before = snap(), done = [], later = [], soon = [];
   for (const raw of text.split(/,|;|\.|\band\b|\bthen\b|\balso\b/i).map((c) => c.trim()).filter((c) => c.length >= 3)) {
     const c = raw.toLowerCase();
-    const where = /\bceiling\b/.test(c) ? '7' : /\btrim\b|baseboard|molding|moulding/.test(c) ? '8' : /\bdoors?\b/.test(c) ? '9' : /\b(this|that|accent) wall\b/.test(c) && /^[1-6]$/.test(S.target) ? S.target : /\bwalls?\b|\bpaint/.test(c) ? 'walls' : '';
+    let where = /\bceiling\b/.test(c) ? '7' : /\btrim\b|baseboard|molding|moulding/.test(c) ? '8' : /\bdoors?\b/.test(c) ? '9' : /\b(this|that|accent) wall\b/.test(c) && /^[1-6]$/.test(S.target) ? S.target : /\bwalls?\b|\bpaint/.test(c) ? 'walls' : '';
+    const nth = c.match(/\bwall (\d)\b/), single = nth && pic.surfaces.filter((id) => id <= 6)[+nth[1] - 1];
+    if (single) where = String(single);                           // "wall 2" is that one wall
     const floorish = /\bfloor|plank|board|hardwood|carpet|\btile/.test(c) || (!where && /\boak\b|walnut|slate|marble|checker/.test(c));
+    // a color from the library by its name, such as "fern 4": on the part that was named, or else on the part that is picked
+    const named = [...c.matchAll(/\b([a-z]+) ?([1-7])\b/g)].map((m) => LIB.byName.get(m[1] + ' ' + m[2])).find(Boolean);
+    if (named && !floorish && !/\b(remove|add|move|replace)\b/.test(c)) {
+      const to = where && (where === 'walls' || pic.surfaces.includes(+where)) ? where : S.target !== 'floor' && parts().some((p) => p[0] === S.target) ? S.target : 'walls';
+      if (to === 'walls') for (let id = 1; id <= 6; id++) delete S.paint[id];
+      S.paint[to] = named; remember(named); done.push(colorName(named).toLowerCase() + ' ' + (to === 'walls' ? 'walls' : surfName(+to).toLowerCase())); continue;
+    }
     if (/\b(original|old) floor|floor back\b/.test(c)) { S.floorKey = ''; done.push('floor as it was'); continue; }
     if (floorish) { const f = FLOOR_WORDS.find(([re]) => re.test(c)); if (f) { S.floorKey = f[1]; done.push(FLOORS[f[1]].label.toLowerCase() + ' floor'); continue; } }
     if (where && !/\b(remove|add|move|replace|bigger|smaller|wallpaper|panel|stripe)/.test(c) && (where === 'walls' || pic.surfaces.includes(+where))) {
