@@ -19,6 +19,7 @@
 .photo{position:relative;overflow:hidden;overflow:clip;isolation:isolate;border-radius:24px;background:#1E1E1C}
 #backdrop{position:absolute;z-index:-1;left:-12%;top:-12%;width:124%;height:124%;filter:blur(22px) brightness(.84) saturate(1.1)}
 #room{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 200px);margin:0 auto;background:var(--line);touch-action:pan-y;cursor:pointer}
+#room[data-cur=grab]{cursor:grab}#room[data-cur=none]{cursor:default}#room[data-cur=split]{cursor:ew-resize}
 #room.dragging{cursor:grabbing}
 #drops button{position:absolute;z-index:3;width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:var(--ink);color:#fff;font-size:17px;font-weight:500;line-height:1;padding:0;box-shadow:0 4px 10px rgba(0,0,0,.4)}
 .over{position:absolute;z-index:2;left:10px;right:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
@@ -349,8 +350,8 @@ details.owner .line{font-size:13px}
    takes whatever width the photo cannot use at full height, between 400 and 780px. */
 @media(min-width:900px) and (orientation:landscape){
   html.inroom,html.inroom body{height:100%;overflow:hidden}
-  main.staged{--panel:clamp(400px,calc(100vw - (100vh - 170px)*var(--ar,1.3333) - 56px),780px);
-    display:flex;flex-direction:column;max-width:none;height:100vh;height:100dvh;min-height:0;padding:0 16px 16px 20px;overflow:hidden;overflow:clip}
+  html.inroom{--panel:clamp(400px,calc(100vw - (100vh - 170px)*var(--ar,1.3333) - 56px),780px)}
+  main.staged{display:flex;flex-direction:column;max-width:none;height:100vh;height:100dvh;min-height:0;padding:0 16px 16px 20px;overflow:hidden;overflow:clip}
   main.staged>.bar{flex:none}
   main.staged>.cols{flex:1;min-height:0;grid-template-columns:minmax(0,1fr) var(--panel);grid-template-rows:minmax(0,1fr);gap:0 16px}
   main.staged .left{display:flex;min-width:0;min-height:0}
@@ -411,12 +412,19 @@ details.owner .line{font-size:13px}
     #dock #sayIdeas,#dock #tagList,#dock #talk{order:2;grid-column:1/-1}
   }
 }
+/* the questions before the price, on a wide screen: not a box over the middle of the page but the panel itself, so the
+   room stays in sight beside each question, and then beside the price */
+@media(min-width:900px) and (orientation:landscape){
+  html.inroom #askCard{inset:52px 16px 16px auto;width:var(--panel);background:none;align-items:stretch}
+  html.inroom #askCard .panel{flex:1;width:100%;max-width:none;height:auto;max-height:none;min-height:0;margin:0;box-sizing:border-box;padding:0 calc((100% - min(100%,560px))/2);border-radius:24px;background:#fff;box-shadow:var(--lift)}
+  html.inroom #askCard .foot{background:#fff}
+}
 @media(min-width:900px) and (orientation:landscape) and (prefers-reduced-motion:reduce){main.staged .toast,main.staged .toast.on{transform:translateX(-50%)}}
 </style>
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V38</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V39</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -622,7 +630,7 @@ details.owner .line{font-size:13px}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V38</p>
+          <p class="fine">Private preview · V39</p>
         </details>
       </div>
       </div>
@@ -1003,7 +1011,7 @@ function showSetup(on) { if (on) { S.photo = ''; S.sample = null; $('thumb').hid
 let leaveAt = -1e9;
 $('againBtn').onclick = () => {
   if (S.busy) return;
-  if (S.step === 'price') return goStep('design');
+  if (S.step !== 'design') return goStep('design');      // from the price, or from a question beside the room
   if (performance.now() - leaveAt > 7000) { leaveAt = performance.now(); return flash('Tap the arrow again to start over with a new photo. This room is not kept.'); }
   leaveAt = -1e9; showSetup(true); scrollTo(0, 0);
 };
@@ -1816,10 +1824,30 @@ function glowOf(st, target) {
   c.getContext('2d').putImageData(im, 0, 0); S.glow = c; S.glowKey = key;
   return c;
 }
+// With a mouse, what is under the pointer lights up before it is clicked: a soft white edge and a breath of white over
+// a wall, the ceiling, the trim, a door or the floor. Drawn at half size and kept, one for each part.
+const HOVERS = new Map();
+function hoverOf(st, target) {
+  const pic = S.pic, key = pic.id + (S.staged ? 'e' : 'r') + target; let c = HOVERS.get(key); if (c) return c;
+  if (HOVERS.size >= 12) HOVERS.clear();
+  const W = pic.w, w = W >> 1, h = pic.h >> 1, im = new ImageData(w, h), d = im.data, id = +target; c = document.createElement('canvas'); c.width = w; c.height = h;
+  const at = target === 'floor' ? (p) => st.floor[p] === 1 : target === 'walls' ? (p) => st.ids[p] >= 1 && st.ids[p] <= 6 && st.cover[p] >= 128 : (p) => st.ids[p] === id && st.cover[p] >= 128;
+  const on = (x, y) => at(y * 2 * W + x * 2);
+  for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+    if (!on(x, y)) continue;
+    const k = (y * w + x) * 4;
+    if (!(on(x - 1, y) && on(x + 1, y) && on(x, y - 1) && on(x, y + 1))) { d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 245; }                       // a white edge
+    else if (!(on(x - 2, y) && on(x + 2, y) && on(x, y - 2) && on(x, y + 2))) { d[k] = 21; d[k + 1] = 20; d[k + 2] = 17; d[k + 3] = 80; }      // a faint dark line inside it, so it shows on a white ceiling too
+    else { d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 34; }
+  }
+  c.getContext('2d').putImageData(im, 0, 0); HOVERS.set(key, c);
+  return c;
+}
 function draw(x, marks) {
-  const pic = S.pic;
+  const pic = S.pic, hov = marks && S.hover && !S.drag ? S.hover : null;
   x.clearRect(0, 0, pic.w, pic.h); x.drawImage(S.base, 0, 0);
   if (marks && S.marked && !S.sel.length) x.drawImage(glowOf(cur(), S.target), 0, 0);
+  if (hov && hov.target && !S.sel.length && !(S.marked && hov.target === S.target)) x.drawImage(hoverOf(cur(), hov.target), 0, 0, pic.w, pic.h);
   for (const t of order()) {
     const r = placed(t);
     if (S.staged) {
@@ -1837,6 +1865,11 @@ function draw(x, marks) {
       x.save(); x.lineWidth = Math.max(2, pic.w / 400); x.setLineDash([10, 7]);
       x.strokeStyle = 'rgba(255,255,255,.95)'; x.strokeRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
       x.lineDashOffset = 8; x.strokeStyle = 'rgba(21,20,17,.9)'; x.strokeRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6); x.restore();
+    } else if (hov && hov.t === t) {                                // under the pointer, not picked yet: a thin solid frame
+      const lw = Math.max(1.5, pic.w / 640);
+      x.save(); x.fillStyle = 'rgba(255,255,255,.1)'; x.fillRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
+      x.lineWidth = lw * 2.2; x.strokeStyle = 'rgba(21,20,17,.35)'; x.strokeRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6);
+      x.lineWidth = lw; x.strokeStyle = 'rgba(255,255,255,.95)'; x.strokeRect(r.x - 3, r.y - 3, r.w + 6, r.h + 6); x.restore();
     }
   }
 }
@@ -2296,6 +2329,29 @@ function up(ev) {
 }
 const canvas = $('room');
 canvas.addEventListener('mousedown', down); addEventListener('mousemove', move); addEventListener('mouseup', up);
+// With a mouse: what a click here would pick lights up, and the pointer says what the click will do. Never on a touch
+// screen, where there is no pointer to be under (and a tap is echoed as a mouse move a moment later).
+const canHover = matchMedia('(hover:hover) and (pointer:fine)');
+function hoverAt(ev) {
+  if (!canHover.matches || performance.now() - lastTouch < 900 || S.drag) return;
+  let next = null, cur_ = 'none';
+  if (S.pic && !S.busy && !$('stage').hidden) {
+    if (S.view === 'compare') cur_ = 'split';
+    else if (S.view === 'room' && S.step === 'design') {
+      const [px, py] = at(ev), pic = S.pic, t = hit(px, py);
+      if (t) { next = { t }; cur_ = 'grab'; }
+      else if (!S.sel.length) {
+        const st = cur(), q = clamp(py | 0, 0, pic.h - 1) * pic.w + clamp(px | 0, 0, pic.w - 1), id = st.ids[q] && st.cover[q] > 80 ? st.ids[q] : 0;
+        if (id || st.floor[q]) { next = { target: !id ? 'floor' : id <= 6 && pic.surfaces.filter((s) => s <= 6).length < 2 ? 'walls' : String(id) }; cur_ = ''; }
+      }
+    }
+  }
+  if (cur_) canvas.dataset.cur = cur_; else delete canvas.dataset.cur;
+  const was = S.hover;
+  if ((was && was.t) !== (next && next.t) || (was && was.target) !== (next && next.target)) { S.hover = next; render(); }
+}
+canvas.addEventListener('mousemove', hoverAt);
+canvas.addEventListener('mouseleave', () => { delete canvas.dataset.cur; if (S.hover) { S.hover = null; if (S.pic && !$('stage').hidden) render(); } });
 canvas.addEventListener('touchstart', down, { passive: false }); canvas.addEventListener('touchmove', move, { passive: false });
 canvas.addEventListener('touchend', up); canvas.addEventListener('touchcancel', () => { const g = S.drag; S.drag = null; S.press = null; $('room').classList.remove('dragging'); if (g && g.went) changed(); });
 

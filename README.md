@@ -272,6 +272,15 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**With a mouse, and the questions beside the room (V39).** With a mouse (`(hover:hover) and (pointer:fine)`,
+never on a touch screen) what a click would pick lights up under the pointer first: a soft white edge over a
+wall, the ceiling, the trim, a door or the floor (`hoverOf()`, half size, kept per part), a thin frame round
+a piece of furniture, and the pointer changes to say what the click will do. It is drawn only in
+`draw(x, true)`; the plain drawing, which the lock compares, never shows it. On a wide screen the questions
+before the price are no longer a box over the middle of the page: `#askCard` takes the panel's place, with
+nothing dimmed, so the room stays in sight beside each question and then beside the price. The arrow on the
+photo closes the questions. See my photo already had its line to drag; over it the pointer now shows that.
+
 **Passing messages pop up on the photo (V37).** Nothing is written under the photo. Anything the
 app has to say for a moment slides up as one dark pop-up on the photo, over the row of small
 buttons, and goes by itself after a few seconds (3.5 to 7, by its length); a tap puts it away
