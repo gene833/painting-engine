@@ -250,7 +250,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V29</span></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">paint studio</a><span class="row" style="gap:4px"><button class="btn text small" type="button" id="againBtn" hidden>New photo</button><span class="step">Private preview · V30</span></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -574,7 +574,13 @@ const FLOORS = {
 // Vinyl comes in the same looks as wood and stone, at a lower price.
 for (const key of ['oak', 'natural', 'white', 'gray', 'driftwood', 'hickory', 'walnut', 'espresso']) FLOORS['v_' + key] = Object.assign({}, FLOORS[key], { mat: 'vinyl', grain: FLOORS[key].grain * 0.8 });
 for (const key of ['tile', 'concrete', 'slate', 'marble']) FLOORS['v_' + key] = Object.assign({}, FLOORS[key], { mat: 'vinyl' });
-for (const f of Object.values(FLOORS)) f.mean = [0, 1, 2].map((c) => f.colors.reduce((s, col) => s + col[c], 0) / f.colors.length);
+// How each floor takes the light (0 flat, 1 a mirror), and what kind of surface a tile has.
+const SHINE = { wood: 0.5, vinyl: 0.42, tile: 0.5, carpet: 0 };
+const STONE = { tile: ['stone', 0.4], marble: ['marble', 0.7], porcelain: ['plain', 0.7], concrete: ['cloud', 0.3], slate: ['cleft', 0.3], graphite: ['cleft', 0.45], terracotta: ['clay', 0.2], checker: ['plain', 0.7] };
+for (const [key, f] of Object.entries(FLOORS)) {
+  const stone = f.kind === 'tile' ? STONE[key.replace('v_', '')] : null;
+  f.look = stone ? stone[0] : ''; f.shine = stone ? (f.mat === 'vinyl' ? Math.min(stone[1], 0.42) : stone[1]) : SHINE[f.mat];
+}
 // The choices each kind of floor has: [what it sets, its label, [[value, label], ...]].
 const FLOOR_DEFAULTS = { width: 'std', layout: 'straight', size: '12', lay: 'grid', grout: 'match', texture: 'plush' };
 const FLOOR_OPTIONS = {
@@ -1132,53 +1138,107 @@ function grainAt(x, y) {
   const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 }
-// The color of one point of a floor. u, v: where it is on the floor, in feet. near: 1 up close, 0 far off, where
-// boards blend into one tone. Writes red, green, blue into out.
-function floorRGB(spec, u, v, near, hx, hy, out) {
-  const mean = spec.mean, n = spec.colors.length;
-  let a = mean, b = mean, m = 0, seam = 0, g = 0;
+// A camera cannot see detail finer than one of its pixels, and a drawn floor must not show it either, or far-off
+// boards turn into a shimmer. keepOf: how much of a detail of this size is left in a pixel covering this much floor.
+// lineOf: how much of that pixel a thin line fills (d: from the line's middle to the pixel's, t: half the line's width).
+const keepOf = (size, foot) => (foot >= size ? 0 : 1 - foot / size);
+const lineOf = (d, t, foot) => { const a = Math.max(-t, d - foot / 2), b = Math.min(t, d + foot / 2); return b > a ? (b - a) / foot : 0; };
+// How light or dark one board or tile is against the rest: -1 the darkest, +1 the lightest, most of them near the middle.
+const toneOf = (i, j) => hash(i, j) + hash(i * 3 + 17, j * 7 + 5) - 1;
+// The grain of one board. a: across it from its middle, b: along it, in feet. fa, fb: how much of the board one pixel covers each way.
+function boardGrain(spec, a, b, id1, id2, fa, fb) {
+  const h1 = hash(id1 * 7 + 3, id2 * 13 + 1), h2 = hash(id1 * 5 + 11, id2 * 3 + 7), h3 = hash(id1 + 101, id2 * 17 + 5);
+  let g = 0;
+  if (fa < 0.05) {
+    // growth rings, cut through at a slant: straight lines on most boards, arches on the ones cut near the middle of the log
+    const x = a - (h1 - 0.5) * spec.pw * 1.7, z = 0.05 + h2 * h2 * 0.8 + b * (h3 - 0.5) * 0.09 + (grainAt(b * 1.1 + id1 * 3.7, id2 * 1.3) - 0.5) * 0.07;
+    const r = Math.sqrt(x * x + z * z), lam = 0.032 + h3 * 0.022, k = keepOf(lam, (fa * Math.abs(x) + fb * Math.abs(z) * 0.14) / r);
+    if (k > 0) { const ring = 0.5 + 0.5 * Math.cos(6.2832 * r / lam); g -= spec.grain * 1.5 * (ring * ring * ring - 0.3125) * k; }
+  }
+  const k1 = keepOf(0.042, fa) * keepOf(1.1, fb), k2 = keepOf(0.125, fa) * keepOf(3.3, fb);
+  if (k1 > 0) g += spec.grain * 1.2 * (grainAt(a * 24 + id1 * 5.3, b * 0.9 + id2 * 9.1) - 0.5) * k1;      // fine streaks along the board
+  if (k2 > 0) g += spec.grain * 1.7 * (grainAt(a * 8 + id2 * 2.3, b * 0.3 + id1 * 4.7) - 0.5) * k2;       // slow drifts of tone
+  return g;
+}
+// The color of one point of a floor. u, v: where it is on the floor, in feet. fu, fv: how much floor one pixel of the
+// picture covers there, along u and along v. hx, hy: the pixel itself. Writes red, green, blue into out.
+function floorRGB(spec, u, v, fu, fv, hx, hy, out) {
+  const col = spec.colors, mid = col[0];
+  let s = 0, g = 0, seam = 0, two = -1;
   if (spec.kind === 'plank') {
-    let id1, id2;                                                 // which board this point is on
+    const pw = spec.pw;
     if (spec.herring) {
       // Herringbone: boards k times as long as wide, each row stepped one width along, alternately lying and standing.
-      const x = u / spec.pw, y = v / spec.pw, ix = Math.floor(x), iy = Math.floor(y), k = spec.n, d = (((ix - iy) % (2 * k)) + 2 * k) % (2 * k);
-      let along, across;
-      if (d < k) { id1 = ix - d; id2 = iy * 2; along = (d + x - ix) * spec.pw; across = (y - iy) * spec.pw; }
-      else { const j = 2 * k - 1 - d; id1 = ix * 2 + 1; id2 = iy - j; along = (j + y - iy) * spec.pw; across = (x - ix) * spec.pw; }
-      seam = Math.min(across, spec.pw - across, along, k * spec.pw - along) < 0.012 ? 1 : 0;
-      g = (grainAt(across * 34 + id1 * 3.1, along * 1.6 + id2 * 7.7) - 0.5) * 2 * spec.grain + (grainAt(across * 6 + id2, along * 0.5 + id1) - 0.5) * spec.grain;
+      const x = u / pw, y = v / pw, ix = Math.floor(x), iy = Math.floor(y), k = spec.n, d = (((ix - iy) % (2 * k)) + 2 * k) % (2 * k);
+      let id1, id2, along, across, fa, fb;
+      if (d < k) { id1 = ix - d; id2 = iy * 2; along = (d + x - ix) * pw; across = (y - iy) * pw; fa = fv; fb = fu; }
+      else { const j = 2 * k - 1 - d; id1 = ix * 2 + 1; id2 = iy - j; along = (j + y - iy) * pw; across = (x - ix) * pw; fa = fu; fb = fv; }
+      const far = clamp(2 - fa / pw, 0, 1) * clamp(2 - fb / (k * pw), 0, 1);
+      s = toneOf(id1, id2) * far;
+      seam = Math.max(lineOf(Math.min(across, pw - across), 0.007, fa), lineOf(Math.min(along, k * pw - along), 0.007, fb));
+      g = boardGrain(spec, across - pw / 2, along, id1, id2, fa, fb);
     } else {
-      const i = Math.floor(u / spec.pw), vv = v + hash(i, 7) * spec.pl, j = Math.floor(vv / spec.pl), fu = u / spec.pw - i, fv = vv / spec.pl - j;
-      id1 = i; id2 = j;
-      seam = Math.min(fu, 1 - fu) * spec.pw < 0.014 || Math.min(fv, 1 - fv) * spec.pl < 0.014 ? 1 : 0;
-      g = (grainAt(u * 34, vv * 1.6) - 0.5) * 2 * spec.grain + (grainAt(u * 6, vv * 0.5) - 0.5) * spec.grain;
+      const pl = spec.pl, ui = u / pw, i = Math.floor(ui), fx = ui - i, vj = (v + hash(i, 7) * pl) / pl, j = Math.floor(vj), fy = vj - j, hu = fu / pw / 2, hv = fv / pl / 2;
+      s = toneOf(i, j);
+      // at the edge of a board a pixel takes in some of the next board too
+      if (hu < 1 && (fx < hu || fx > 1 - hu)) { const i2 = fx < hu ? i - 1 : i + 1, t = toneOf(i2, Math.floor((v + hash(i2, 7) * pl) / pl)); s += (t - s) * (fx < hu ? hu - fx : fx - 1 + hu) / (2 * hu); }
+      if (hv < 1 && (fy < hv || fy > 1 - hv)) s += (toneOf(i, fy < hv ? j - 1 : j + 1) - s) * (fy < hv ? hv - fy : fy - 1 + hv) / (2 * hv);
+      s *= clamp(2 - 2 * hu, 0, 1) * clamp(2 - 2 * hv, 0, 1);
+      seam = Math.max(lineOf(Math.min(fx, 1 - fx) * pw, 0.007, fu), lineOf(Math.min(fy, 1 - fy) * pl, 0.006, fv) * clamp(1.5 - hu, 0, 1));
+      g = boardGrain(spec, (fx - 0.5) * pw, fy * pl, i, j, fu, fv);
     }
-    const t = hash(id1, id2) * (n - 1), c0 = Math.floor(t);
-    a = spec.colors[c0]; b = spec.colors[Math.min(n - 1, c0 + 1)]; m = t - c0;
+    seam *= 0.72;
   } else if (spec.kind === 'tile') {
-    const j = Math.floor(v / spec.th), uu = u + (spec.offset && (j & 1) ? spec.tw * spec.offset : 0), i = Math.floor(uu / spec.tw);     // brick: every other row half a tile along
-    if (spec.checker) { a = b = spec.colors[(i + j) & 1]; } else { const t = hash(i, j) * (n - 1), c0 = Math.floor(t); a = spec.colors[c0]; b = spec.colors[Math.min(n - 1, c0 + 1)]; m = t - c0; }
-    const fu = uu - i * spec.tw, fv = v - j * spec.th;
-    seam = Math.min(fu, spec.tw - fu, fv, spec.th - fv) < spec.sw ? 1 : 0;
-    g = (grainAt(u * 5, v * 5) - 0.5) * 2 * spec.grain;
-  } else if (spec.loop) { g = (hash(hx >> 1, hy >> 1) - 0.5) * 2.6 * spec.grain - (hash(hx * 3 + 1, hy * 5 + 2) > 0.94 ? spec.grain * 1.6 : 0); near = 1; }      // loop carpet: a coarser weave with flecks
-  else { g = (hash(hx, hy) - 0.5) * 2 * spec.grain; near = 1; }                   // plush carpet: fine pile, no boards
+    const tw = spec.tw, th = spec.th, j = Math.floor(v / th), uu = u + (spec.offset && (j & 1) ? tw * spec.offset : 0), i = Math.floor(uu / tw), x = uu - i * tw, y = v - j * th;
+    const far = clamp(2 - fu / tw, 0, 1) * clamp(2 - fv / th, 0, 1), foot = Math.max(fu, fv);
+    if (spec.checker) {                                           // two colors: worked out exactly, so the far squares melt into gray
+      const px = uu / tw, py = v / th, wx = Math.max(fu / tw, 1e-3), wy = Math.max(fv / th, 1e-3), tri = (t) => Math.abs(t / 2 - Math.floor(t / 2) - 0.5);
+      two = 0.5 - 0.5 * (2 * (tri(px - wx / 2) - tri(px + wx / 2)) / wx) * (2 * (tri(py - wy / 2) - tri(py + wy / 2)) / wy);
+    } else s = toneOf(i, j) * far;
+    seam = (1 - (1 - lineOf(Math.min(x, tw - x), spec.sw, fu)) * (1 - lineOf(Math.min(y, th - y), spec.sw, fv))) * 0.9;
+    const qx = x + hash(i, j) * 37, qy = y + hash(j + 5, i) * 53, look = spec.look, gr = spec.grain;      // every tile has its own face
+    if (look === 'marble') {
+      // veins: wavy lines that run one way across each tile, a few strong and some fine ones across them
+      const ang = hash(i * 3 + 1, j * 5 + 2) * 3.1416, ca = Math.cos(ang), sa = Math.sin(ang), warp = grainAt(qx * 0.9, qy * 0.9) + 0.35 * grainAt(qx * 2.7 + 7, qy * 2.7);
+      const t1 = (qx * ca + qy * sa) * 0.8 + warp * 1.1, t2 = (qy * ca - qx * sa) * 1.7 + warp * 1.9 + 0.37, v1 = 1 - Math.abs(2 * (t1 - Math.floor(t1)) - 1), v2 = 1 - Math.abs(2 * (t2 - Math.floor(t2)) - 1);
+      const strong = grainAt(qx * 0.9 + 5, qy * 0.9);
+      g = -gr * ((0.4 + 3.4 * strong * strong) * (Math.pow(v1, 12) * keepOf(0.1, foot) + 0.3 * v1 * v1 * v1 * keepOf(0.35, foot)) + 0.9 * Math.pow(v2, 18) * keepOf(0.05, foot)) + gr * 0.9 * (warp - 0.67) * keepOf(0.8, foot);
+    } else if (look === 'cloud') {
+      g = gr * (1.7 * (grainAt(qx * 0.8, qy * 0.8) - 0.5) * keepOf(1.2, foot) + 0.9 * (grainAt(qx * 3.3, qy * 3.3) - 0.5) * keepOf(0.3, foot) + 0.7 * (grainAt(qx * 38, qy * 38) - 0.5) * keepOf(0.026, foot));
+    } else if (look === 'cleft') {
+      g = gr * (1.8 * (grainAt(qx * 1.4, qy * 5.5) - 0.5) * keepOf(0.18, foot) + 1.1 * (grainAt(qx * 9, qy * 9) - 0.5) * keepOf(0.11, foot) + 0.8 * (grainAt(qx * 0.7 + 3, qy * 0.7) - 0.5) * far);
+    } else if (look === 'clay') {
+      const e = Math.min(x, tw - x, y, th - y), rim = clamp(1 - e / 0.13, 0, 1);
+      g = gr * (1.8 * (grainAt(qx * 2.6, qy * 2.6) - 0.5) * keepOf(0.38, foot) + 0.9 * (grainAt(qx * 11, qy * 11) - 0.5) * keepOf(0.09, foot)) - 0.11 * rim * rim * far;
+    } else if (look === 'stone') {
+      g = gr * (1.6 * (grainAt(qx * 2.1, qy * 2.1) - 0.5) * keepOf(0.47, foot) + 1.0 * (grainAt(qx * 7, qy * 7) - 0.5) * keepOf(0.14, foot) + 0.8 * (grainAt(qx * 30, qy * 30) - 0.5) * keepOf(0.033, foot));
+    } else g = gr * 1.2 * (grainAt(qx * 3, qy * 3) - 0.5) * keepOf(0.33, foot);
+  } else {
+    // Carpet: pile fine as the photo's own grain up close, soft drifts of shade where it has been walked on or swept
+    const foot = Math.max(fu, fv), gr = spec.grain;
+    g = 0.024 * (grainAt(u * 0.9 + 3, v * 0.9) - 0.5) + 0.02 * (grainAt(u * 0.33 + 9, v * 0.33 + 4) - 0.5) + gr * 1.5 * (grainAt(u * 22, v * 22) - 0.5) * keepOf(0.045, foot) + gr * 1.3 * (hash(hx, hy) - 0.5) * keepOf(0.03, foot);
+    if (spec.loop) {                                              // loop: rows of loops, with flecks of lighter and darker yarn
+      const fleck = hash(Math.floor(u / 0.035), Math.floor(v / 0.035));
+      g += gr * 0.9 * Math.sin(u * 157) * keepOf(0.04, fu) + (fleck > 0.93 ? -gr * 1.5 : fleck < 0.05 ? gr * 1.1 : 0) * keepOf(0.035, foot);
+    }
+  }
+  const to = two >= 0 ? col[1] : s < 0 ? col[1] : col[2] || col[0], m = two >= 0 ? two : Math.abs(s);
   for (let c = 0; c < 3; c++) {
-    let val = mean[c] + (a[c] + (b[c] - a[c]) * m - mean[c]) * near;
-    if (seam) val += (spec.seam[c] - val) * near * 0.8;
-    out[c] = val * (1 + g * near);
+    let val = (mid[c] + (to[c] - mid[c]) * m) * (1 + g);
+    if (seam > 0) val += (spec.seam[c] - val) * seam;
+    out[c] = val;
   }
 }
 // A small sample of a floor with its options, seen from above, for the roll.
 const thumbs = {};
-function floorThumb(key, opt) {
-  const spec = floorSpec(key, opt), sig = key + '|' + (spec.kind === 'plank' ? opt.width + opt.layout : spec.kind === 'tile' ? opt.size + opt.lay + opt.grout : opt.texture);
+function floorThumb(key, opt, w = 184, h = 136) {
+  const spec = floorSpec(key, opt), sig = key + '|' + w + '|' + (spec.kind === 'plank' ? opt.width + opt.layout : spec.kind === 'tile' ? opt.size + opt.lay + opt.grout : opt.texture);
   if (thumbs[sig]) return thumbs[sig];
-  const c = document.createElement('canvas'), w = 184, h = 136, x = c.getContext('2d'), im = x.createImageData(w, h), out = [0, 0, 0], turn = spec.turned * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn);
+  const c = document.createElement('canvas'), x = c.getContext('2d'), im = x.createImageData(w, h), out = [0, 0, 0], turn = spec.turned * Math.PI / 180, cos = Math.cos(turn), sin = Math.sin(turn), ft = 4.4 / w;
   c.width = w; c.height = h;
   for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
-    const U = xx / w * 4.4 + 0.2, V = y / h * 3.3 + 0.2;
-    floorRGB(spec, U * cos - V * sin, U * sin + V * cos, 1, xx, y, out);
+    const U = xx * ft + 0.2, V = y * ft + 0.2;
+    floorRGB(spec, U * cos - V * sin, U * sin + V * cos, ft, ft, xx, y, out);
     const k = (y * w + xx) * 4; im.data[k] = out[0]; im.data[k + 1] = out[1]; im.data[k + 2] = out[2]; im.data[k + 3] = 255;
   }
   x.putImageData(im, 0, 0);
@@ -1198,41 +1258,248 @@ function rebuildBase() {
     for (let c = 0; c < 3; c++) d[k + c] = src[k + c] + (clamp(job.rgb[c] * shade, 0, 255) - src[k + c]) * a;
   }
   const spec = floorSpec(S.floorKey, S.floorOpt);
-  if (spec) {
-    // The room's light on the floor, without the old floor's pattern: a heavily smoothed copy of the floor alone.
-    // Everything that is not floor is left see-through first, so bright baseboards and walls cannot bleed into it.
-    const small = document.createElement('canvas'), big = document.createElement('canvas'), k16 = 16;
-    small.width = Math.max(4, Math.round(w / k16)); small.height = Math.max(4, Math.round(h / k16)); big.width = w; big.height = h;
-    const only = new ImageData(new Uint8ClampedArray(src), w, h);
-    for (let p = 0; p < n; p++) if (!st.floor[p]) only.data[p * 4 + 3] = 0;
-    const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h; tmp.getContext('2d').putImageData(only, 0, 0);
-    const sx = small.getContext('2d'); sx.imageSmoothingEnabled = true; sx.imageSmoothingQuality = 'high'; sx.drawImage(tmp, 0, 0, small.width, small.height);
-    const bx = big.getContext('2d', { willReadFrequently: true }); bx.imageSmoothingEnabled = true; bx.imageSmoothingQuality = 'high'; bx.drawImage(small, 0, 0, w, h);
-    const light = bx.getImageData(0, 0, w, h).data, sample = [];
-    for (let p = 0; p < n; p += 7) if (st.floor[p] && light[p * 4 + 3] > 200) sample.push(lumOf(light, p * 4));
-    sample.sort((a, b) => a - b);
-    const ref = Math.max(20, sample[Math.floor(sample.length * 0.6)] || 120), rgb = [0, 0, 0];
-    const th = (S.turn + spec.turned) * Math.PI / 180, cos = Math.cos(th), sin = Math.sin(th), cx = w / 2, y0 = pic.horizon, f = pic.focal;      // herringbone and diagonal tile sit at 45 degrees
-    const feature = spec.kind === 'plank' ? spec.pw : spec.kind === 'tile' ? Math.min(spec.tw, spec.th) : 0.2;
-    for (let y = Math.max(0, Math.ceil(y0 + 2)); y < h; y++) {
-      const dy = y - y0, depth = CAMERA_FT * f / dy, per = CAMERA_FT / dy;
-      const near = clamp(feature / (2.5 * Math.max(per, depth / dy)), 0, 1);         // far away, boards blend into one tone
-      for (let x = 0; x < w; x++) {
-        const p = y * w + x; if (!st.floor[p]) continue;
-        const X = (x - cx) * per;
-        floorRGB(spec, X * cos - depth * sin, X * sin + depth * cos, near, x, y, rgb);
-        const k = p * 4, shade = light[k + 3] > 8 ? clamp(lumOf(light, k) / ref, 0.4, 1.45) : 1;
-        d[k] = clamp(rgb[0] * shade, 0, 255); d[k + 1] = clamp(rgb[1] * shade, 0, 255); d[k + 2] = clamp(rgb[2] * shade, 0, 255);
+  if (spec) layFloor(pic, st, spec, S.turn, d);
+  S.base.getContext('2d').putImageData(out, 0, 0);
+}
+
+// ---------------------------------------------------------------- the room's light on the floor
+// A new floor only looks laid in the room if the room's light falls on it: the shadows under the furniture, the
+// brighter patch by the window, the glare. All of that is read from the old floor. The hard part is telling light
+// from the old floor's own pattern (dark boards, grout lines), which must not show through the new one.
+//
+// So the old floor is first looked at from straight above, in squares a tenth of a foot wide, where a board is the
+// same size wherever it lies. There, the middle value of each two-foot patch is the light: boards and grout lines
+// are too small to move it, a shadow is big enough to. Smaller shadows, like the dark strip where a sofa meets the
+// floor, are added back from what is clearly darker than its patch and wider than a seam.
+//
+//   shade  how bright each point is against a well-lit part of the floor (100 = the same)
+//   glare  where the old floor is far brighter than that: window light bouncing off it
+//   edge   which pixels get new floor: all of it well inside, a share of it near the edge (rim says how much)
+//   drop   how far below the wall or thing above it each point is, for what a shiny floor mirrors
+//   tint   the color of the room's light, read off the ceiling and trim
+const LITS = [];                                                         // the last two readings: the photo and the emptied room, so Undo between them reads nothing again
+function floorLight(pic, st) {
+  const { w, h } = pic, y0 = pic.horizon, f = pic.focal, had = LITS.findIndex((l) => l.st === st && l.y0 === y0 && l.f === f);
+  if (had >= 0) { const l = LITS.splice(had, 1)[0]; LITS.unshift(l); return l; }
+  const n = w * h, src = st.px.data, fl = st.floor, cx = w / 2, yA = Math.max(0, Math.ceil(y0 + 2));
+  const zMin = CAMERA_FT * f / Math.max(1, h - y0), zMax = Math.max(24, zMin * 3), CS = Math.max(0.1, (zMax - zMin) / 260), xMax = zMax * Math.max(cx, w - cx) / f;
+  const gw = Math.ceil(2 * xMax / CS) + 2, gh = Math.ceil((zMax - zMin) / CS) + 2, gn = gw * gh;
+  const sum = new Float32Array(gn), cnt = new Float32Array(gn);
+  for (let y = yA; y < h; y++) {
+    const z = Math.min(zMax, CAMERA_FT * f / (y - y0)), per = z / f, row = Math.min(gh - 1, Math.floor((z - zMin) / CS)) * gw;
+    for (let x = 0, p = y * w; x < w; x++, p++) if (fl[p]) { const g = row + clamp(Math.floor(((x - cx) * per + xMax) / CS), 0, gw - 1); sum[g] += lumOf(src, p * 4); cnt[g]++; }
+  }
+  // spread: one pass of smoothing that only counts squares that have a value (has: which ones do)
+  const spread = (val, has) => {
+    const outV = new Float32Array(gn), outH = new Uint8Array(gn);
+    for (let r = 0; r < gh; r++) for (let c = 0; c < gw; c++) {
+      let s = 0, k = 0;
+      for (let dr = -1; dr <= 1; dr++) { const rr = r + dr; if (rr < 0 || rr >= gh) continue; for (let dc = -1; dc <= 1; dc++) { const cc = c + dc; if (cc < 0 || cc >= gw) continue; const q = rr * gw + cc; if (has[q]) { const wt = (dr ? 1 : 2) * (dc ? 1 : 2); s += val[q] * wt; k += wt; } } }
+      if (k) { outV[r * gw + c] = s / k; outH[r * gw + c] = 1; }
+    }
+    return [outV, outH];
+  };
+  const mean = new Float32Array(gn), seen = new Uint8Array(gn);
+  for (let g = 0; g < gn; g++) if (cnt[g]) { mean[g] = sum[g] / cnt[g]; seen[g] = 1; }
+  // middle: the middle value of the squares around each one, R squares each way (a sliding count of how many have each brightness)
+  const bin = new Uint8Array(gn); for (let g = 0; g < gn; g++) bin[g] = Math.min(127, mean[g] / 2);
+  const middle = (R, least) => {
+    const mid = new Float32Array(gn), got = new Uint8Array(gn), bins = new Int32Array(128);
+    for (let r = 0; r < gh; r++) {
+      bins.fill(0); let tot = 0; const r0 = Math.max(0, r - R), r1 = Math.min(gh - 1, r + R);
+      const add = (c, by) => { if (c < 0 || c >= gw) return; for (let rr = r0; rr <= r1; rr++) { const q = rr * gw + c; if (seen[q]) { bins[bin[q]] += by; tot += by; } } };
+      for (let c = -R; c < R; c++) add(c, 1);
+      for (let c = 0; c < gw; c++) {
+        add(c + R, 1); if (c) add(c - R - 1, -1);
+        if (tot >= least) { let need = tot * 0.5, b = 0; while (b < 127 && (need -= bins[b]) > 0) b++; mid[r * gw + c] = b * 2 + 1; got[r * gw + c] = 1; }
       }
     }
-    // soften the floor's edge by one pixel so it does not look cut with scissors
-    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-      const p = y * w + x; if (!st.floor[p]) continue;
-      const edge = !(st.floor[p - 1] && st.floor[p + 1] && st.floor[p - w] && st.floor[p + w]);
-      if (edge) { const k = p * 4; for (let c = 0; c < 3; c++) d[k + c] = (d[k + c] + src[k + c]) / 2; }
+    return [mid, got];
+  };
+  let [light, lightHas] = spread(...middle(Math.max(3, Math.round(1.0 / CS)), 6));
+  for (let i = 0; i < 3; i++) [light, lightHas] = spread(light, lightHas);          // smooth the steps out, and reach the squares at the rim
+  // smaller shadows: clearly darker than the patch around them, and wider than a seam or a grout line
+  const [fine, fineHas] = middle(Math.max(1, Math.round(0.3 / CS)), 3), dark = new Float32Array(gn);
+  for (let g = 0; g < gn; g++) if (fineHas[g] && light[g] > 1) { const by = 1 - fine[g] / light[g]; dark[g] = by * clamp((by - 0.06) / 0.08, 0, 1); }      // a twentieth darker is the old floor's own unevenness; a seventh darker is a shadow
+  let [small, smallHas] = spread(dark, fineHas); [small, smallHas] = spread(small, smallHas); [small] = spread(small, smallHas);
+  // what counts as well lit: brighter than six tenths of the floor
+  const hist = new Float64Array(256); let all = 0;
+  for (let g = 0; g < gn; g++) if (cnt[g] && lightHas[g]) { hist[Math.min(255, Math.round(light[g]))] += cnt[g]; all += cnt[g]; }
+  let ref = 0; for (let need = all * 0.6; ref < 255 && (need -= hist[ref]) > 0;) ref++;
+  ref = Math.max(20, ref || 120);
+  // The floor's edge. The outline is only right to a few pixels: a thin rim of old floor is usually left around
+  // furniture and along the baseboard, and a pixel right on the edge is part floor, part sofa leg. Going by the
+  // outline alone leaves that rim showing, a light line around everything on a dark new floor. So near the edge
+  // each pixel is weighed by its color: how much of it is old floor (which becomes new floor) and how much is the
+  // thing beside it (which stays). Outside the outline that goes at most six pixels, one ring at a time, each
+  // pixel only if it touches floor already found, and only where the floor and the thing differ enough to tell.
+  //   edge: 255 well inside the floor, 1 near the edge. rim: those pixels one by one, with the share that is floor.
+  const edge = new Uint8Array(n), tmp = new Uint8Array(n), near = new Uint8Array(n), K = [1, 6, 15, 20, 15, 6, 1];      // near: how much of the three pixels around is floor (255 all of it)
+  for (let y = 0; y < h; y++) for (let x = 0, p = y * w; x < w; x++, p++) {
+    if (x >= 3 && x < w - 3) tmp[p] = fl[p - 3] + 6 * fl[p - 2] + 15 * fl[p - 1] + 20 * fl[p] + 15 * fl[p + 1] + 6 * fl[p + 2] + fl[p + 3];
+    else { let s = 0; for (let i = -3; i <= 3; i++) s += K[i + 3] * fl[y * w + clamp(x + i, 0, w - 1)]; tmp[p] = s; }
+  }
+  for (let y = 0; y < h; y++) for (let x = 0, p = y * w; x < w; x++, p++) {
+    if (!fl[p]) continue; let s = 0;
+    if (y >= 3 && y < h - 3) s = tmp[p - 3 * w] + 6 * tmp[p - 2 * w] + 15 * tmp[p - w] + 20 * tmp[p] + 15 * tmp[p + w] + 6 * tmp[p + 2 * w] + tmp[p + 3 * w];
+    else for (let i = -3; i <= 3; i++) s += K[i + 3] * tmp[clamp(y + i, 0, h - 1) * w + x];
+    near[p] = Math.round(s * 255 / 4096);
+  }
+  const out = new Uint8Array(n), FAR = 8, REACH = 6;                     // out: how many pixels outside the outline (0 on the floor)
+  for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) out[p] = fl[p] ? 0 : Math.min(FAR, x ? out[p - 1] + 1 : FAR, y ? out[p - w] + 1 : FAR);
+  for (let y = h - 1, p = n - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--, p--) if (out[p]) out[p] = Math.min(out[p], x < w - 1 ? out[p + 1] + 1 : FAR, y < h - 1 ? out[p + w] + 1 : FAR);
+  // the old floor's color and the things' colors near each spot, from pixels that are surely one or the other
+  const Q = 4, qw = Math.ceil(w / Q), qh = Math.ceil(h / Q), qn = qw * qh, inF = new Float32Array(qn * 4), inT = new Float32Array(qn * 4), inT2 = new Float32Array(qn * 4), rings = [[], [], [], [], [], [], []];
+  for (let y = 0; y < h; y++) { const row = (y / Q | 0) * qw; for (let x = 0, p = y * w; x < w; x++, p++) {
+    const o = out[p], q = (row + (x / Q | 0)) * 4, k = p * 4;
+    if (o && o <= REACH && y >= yA) rings[o].push(p);
+    for (const to of o ? [o >= 4 ? inT : null, o >= 2 ? inT2 : null] : [near[p] >= 215 ? inF : null]) if (to) { to[q] += src[k]; to[q + 1] += src[k + 1]; to[q + 2] += src[k + 2]; to[q + 3]++; }
+  } }
+  const reach = (acc) => {                                               // each square's color with its neighbors', counting only those that have one
+    const o = new Float32Array(qn * 4);
+    for (let y = 0; y < qh; y++) for (let x = 0; x < qw; x++) { const t = (y * qw + x) * 4; for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= qh) continue; for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= qw) continue; const q = (yy * qw + xx) * 4; if (acc[q + 3]) for (let c = 0; c < 4; c++) o[t + c] += acc[q + c]; } } }
+    return o;
+  };
+  const oldF = reach(reach(inF)), oldT = reach(reach(inT)), oldT2 = reach(inT2), rimAt = [], rimWas = [];
+  // weigh one pixel: [the share of it that is old floor, how sure, the old floor's color there]
+  const weigh = (p, x, y, T, least) => {
+    const q = ((y / Q | 0) * qw + (x / Q | 0)) * 4, k = p * 4, nf = oldF[q + 3], nt = T[q + 3];
+    if (nf <= 3 || nt <= least) return null;
+    const tr = T[q] / nt, tg = T[q + 1] / nt, tb = T[q + 2] / nt, fr = oldF[q] / nf, fg = oldF[q + 1] / nf, fb = oldF[q + 2] / nf, dr = fr - tr, dg = fg - tg, db = fb - tb, far = dr * dr + dg * dg + db * db;
+    const sure = clamp((far - 1000) / 3000, 0, 1); if (!sure) return null;      // only when the floor and the thing differ enough in color to tell them apart
+    const slack = clamp(18 / Math.sqrt(far), 0.03, 0.3);                 // the thing's own texture must not read as a little floor
+    return [clamp((((src[k] - tr) * dr + (src[k + 1] - tg) * dg + (src[k + 2] - tb) * db) / far - slack) / (1 - 2 * slack), 0, 1), sure, fr, fg, fb];
+  };
+  for (let y = yA; y < h; y++) for (let x = 0, p = y * w; x < w; x++, p++) {
+    if (!fl[p]) continue; const v = near[p]; if (v >= 255) { edge[p] = 255; continue; }
+    const k = p * 4, inside = clamp((v - 128) / 100, 0.16, 1), by = weigh(p, x, y, oldT, 3);
+    let part = inside, fr = src[k], fg = src[k + 1], fb = src[k + 2];
+    if (by) {
+      part = inside + (by[0] - inside) * by[1]; fr += (by[2] - fr) * by[1]; fg += (by[3] - fg) * by[1]; fb += (by[4] - fb) * by[1];
+      if (part < inside && x > 0 && x < w - 1 && y > 0 && y < h - 1) {
+        // A pixel in the outline that looks like the thing may be a dark seam or grout line of the old floor running
+        // up to it. If the floor a few pixels further in has the same color, it is old floor, and all of it goes.
+        const nx = near[p + 1] - near[p - 1], ny = near[p + w] - near[p - w], len = Math.hypot(nx, ny);
+        if (len > 0) {
+          const p2 = clamp(Math.round(y + ny / len * 4), 0, h - 1) * w + clamp(Math.round(x + nx / len * 4), 0, w - 1), k2 = p2 * 4;
+          if (near[p2] === 255 && Math.abs(src[k2] - src[k]) + Math.abs(src[k2 + 1] - src[k + 1]) + Math.abs(src[k2 + 2] - src[k + 2]) < 48) { part = 1; fr = src[k]; fg = src[k + 1]; fb = src[k + 2]; }
+        }
+      }
+    }
+    if (part < 0.03) continue;
+    edge[p] = 1; rimAt.push(p); rimWas.push(Math.round(part * 255), fr, fg, fb, Math.round(clamp((v - 185) / 60, 0, 1) * clamp(part * 2, 0, 1) * 255));
+  }
+  const found = new Uint8Array(n);                                       // old floor found outside the outline
+  for (let ring = 1; ring <= REACH; ring++) for (const p of rings[ring]) {
+    const x = p % w, y = (p - x) / w, k = p * 4;
+    if (!((x && (fl[p - 1] || found[p - 1])) || (x < w - 1 && (fl[p + 1] || found[p + 1])) || fl[p - w] || found[p - w] || (y < h - 1 && (fl[p + w] || found[p + w])))) continue;
+    const by = weigh(p, x, y, oldT, 3) || (ring <= 2 ? weigh(p, x, y, oldT2, 3) : null); if (!by) continue;
+    let part = clamp((by[0] - 0.3) / 0.6, 0, 1) * by[1], fr = src[k] + (by[2] - src[k]) * by[1], fg = src[k + 1] + (by[3] - src[k + 1]) * by[1], fb = src[k + 2] + (by[4] - src[k + 2]) * by[1];
+    let whole = ring <= 2 && part >= 0.5;
+    if (ring >= 3 && ring < REACH && by[0] >= 0.8 && by[1] >= 0.5) {
+      // Past the blurred edge the search only goes on through pixels that are plainly old floor: the old floor's
+      // own color, though they may lie in shadow. Anything else is the thing's edge, takes its share, and ends it.
+      const lp = lumOf(src, k), lf = 0.2126 * by[2] + 0.7152 * by[3] + 0.0722 * by[4], up = lf / Math.max(1, lp);
+      if (up >= 0.83 && up <= 2.2 && Math.abs(src[k] * up - by[2]) + Math.abs(src[k + 1] * up - by[3]) + Math.abs(src[k + 2] * up - by[4]) <= 42) { whole = true; part = 1; fr = src[k]; fg = src[k + 1]; fb = src[k + 2]; }
+    }
+    if (whole) found[p] = 1;
+    if (part < 0.03) continue;
+    edge[p] = 1; rimAt.push(p); rimWas.push(Math.round(part * 255), fr, fg, fb, 0);
+  }
+  const rim = { at: Int32Array.from(rimAt), was: Uint8ClampedArray.from(rimWas) };
+  const shade = new Uint8Array(n), glare = new Uint8Array(n), at = (grid, gx, gz) => {
+    const c0 = clamp(Math.floor(gx), 0, gw - 2), r0 = clamp(Math.floor(gz), 0, gh - 2), tx = clamp(gx - c0, 0, 1), tz = clamp(gz - r0, 0, 1), q = r0 * gw + c0;
+    return (grid[q] * (1 - tx) + grid[q + 1] * tx) * (1 - tz) + (grid[q + gw] * (1 - tx) + grid[q + gw + 1] * tx) * tz;
+  };
+  for (let y = yA; y < h; y++) {
+    const z = Math.min(zMax, CAMERA_FT * f / (y - y0)), per = z / f, gz = (z - zMin) / CS - 0.5;
+    for (let x = 0, p = y * w; x < w; x++, p++) if (edge[p]) {
+      const gx = ((x - cx) * per + xMax) / CS - 0.5, L = at(light, gx, gz) / ref;
+      const lit = (L > 1.3 ? 1.3 + (L - 1.3) * 0.6 : L) * (1 - Math.min(0.72, at(small, gx, gz) * 1.05));
+      shade[p] = clamp(Math.round(lit * 100), 28, 200); glare[p] = clamp(Math.round((L - 1.15) * 1.5 * 255), 0, 255);
     }
   }
-  S.base.getContext('2d').putImageData(out, 0, 0);
+  // how far down from the wall or thing above (specks in the outline do not count as a thing)
+  const drop = new Uint8Array(n).fill(255);
+  for (let x = 0; x < w; x++) {
+    let run = 0, gap = 9, open = false;                           // open: the floor here began at something, not at the top of the picture
+    for (let y = 0, p = x; y < h; y++, p += w) {
+      if (fl[p] || found[p]) { if (gap) { if (gap >= 4 || !run) { run = 0; open = y > 0; } else run += gap; gap = 0; } run++; if (open) drop[p] = Math.min(254, run); }
+      else gap++;
+    }
+  }
+  // the color of the light: the ceiling and trim are near white, so their color is the light's
+  const tot = [0, 0, 0]; let seenW = 0;
+  for (let p = 0; p < n; p += 5) if ((st.ids[p] === 7 || st.ids[p] === 8) && st.cover[p] > 250) {
+    const k = p * 4, hi = Math.max(src[k], src[k + 1], src[k + 2]), lo = Math.min(src[k], src[k + 1], src[k + 2]);
+    if (hi > 110 && hi < 250 && (hi - lo) / hi < 0.22) { tot[0] += src[k]; tot[1] += src[k + 1]; tot[2] += src[k + 2]; seenW++; }
+  }
+  const lum = 0.2126 * tot[0] + 0.7152 * tot[1] + 0.0722 * tot[2], tint = seenW > 150 ? tot.map((v) => clamp(1 + (v / lum - 1) * 0.6, 0.9, 1.1)) : [1, 1, 1];
+  LITS.unshift({ st, y0, f, shade, glare, edge, rim, drop, tint }); LITS.length = Math.min(LITS.length, 2);
+  return LITS[0];
+}
+// The new floor laid in perspective and lit by the room, kept until the floor, its direction or the picture changes.
+let LAID = null;
+function floorLayer(pic, st, spec, turn) {
+  const lit = floorLight(pic, st), sig = [spec.name, spec.mat, spec.pw, spec.herring, spec.tw, spec.th, spec.offset, spec.sw, spec.seam, spec.loop, spec.turned, turn].join();
+  if (LAID && LAID.lit === lit && LAID.sig === sig) return LAID;
+  const { w, h } = pic, y0 = pic.horizon, f = pic.focal, cx = w / 2, rgb = new Uint8ClampedArray(w * h * 3), out = [0, 0, 0], tint = lit.tint, shine = spec.shine * 0.7, matte = !spec.shine;      // a flat floor like carpet shows no glare, only a little more light
+  const th = (turn + spec.turned) * Math.PI / 180, cos = Math.cos(th), sin = Math.sin(th);      // herringbone and diagonal tile sit at 45 degrees
+  for (let y = Math.max(0, Math.ceil(y0 + 2)); y < h; y++) {
+    const dy = y - y0, depth = CAMERA_FT * f / dy, per = CAMERA_FT / dy, dz = depth / dy, foot = Math.max(1.5, 0.22 / dz);      // foot: about a quarter of a foot of floor, in pixels down the picture
+    for (let x = 0, p = y * w; x < w; x++, p++) {
+      if (!lit.edge[p]) continue;
+      const X = (x - cx) * per, lean = X / dy;                    // one pixel across covers `per` feet; one pixel down covers dz feet away and leans sideways
+      floorRGB(spec, X * cos - depth * sin, X * sin + depth * cos, Math.abs(per * cos) + Math.abs(dz * sin - lean * cos), Math.abs(per * sin) + Math.abs(dz * cos + lean * sin), x, y, out);
+      const run = lit.drop[p], sat = run < 255 ? 1 - 0.13 * Math.exp(-run / foot) : 1;      // a soft shadow where a wall or a thing meets the floor
+      const lift = lit.shade[p] / 100, k = p * 3, sh = (matte && lift > 1.15 ? 1.15 + (lift - 1.15) * 0.4 : lift) * sat, gl = shine * lit.glare[p] / 255, grit = (hash(x * 7 + 1, y * 13 + 5) - 0.5) * 3.2;
+      for (let c = 0; c < 3; c++) { const val = out[c] * tint[c] * sh; rgb[k + c] = val + (255 - val) * gl + grit; }
+    }
+  }
+  return (LAID = { lit, sig, rgb });
+}
+// Put the new floor into the picture d: laid, lit, with a faint mirror image of what stands above it if it shines.
+function layFloor(pic, st, spec, turn, d) {
+  const { w, h } = pic, y0 = pic.horizon, f = pic.focal, cx = w / 2, fl = st.floor, lay = floorLayer(pic, st, spec, turn), lit = lay.lit, rgb = lay.rgb;
+  let mir = null, mw = 0, mh = 0; const B = 8;
+  if (spec.shine > 0) {
+    // everything that is not floor, shrunk and blurred: what the floor can mirror (with the walls in their new colors)
+    mw = Math.ceil(w / B); mh = Math.ceil(h / B); const acc = new Float32Array(mw * mh * 4);
+    for (let y = 0; y < h; y++) { const row = (y / B | 0) * mw; for (let x = 0, p = y * w; x < w; x++, p++) if (!fl[p] && !lit.edge[p]) { const q = (row + (x / B | 0)) * 4, k = p * 4; acc[q] += d[k]; acc[q + 1] += d[k + 1]; acc[q + 2] += d[k + 2]; acc[q + 3]++; } }
+    mir = new Float32Array(mw * mh * 4);
+    for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+      const o = (y * mw + x) * 4;
+      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= mh) continue; for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= mw) continue; const q = (yy * mw + xx) * 4, wt = (dy ? 1 : 2) * (dx ? 1 : 2); for (let c = 0; c < 4; c++) mir[o + c] += acc[q + c] * wt; } }
+    }
+  }
+  const reach = 0.16 * h;
+  for (let y = Math.max(0, Math.ceil(y0 + 2)); y < h; y++) {
+    const dy = y - y0;
+    for (let x = 0, p = y * w; x < w; x++, p++) {
+      if (lit.edge[p] !== 255) continue;
+      const k = p * 4, j = p * 3; let r = rgb[j], g = rgb[j + 1], b = rgb[j + 2];
+      const run = lit.drop[p];
+      if (mir && run < 255 && y - 2 * run >= 0) {
+        const gx = clamp(x / B - 0.5, 0, mw - 1.001), gy = clamp((y - 2 * run) / B - 0.5, 0, mh - 1.001), c0 = Math.floor(gx), r0 = Math.floor(gy), tx = gx - c0, ty = gy - r0, q = (r0 * mw + c0) * 4;
+        const w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty, q2 = q + mw * 4;
+        const cover = mir[q + 3] * w00 + mir[q + 7] * w10 + mir[q2 + 3] * w01 + mir[q2 + 7] * w11;
+        if (cover > 12 * B) {
+          const graze = 1 - dy / Math.sqrt(dy * dy + f * f + (x - cx) * (x - cx)), m = spec.shine * (0.04 + 0.5 * graze * graze * graze) * Math.exp(-run / reach) * Math.min(1, run / 3) * Math.min(1, cover / (B * B * 8));
+          r += ((mir[q] * w00 + mir[q + 4] * w10 + mir[q2] * w01 + mir[q2 + 4] * w11) / cover - r) * m;
+          g += ((mir[q + 1] * w00 + mir[q + 5] * w10 + mir[q2 + 1] * w01 + mir[q2 + 5] * w11) / cover - g) * m;
+          b += ((mir[q + 2] * w00 + mir[q + 6] * w10 + mir[q2 + 2] * w01 + mir[q2 + 6] * w11) / cover - b) * m;
+        }
+      }
+      d[k] = r; d[k + 1] = g; d[k + 2] = b;
+    }
+  }
+  // near the edge: the old floor's share of each pixel becomes new floor, the rest stays as it is
+  const at = lit.rim.at, was = lit.rim.was, src = st.px.data;
+  for (let i = 0; i < at.length; i++) {
+    const p = at[i], k = p * 4, j = p * 3, o = i * 5, part = was[o] / 255, deep = was[o + 4] / 255;
+    if (!fl[p] && (d[k] !== src[k] || d[k + 1] !== src[k + 1] || d[k + 2] !== src[k + 2])) continue;      // outside the outline and already repainted: it is wall or trim now
+    for (let c = 0; c < 3; c++) { const v = d[k + c] + (rgb[j + c] - was[o + 1 + c]) * part; d[k + c] = v + (rgb[j + c] - v) * deep; }
+  }
 }
 
 // ---------------------------------------------------------------- undo and redo
