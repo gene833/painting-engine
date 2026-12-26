@@ -14,8 +14,8 @@
 .cols,.cols *{overflow-anchor:none}      /* a card that appears under the room must push the page down, not slide away under it */
 @media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}.cols .left{position:sticky;top:8px}}
 #stage{position:relative}
-/* the photo, whole, with its controls floating on it as frosted glass. Where the photo leaves room (a tall photo on a
-   phone, the strip the panel laps over), a soft copy of the picture fills it. */
+/* the photo, whole, with a few small controls floating on it, kept light so the photo shows. Where the photo leaves
+   room (a tall photo on a phone, the strip the panel laps over), a soft copy of the picture fills it. */
 .photo{position:relative;overflow:hidden;isolation:isolate;border-radius:24px;background:#1E1E1C}
 #backdrop{position:absolute;z-index:-1;left:-12%;top:-12%;width:124%;height:124%;filter:blur(22px) brightness(.84) saturate(1.1)}
 #room{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 200px);margin:0 auto;background:var(--line);touch-action:pan-y;cursor:pointer}
@@ -23,19 +23,21 @@
 #drops button{position:absolute;z-index:3;width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:var(--ink);color:#fff;font-size:17px;font-weight:500;line-height:1;padding:0;box-shadow:0 4px 10px rgba(0,0,0,.4)}
 .over{position:absolute;z-index:2;left:10px;right:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none}
 .over>*{pointer-events:auto}
-.over>.steps{pointer-events:none}      /* the strip only shows where they are: a tap goes through it to the photo */
 .over.top{top:10px}.over.low{bottom:10px}
 .over .grp{display:flex;gap:8px}
-.ib{flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;color:var(--ink);font-size:17px;font-weight:600;line-height:1;transition:transform .14s cubic-bezier(.23,1,.32,1),opacity .2s ease}
-.ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.ib{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;color:var(--ink);font-size:17px;font-weight:600;line-height:1;transition:transform .14s cubic-bezier(.23,1,.32,1),opacity .2s ease}
+.ib svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 .ib:active,.pill:active{transform:scale(.94)}
 .ib:disabled{opacity:.45;cursor:default}
-.pill{flex:none;height:44px;padding:0 16px;border:0;border-radius:999px;color:var(--ink);font-size:14px;font-weight:500;white-space:nowrap;transition:transform .14s cubic-bezier(.23,1,.32,1)}
-.pill[aria-pressed=true]{background:var(--ink);color:#fff}
-.steps{display:flex;align-items:center;gap:7px;height:40px;margin:0;padding:0 15px;border-radius:999px;list-style:none;font-size:13px;line-height:1;font-weight:500;color:var(--quiet);white-space:nowrap}
-.steps li+li::before{content:'›';margin-right:7px;color:#B5B5AE;font-weight:500}
-.steps [aria-current=step]{color:var(--ink);font-weight:600}
-.statchip{position:absolute;z-index:2;left:10px;top:62px;padding:6px 11px;border-radius:999px;font-size:12px;line-height:16px;font-weight:600;color:var(--ink);pointer-events:none}
+.pill{position:relative;flex:none;height:36px;padding:0 13px;border:0;border-radius:999px;color:var(--ink);font-size:13px;font-weight:500;white-space:nowrap;transition:transform .14s cubic-bezier(.23,1,.32,1)}
+.ib::after,.pill::after{content:'';position:absolute;inset:-5px}      /* small to look at, still easy to hit with a thumb */
+/* the glass on the photo is thinner than elsewhere: half as white and barely frosted */
+.photo .glass{background:rgba(255,255,255,.5);-webkit-backdrop-filter:blur(8px) saturate(140%);backdrop-filter:blur(8px) saturate(140%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.4),0 6px 16px -10px rgba(21,20,17,.3)}
+.photo .pill[aria-pressed=true]{background:rgba(21,20,17,.72);color:#fff}
+/* the tips: a plain question mark, no circle, so it stays out of the way */
+.ib.bare{background:none;color:#fff;font-size:19px;opacity:.9;text-shadow:0 1px 2px rgba(0,0,0,.6),0 0 8px rgba(0,0,0,.35)}
+/* only while See my photo is on: which side is which */
+.statchip{position:absolute;z-index:2;left:10px;top:52px;padding:4px 9px;border-radius:999px;font-size:11.5px;line-height:15px;font-weight:600;color:var(--ink);pointer-events:none}
 .statchip.r{left:auto;right:10px}
 .lip{margin-top:8px}
 .lip #hint{margin:0}
@@ -51,7 +53,7 @@
   .photo{border-radius:0;padding-bottom:22px}
   #room{max-height:40vh;max-height:40dvh}
   .over.top{top:max(10px,env(safe-area-inset-top))}
-  .statchip{top:calc(max(10px,env(safe-area-inset-top)) + 52px)}
+  .statchip{top:calc(max(10px,env(safe-area-inset-top)) + 42px)}
   .over.low{bottom:32px}
   .lip{position:relative;z-index:3;margin-top:-22px;min-height:22px;padding:14px 20px 4px;border-radius:24px 24px 0 0;background:#fff;box-shadow:0 -1px 0 rgba(21,20,17,.05),0 -16px 28px -18px rgba(21,20,17,.45)}
   .lip:has(>:not([hidden])){padding-bottom:8px}
@@ -304,7 +306,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V32</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V33</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -363,10 +365,9 @@ details.owner .line{font-size:13px}
           <canvas id="room" width="16" height="12" aria-label="Your room. Tap a wall, the floor or a piece of furniture to change it."></canvas>
           <div class="over top">
             <button class="ib glass" type="button" id="againBtn" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-            <ol class="steps glass" id="stepStrip" aria-label="Steps"><li aria-current="step">1 Room</li><li>2 Price</li><li>3 Pros</li></ol>
-            <button class="ib glass" type="button" id="howBtn" aria-label="Show me how this works">?</button>
+            <button class="ib bare" type="button" id="howBtn" aria-label="Show me how this works">?</button>
           </div>
-          <span class="statchip glass" id="statChip"></span><span class="statchip glass r" id="statChip2" hidden></span>
+          <span class="statchip glass" id="statChip" hidden></span><span class="statchip glass r" id="statChip2" hidden>Now</span>
           <div class="over low">
             <button class="pill glass" type="button" id="seeBtn" aria-pressed="false">See my photo</button>
             <span class="grp">
@@ -469,7 +470,7 @@ details.owner .line{font-size:13px}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V32</p>
+          <p class="fine">Private preview · V33</p>
         </details>
       </div>
 
@@ -1736,10 +1737,10 @@ function render() {
     x.fillStyle = '#151411'; x.font = '600 ' + r * 0.9 + 'px system-ui, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.fillText('‹ ›', cut, Hh / 2 + 1); x.textAlign = 'left';
   } else draw(x, true);
   const back = $('backdrop'); back.getContext('2d').drawImage(canvas, 0, 0, back.width, back.height);      // the soft copy behind the photo
-  // floating on the photo: what is being looked at, and the way to the photo as it was taken
-  const idea = ideaNow(), now = view === 'look' ? 'AI picture' : tags().length ? 'Quick preview' : pic.baked ? 'AI picture' : S.sample ? 'Sample room' : 'Your photo', first = S.sample ? 'Sample room' : 'Your photo';
-  $('statChip').textContent = view === 'compare' ? first : now; $('statChip').hidden = view === 'compare' && S.split < 0.22;
-  $('statChip2').textContent = now === first ? 'Now' : now; $('statChip2').hidden = view !== 'compare' || S.split > 0.78;
+  // nothing is written on the photo, except while See my photo is on: then each side of the line says which it is
+  const idea = ideaNow();
+  $('statChip').textContent = S.sample ? 'Sample room' : 'Your photo'; $('statChip').hidden = view !== 'compare' || S.split < 0.22;
+  $('statChip2').hidden = view !== 'compare' || S.split > 0.78;
   $('seeBtn').setAttribute('aria-pressed', String(view !== 'room')); $('seeBtn').textContent = view === 'room' ? 'See my photo' : 'Back to my room';
   $('hint').textContent = view === 'look' ? 'This AI picture could not be opened for more changes. Tap “Back to my room” to carry on.' : view === 'compare' ? 'Drag the line. Left is your photo, right is the room now.'
     : idea >= 0 ? S.ideas[idea].name + ' look. Tap anything to change it.'
@@ -1978,12 +1979,6 @@ function renderStep() {
   document.documentElement.classList.toggle('asking', S.step === 'ask');
   if (S.step === 'ask') renderAsk();
   $('againBtn').setAttribute('aria-label', S.step === 'price' ? 'Back to the room' : 'Start over with a new photo');
-  renderStrip();
-}
-// The strip on the photo: the room, then the price, then the pros.
-function renderStrip() {
-  const at = S.step !== 'price' ? 0 : $('proCard').hidden ? 1 : 2;
-  [...$('stepStrip').children].forEach((li, i) => { if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
 }
 // The questions that fit what was chosen: furniture for any job, paint supply for paint, the old floor and stairs for a floor.
 function asking() { const p = priced(), list = []; if (p.paint) list.push('supply'); if (p.floor) list.push('old', 'stairs'); if (p.paint || p.floor) list.push('move'); return list; }
@@ -2527,7 +2522,7 @@ function renderPrice() {
 }
 
 // ---------------------------------------------------------------- hand this look to local pros
-$('proBtn').onclick = () => { if (S.sample) { showSetup(true); return scrollTo(0, 0); } $('proCard').hidden = false; renderStrip(); $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('zip').focus({ preventScroll: true }); };
+$('proBtn').onclick = () => { if (S.sample) { showSetup(true); return scrollTo(0, 0); } $('proCard').hidden = false; $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('zip').focus({ preventScroll: true }); };
 $('zipForm').onsubmit = async (e) => {
   e.preventDefault();
   const zip = $('zip').value.trim(); note('zipMsg', '');

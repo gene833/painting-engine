@@ -234,16 +234,18 @@ something of their own.
 
 **The room screen (V32).** On a phone the photo is pinned to the top of the screen, edge to edge
 and whole (never cropped: where a photo leaves room, a soft copy of itself fills it), and the
-panel under it is one white sheet. Floating on the photo, as frosted glass:
-- Back. From the price it returns to the room. From the room it leaves for a new photo, and asks
-  for a second tap first, since the room is not kept.
-- The steps: 1 Room, 2 Price, 3 Pros.
-- "?", which replays the tour.
-- A chip saying what is being looked at: "Your photo", "Quick preview" (changes laid over the
-  picture, not yet made real) or "AI picture".
-- "See my photo": the photo as it was taken against the room as it is now, with a line to drag.
-  The same button goes back.
-- Share, Undo and Redo.
+panel under it is one white sheet. Floating on the photo are a few small controls, kept light so
+the photo shows (V33): 36px buttons of thin glass, half as white as glass elsewhere and barely
+frosted.
+- Back, top left. From the price it returns to the room. From the room it leaves for a new photo,
+  and asks for a second tap first, since the room is not kept.
+- "?", top right: a plain question mark with no circle. It replays the tour.
+- "See my photo", bottom left: the photo as it was taken against the room as it is now, with a
+  line to drag. The same button goes back. Only while it is on, each side of the line carries a
+  small label ("Your photo", "Now").
+- Share, Undo and Redo, bottom right.
+
+Nothing else is written on the photo: no chip saying what the picture is, and no strip of steps.
 
 Three tabs at the very bottom, one at a time; with a mouse the photo is on the left and all three
 are on the page at once:
