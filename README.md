@@ -223,14 +223,13 @@ all work with no photo, no code and no AI call; "Make it real", typed requests t
 draw, 3D and sending to a pro say they work on the customer's own photo and lead back to the
 door. Use only a photo you have the right to show publicly.
 
-**It opens as the photo (V34).** The room opens exactly as it was taken: no color and no floor
-is put on it. Three ready-made looks are still picked for it (`IDEAS` and `pickIdeas()` in
-`index.html`): a wall color and a floor from our own colors and floors, one of them with a second
-color on the biggest wall. Trim and ceiling are left alone. A look that would leave the walls
-much as they are is passed over (white is not offered for walls that are white already). The
-three looks wait in Versions, under the pictures; a tap puts one on, as one step to undo, and the
-line under the photo names it ("Calm sage look. Tap anything to change it.") until they change
-something of their own. "See my price" stays grey until a color or a floor is chosen.
+**It opens as the photo (V34), and no looks are offered (V36).** The room opens exactly as it
+was taken: no color and no floor is put on it, and "See my price" stays grey until a color or a
+floor is chosen. From V26 the room opened on the first of three ready-made looks, and from V34
+the looks waited in Versions; in V36 the owner took the section out. What worked a look out and
+put it on (`IDEAS`, `pickIdeas()`, `putIdea()`, `ideaNow()` in `index.html`) is kept as it was:
+it is part of what the lock holds fixed, and the lock's run still uses it, so the section can
+come back without touching it.
 
 One thing follows from opening with no floor on: when the furniture-free picture arrives (about a
 minute in), `emptyRoom()` reads the floor's direction again from it, as it was written to do
@@ -274,7 +273,7 @@ are on the page at once:
   listed here, each with an ×, and what was asked stays listed with the picture it made.
 - **Versions.** The customer's photo and every picture made real in this visit, as thumbnails. A
   tap makes that picture the room again, as it was when it was new, and Undo goes back to where
-  they were. Under them the three ready-made looks, and at the foot the owner's time and cost.
+  they were. At the foot, the owner's time and cost.
 
 Above the tabs: "See my price", the main button, and beside it "Make it real", outlined, shown
 when a change is waiting and always on Ask.
@@ -400,12 +399,19 @@ Then the room:
 
 12. **Our own color library** (`palette.js`, 1,610 colors), in fourteen batches (families) of
     strips, seven steps each from light to dark, like a fan deck. A tap on a shade paints the
-    picked part. It opens under the color row two ways: "All 1,610" opens it to browse by batch,
-    and a tap on any color in the row paints with that color and opens the batch it belongs to
-    (the family of the shade closest to it, that shade's own strip first: Navy opens Indigos at
-    Blueberry). On a phone the row moves up under the photo so the batch opens in sight. There
-    is no search box (V34); any color at all is still under "Custom", colors used lately come
-    first in the row, and a name typed on Ask works too ("wall 1 merlot 6"). The palette is made by `tools/make_palette.py` from a grid in the
+    picked part. Two things can show under the color row (V36):
+    - *Seven shades.* A tap on any color in the row paints with that color and shows under the
+      row the seven shades that go with it: the one strip its closest library shade sits on
+      (Navy shows Blueberry, Greige shows Wheat). Only those seven. On a phone the page moves
+      up just enough to show them.
+    - *The library.* "All 1,610" opens it, at the batch of the strip that was showing. The
+      batches are fourteen plain dots in two even rows of seven, on the same columns as the
+      shades, with the name of the one that is showing under them ("Blues · 105 colors").
+      "Fewer colors" puts it all away.
+
+    There is no search box (V34); any color at all is still under "Custom", colors used lately
+    come first in the row, and a name typed on Ask works too ("wall 1 merlot 6").
+    The palette is made by `tools/make_palette.py` from a grid in the
     OKLCH color space, with whites and neutrals given the most strips and neighbouring strips
     staggered in lightness so any paint-like color has one of ours close by. It is **not taken
     from any paint company's list**, and the names are our own (one word per strip plus the
