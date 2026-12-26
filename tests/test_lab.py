@@ -192,12 +192,14 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "putIdea" not in opening and "rebuildBase" not in opening                                        # the room opens as the photo itself: no look is put on it
     assert "Ready-made looks" not in page and 'id="ideaList"' not in page and "renderIdeas" not in page         # and none is offered: the section is gone (what works a look out is kept, under the lock)
     assert 'id="libSearch"' not in page and "showShades(hex)" in page and 'id="libTitle"' in page            # no search box in the colors; a tap on a color shows its seven shades; the batches are dots with one name
-    assert 'id="thingsWait" role="status" hidden>' in page and "Furniture will be ready to move in about a minute." in page and "pic.emptying !== 'running'" in page      # the line that says why furniture cannot be moved yet
+    # passing messages pop up on the photo and go by themselves; nothing is written under it
+    assert '<p class="toast" id="toast" role="status" aria-live="polite"></p>' in stage and 'id="hint"' not in page and 'id="thingsWait"' not in page
+    assert "Furniture will be ready to move in about a minute." in page and "Furniture is ready to move." in page
     form = page[page.index('<form class="say"'):page.index("</form>", page.index('<form class="say"'))]
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('id="viewerCard"')]
-    assert '<details class="owner">' in owner and "Private preview · V36" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V37" in owner                             # the owner's tools, at the foot of Versions
     # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
     lock = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lock.json")))
     assert lock["base"].startswith("a46237b") and len(lock["engine"]) == 70 and len(lock["tables"]) == 14 and len(lock["pictures"]) == 20

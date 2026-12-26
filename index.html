@@ -15,8 +15,9 @@
 @media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}.cols .left{position:sticky;top:8px}}
 #stage{position:relative}
 /* the photo, whole, with a few small controls floating on it, kept light so the photo shows. Where the photo leaves
-   room (a tall photo on a phone, the strip the panel laps over), a soft copy of the picture fills it. */
-.photo{position:relative;overflow:hidden;isolation:isolate;border-radius:24px;background:#1E1E1C}
+   room (a tall photo on a phone, the strip the panel laps over), a soft copy of the picture fills it. The box clips (it cannot be
+   scrolled, even by the browser bringing a button into view): the soft copy is bigger than the box. */
+.photo{position:relative;overflow:hidden;overflow:clip;isolation:isolate;border-radius:24px;background:#1E1E1C}
 #backdrop{position:absolute;z-index:-1;left:-12%;top:-12%;width:124%;height:124%;filter:blur(22px) brightness(.84) saturate(1.1)}
 #room{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 200px);margin:0 auto;background:var(--line);touch-action:pan-y;cursor:pointer}
 #room.dragging{cursor:grabbing}
@@ -40,13 +41,16 @@
 .statchip{position:absolute;z-index:2;left:10px;top:52px;padding:4px 9px;border-radius:999px;font-size:11.5px;line-height:15px;font-weight:600;color:var(--ink);pointer-events:none}
 .statchip.r{left:auto;right:10px}
 .lip{margin-top:8px}
-.lip #hint{margin:0}
-#thingsWait{display:flex;align-items:center;gap:7px;margin:0}
-#thingsWait[hidden]{display:none}
-#hint:not([hidden])+#thingsWait{margin-top:3px}
-#thingsWait i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--quiet);animation:waitdot 1.3s ease-in-out infinite}
-@keyframes waitdot{0%,100%{opacity:.25}50%{opacity:1}}
-@media(prefers-reduced-motion:reduce){#thingsWait i{animation:none;opacity:.6}}
+/* Every passing message (a tip as the room opens, "furniture will be ready in about a minute", "tap again to start
+   over") pops up here: on the photo, over the row of small buttons, and goes by itself after a few seconds. Nothing
+   is written under the photo. A tap puts it away sooner. */
+.toast{position:absolute;z-index:3;left:10px;right:10px;bottom:10px;display:flex;align-items:center;justify-content:center;min-height:36px;margin:0;padding:9px 16px;border-radius:18px;
+  background:rgba(21,20,17,.84);-webkit-backdrop-filter:blur(14px) saturate(140%);backdrop-filter:blur(14px) saturate(140%);box-shadow:0 10px 24px -12px rgba(0,0,0,.55);
+  color:#fff;font-size:13.5px;line-height:18px;font-weight:500;text-align:center;text-wrap:balance;cursor:pointer;
+  opacity:0;visibility:hidden;transform:translateY(12px) scale(.98);transition:opacity .2s ease,transform .2s ease,visibility 0s linear .2s}
+.toast.on{opacity:1;visibility:visible;transform:none;transition:opacity .28s cubic-bezier(.2,.8,.2,1),transform .34s cubic-bezier(.2,.8,.2,1),visibility 0s}
+@media(prefers-reduced-motion:reduce){.toast,.toast.on{transform:none;transition:opacity .15s linear,visibility 0s linear .15s}.toast.on{transition:opacity .15s linear,visibility 0s}}
+#flashMsg{display:none}      /* where the page keeps the message; the pop-up shows it */
 .action{margin-top:10px}
 /* on a phone the photo is pinned to the top, edge to edge, and the panel under it is one white sheet that laps over
    the photo's foot; the two main buttons and the tabs stay at the bottom */
@@ -61,6 +65,7 @@
   .over.top{top:max(10px,env(safe-area-inset-top))}
   .statchip{top:calc(max(10px,env(safe-area-inset-top)) + 42px)}
   .over.low{bottom:32px}
+  .toast{bottom:32px}
   .lip{position:relative;z-index:3;margin-top:-22px;min-height:22px;padding:14px 20px 4px;border-radius:24px 24px 0 0;background:#fff;box-shadow:0 -1px 0 rgba(21,20,17,.05),0 -16px 28px -18px rgba(21,20,17,.45)}
   .lip:has(>:not([hidden])){padding-bottom:8px}
   #stage .picked{padding:0;border:0;background:transparent;box-shadow:none;margin-top:4px}#stage .picked>strong{font-size:13px;color:var(--muted)}
@@ -317,7 +322,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V36</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V37</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -387,13 +392,12 @@ details.owner .line{font-size:13px}
               <button class="ib glass" type="button" id="redoBtn" aria-label="Redo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l5 5-5 5"/><path d="M20 10H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
             </span>
           </div>
+          <!-- every passing message pops up here, over the row of small buttons, and goes by itself -->
+          <p class="toast" id="toast" role="status" aria-live="polite"></p>
+          <p id="flashMsg" hidden></p>
         </div>
         <div id="drops"></div>
         <div class="lip">
-          <p class="fine" id="hint">Tap a wall, the floor or a piece of furniture to change it.</p>
-          <!-- shown while the furniture-free picture is on its way: until it is in, things cannot be moved -->
-          <p class="fine" id="thingsWait" role="status" hidden><i aria-hidden="true"></i>Furniture will be ready to move in about a minute.</p>
-          <p class="msg" id="flashMsg" role="status" hidden style="margin-top:4px"></p>
           <div class="samplebar" id="sampleBar" hidden><span>This is a sample room.</span><button class="btn small" type="button" id="sampleTry">Try it on your room</button></div>
           <!-- shown while one or more things are picked -->
           <div class="picked" id="thingBar" hidden>
@@ -478,7 +482,7 @@ details.owner .line{font-size:13px}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V36</p>
+          <p class="fine">Private preview · V37</p>
         </details>
       </div>
 
@@ -801,8 +805,23 @@ function log(what, seconds, units) {
   row.append(a, b); $('logList').prepend(row);
   $('logTotal').textContent = 'AI spend this session: ' + cents(S.spent) + '.';
 }
+// A passing message. It is kept in #flashMsg, which the room clears whenever something changes (see changed() and
+// restore()), and shown by the pop-up on the photo, which follows that element: up when it has words, away when it is
+// emptied. It goes by itself: after `ms`, or else after a time that grows with its length, 3.5 to 7 seconds.
 let flashTimer = 0;
-function flash(text) { clearTimeout(flashTimer); note('flashMsg', text); flashTimer = setTimeout(() => note('flashMsg', ''), 5000); }
+function flash(text, ms) {
+  clearTimeout(flashTimer); note('flashMsg', text);
+  flashTimer = setTimeout(() => note('flashMsg', ''), ms || clamp(2200 + text.length * 50, 3500, 7000));
+}
+new MutationObserver(() => {
+  const text = $('flashMsg').textContent, pop = $('toast');
+  if (text) pop.textContent = text;                          // the words stay while it slides away
+  pop.classList.toggle('on', !!text);
+}).observe($('flashMsg'), { childList: true, characterData: true, subtree: true });
+$('toast').onclick = () => { clearTimeout(flashTimer); note('flashMsg', ''); };
+// Moving or removing a thing needs the picture of the room without its furniture, which the AI draws in about a minute.
+// The room this was last seen running for; when it is in, the pop-up says so (see render()).
+let waitedFor = null;
 // Our own color library (palette.js): families of strips, seven steps each from light to dark. A color's name is its strip and its step.
 const LIB = { byHex: new Map(), byName: new Map(), strips: [], lab: null };
 PALETTE.forEach(([family, strips], f) => strips.forEach(([name, hexes]) => {
@@ -882,7 +901,7 @@ let leaveAt = -1e9;
 $('againBtn').onclick = () => {
   if (S.busy) return;
   if (S.step === 'price') return goStep('design');
-  if (performance.now() - leaveAt > 5000) { leaveAt = performance.now(); return flash('Tap the arrow again to start over with a new photo. This room is not kept.'); }
+  if (performance.now() - leaveAt > 7000) { leaveAt = performance.now(); return flash('Tap the arrow again to start over with a new photo. This room is not kept.'); }
   leaveAt = -1e9; showSetup(true); scrollTo(0, 0);
 };
 $('backDoor').onclick = () => { showSetup(true); scrollTo(0, 0); };
@@ -966,7 +985,9 @@ async function openRoom(seg, sample) {
   // The rest carries on in the background: the room is already usable for floors and colors.
   const run = ++S.run;
   emptyRoom(pic); if (!sample) sizeRoom(run);
-  render();                                                  // the line that says the furniture is not ready to move yet
+  render();
+  // what can be done, and, while the furniture-free picture is on its way, that the furniture needs about a minute
+  flash(pic.emptying === 'running' && !sample ? 'Tap a wall or the floor to change it. Furniture will be ready to move in about a minute.' : 'Tap a wall, the floor or a piece of furniture to change it.', 7000);
 }
 $('setup').onsubmit = async (e) => {
   e.preventDefault();
@@ -1739,12 +1760,8 @@ function render() {
   $('statChip').textContent = S.sample ? 'Sample room' : 'Your photo'; $('statChip').hidden = view !== 'compare' || S.split < 0.22;
   $('statChip2').hidden = view !== 'compare' || S.split > 0.78;
   $('seeBtn').setAttribute('aria-pressed', String(view !== 'room')); $('seeBtn').textContent = view === 'room' ? 'See my photo' : 'Back to my room';
-  $('hint').textContent = view === 'look' ? 'This AI picture could not be opened for more changes. Tap “Back to my room” to carry on.' : view === 'compare' ? 'Drag the line. Left is your photo, right is the room now.'
-    : 'Tap a wall, the floor or a piece of furniture to change it.';
-  $('hint').hidden = S.step === 'price' || (view === 'room' && (S.sel.length > 0 || S.marked || H.length > 0 || R.length > 0));
-  // Moving or removing a thing needs the picture of the room without its furniture, which the AI is still drawing for
-  // about a minute after a room opens. Until it is in, a line says so; emptyRoom() redraws the screen when it arrives.
-  $('thingsWait').hidden = S.step === 'price' || !!S.sample || pic.emptying !== 'running';
+  if (pic.emptying === 'running') waitedFor = S.sample ? null : pic;
+  else if (waitedFor === pic) { waitedFor = null; if (pic.emptying === 'ready' && pic.emptied) flash('Furniture is ready to move.'); }
   $('undoBtn').disabled = S.busy || S.step !== 'design' || !H.length; $('redoBtn').disabled = S.busy || S.step !== 'design' || !R.length;
   // each picked thing carries an × on its corner
   const host = $('drops'), show = view === 'room' && !S.drag && !S.busy ? S.sel.filter((t) => !t.hidden) : [];
@@ -2438,7 +2455,7 @@ async function goVersion(v, name) {
   if (v.only) {                                       // made, but never read back: it can be looked at
     let i = S.looks.findIndex((l) => l.img === v.img);
     if (i < 0) { const l = { img: v.img, label: v.label, seconds: 0 }; SEEN.add(l); S.looks.push(l); i = S.looks.length - 1; }
-    S.look = i; S.view = 'look'; S.sel = []; S.marked = false; renderAll(); return scrollTo({ top: 0, behavior: 'smooth' });
+    S.look = i; S.view = 'look'; S.sel = []; S.marked = false; renderAll(); flash('This AI picture can only be looked at. It could not be opened for more changes.'); return scrollTo({ top: 0, behavior: 'smooth' });
   }
   if (v.id === S.pic.id && !tags().length) { if (S.view !== 'room') { S.view = 'room'; renderAll(); } return flash('This is the picture you are on.'); }
   const before = snap(); let pic = alive(v.id);
