@@ -160,3 +160,20 @@ def test_the_main_page_is_the_visualizer_and_the_earlier_flow_is_parked():
     shared = c.get("/estimate.js")
     assert shared.status_code == 200 and shared.content_type.startswith("text/javascript") and b"function estimate(" in shared.data and b"RATE_DEFAULTS" in shared.data
     assert b'<script src="estimate.js"></script>' in home and b"function estimate(" not in home and b'<script src="estimate.js"></script>' in page.data
+
+
+def test_one_look_and_one_name_on_every_page_with_the_typeface_from_our_own_site():
+    c = A.app.test_client()
+    css = c.get("/match.css").data
+    assert b"font-family:'Geist'" in css and b"vendor/geist/geist-latin-wght-normal.woff2" in css and b"--ink:#151411" in css and b"--bg:#FAFAF9" in css
+    assert b"--brand:#151411" in css and b"#285B48" not in css                                               # no green: what asked for the brand color gets the ink
+    for name in ("geist-latin-wght-normal.woff2", "geist-latin-ext-wght-normal.woff2"):
+        font = c.get("/vendor/geist/" + name)
+        assert font.status_code == 200 and font.content_type == "font/woff2" and font.data[:4] == b"wOF2" and len(font.data) > 10_000
+    assert c.get("/vendor/geist/LICENSE.txt").status_code == 404 and c.get("/vendor/geist/../../ai_beta/app.py").status_code == 404      # only the two font files are handed out
+    for path in ("/", "/status.html", "/job.html", "/admin.html", "/terms.html", "/privacy.html"):
+        page = c.get(path).data
+        assert b"HomeQuoter" in page and b"Paint Studio" not in page and b"paint studio" not in page, path
+        assert b"fonts.googleapis.com" not in page and b"fonts.gstatic.com" not in page and b'href="match.css"' in page, path      # no page fetches a font from anyone else
+    assert b"The typeface comes from this site itself" in c.get("/privacy.html").data
+    assert b"Paint Studio" in c.get("/paint-flow.html").data                                                 # the earlier page keeps its old name and look
