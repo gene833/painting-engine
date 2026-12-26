@@ -20,8 +20,18 @@ page, the owner page, terms and privacy) and in the style section of `index.html
 - Google's attribution keeps its own type, as Google requires.
 
 The two old pages, `paint-flow.html` and `classic.html`, keep their earlier look and name.
-The layout of the room screen, the questions, the price and the pros follows in later passes;
-V31 changes the look only.
+V31 changed the look only. V32 lays the room screen out anew (see "The room screen" below). The
+questions, the price and the pros keep their V31 layout until later passes.
+
+**The lock.** The restyle moves and redraws the buttons; it must not change how the app talks to
+its AI services or how the room is painted. `tests/lock.json` is a record of V31, taken before the
+layout was touched: the text of the 70 functions that read a photo, lay paint and floors, move and
+remove things, keep the undo history, work out the price and talk to the server, and of the 14
+tables they work from; the picture after each of 20 steps of one fixed run on the test room; and
+every message the page sent to the server during it. `tests/browser_lock.py` runs the same steps
+on the current page and fails on any difference: a letter, a pixel or a byte. A restyle pass is
+merged only when the lock holds. (`finish()`, which sends "Make it real", is not among the 70
+because one of its error messages named the old Looks tab; what it sends is held by the messages.)
 
 ## Pages
 
@@ -200,11 +210,11 @@ estimate, not a count). The rest of the screen is a tour of what can be done in 
 how, played on the drawn room from the door with a finger doing each thing: tap a wall to paint
 it, tap the floor for a new one, tap furniture to move it or take it out, or just say it, make it
 real, then see your price. Each step builds on the one before and moves on by itself; the dots
-jump to a step. The room opens the moment it is ready, wherever the tour is. "How it works" in
-the room (top of "Colors and floor") plays the same tour again, with "Got it" to close.
+jump to a step. The room opens the moment it is ready, wherever the tour is. The "?" on the
+photo plays the same tour again, with "Got it" to close.
 
 **The sample room.** The owner can save the room on their screen as the sample room: open a
-room from a photo of their own, then "For the owner" at the bottom → owner password → "Save as
+room from a photo of their own, then "For the owner" at the foot of Versions → owner password → "Save as
 the sample room" (`POST /api/match/admin/sample`; a new one replaces the old; "Remove the sample
 room" takes it away). The server keeps the photo, its outlines, the emptied room and the size,
 re-saved as plain pictures. When there is one, the door shows "or play with a sample room"
@@ -217,17 +227,54 @@ door. Use only a photo you have the right to show publicly.
 (`IDEAS` and `pickIdeas()` in `index.html`): a wall color and a floor from our own colors and
 floors, one of them with a second color on the biggest wall. Trim and ceiling are left alone.
 A look that would leave the walls much as they are is passed over (white is not offered for
-walls that are white already). "Looks for your room" shows the customer's photo ("As it is")
-and the three looks; a tap switches, as one step to undo. The look the room opened on is where
-they start, not a change to undo. The line under the picture names the look ("Look 1 of 3:
-Calm sage") until they change something of their own.
+walls that are white already). The three looks are listed in Versions, under the pictures; a tap
+switches, as one step to undo. The look the room opened on is where they start, not a change to
+undo. The line under the photo names the look ("Calm sage look. Tap anything to change it.") until they change
+something of their own.
 
-**On a phone, three tabs.** The tools sit behind a bar at the very bottom, one at a time:
-Looks (the ready-made looks and the pictures the AI has made), Colors & floor, and Ask (say it
-in words). "Make it real" and "See my price" stay just above the bar. A tap on a wall or the
-floor in the picture goes to Colors & floor. With a mouse all the tools are on the page at once.
+**The room screen (V32).** On a phone the photo is pinned to the top of the screen, edge to edge
+and whole (never cropped: where a photo leaves room, a soft copy of itself fills it), and the
+panel under it is one white sheet. Floating on the photo, as frosted glass:
+- Back. From the price it returns to the room. From the room it leaves for a new photo, and asks
+  for a second tap first, since the room is not kept.
+- The steps: 1 Room, 2 Price, 3 Pros.
+- "?", which replays the tour.
+- A chip saying what is being looked at: "Your photo", "Quick preview" (changes laid over the
+  picture, not yet made real) or "AI picture".
+- "See my photo": the photo as it was taken against the room as it is now, with a line to drag.
+  The same button goes back.
+- Share, Undo and Redo.
 
-**Making it real.** "Make it real" (and any typed request the AI has to draw) opens a screen of
+Three tabs at the very bottom, one at a time; with a mouse the photo is on the left and all three
+are on the page at once:
+- **Colors & floor.** *Paint*: a tile for each part that was found (Walls, Ceiling, Trim, Doors)
+  showing the color it has, or its own color from the photo while it is unpainted. The walls are
+  painted together by default; tapping one wall in the photo (or its chip under the tiles) paints
+  just that one, and the Walls tile splits to show both colors. Then the row of colors, which
+  ends in "All 1,610", the whole library. *Floor*, always showing under it: the floor type, that
+  type's floors, and "More" (the options and the direction).
+- **Ask.** A box to type in and example requests. No send arrow: Return adds what was typed to the
+  changes that are waiting (typed colors, floors and removals still happen on the spot), and
+  "Make it real" is the only button that sends, for typed requests and for color and floor
+  changes together. Words still in the box when it is tapped go too. The waiting changes are
+  listed here, each with an ×, and what was asked stays listed with the picture it made.
+- **Versions.** The customer's photo and every picture made real in this visit, as thumbnails. A
+  tap makes that picture the room again, as it was when it was new, and Undo goes back to where
+  they were. Under them the three ready-made looks, and at the foot the owner's time and cost.
+
+Above the tabs: "See my price", the main button, and beside it "Make it real", outlined, shown
+when a change is waiting and always on Ask.
+
+*Where the versions are kept.* In the page's memory, for this visit only: nothing is saved on the
+phone or the server, and a reload starts over. The page holds four pictures whole at a time, as
+before (`trim()`), so a phone does not run out of memory. For an older one Versions keeps the
+photo and its outlines (two small pictures, `pack()`), and reads it again when it is tapped
+(`readPicture()`, no AI call): it comes back exactly as it was. The first photo's emptied room,
+paid for once, is put back with it; an older AI picture is emptied again only if a thing is then
+moved or removed in it. A picture the AI made that could not be read back is listed too, to look
+at.
+
+**Making it real.** "Make it real" opens a screen of
 its own while it works: the picture being redrawn with a light passing over it, a bar, and the
 two things being done, each explained in a sentence and ticked off as it finishes: redrawing the
 room as one real photo (`/api/lab/finish`), then reading the new photo so it can be changed
@@ -241,11 +288,10 @@ Then the room:
    the customer's own photo and floors and colors work. Two things carry on in the background:
    "empty the room" (so things can be moved or removed without leaving a ghost; 23 units) and
    the room scan (size for a price; 8 units).
-2. **One row of parts, one roll of choices.** Under the picture: a chip for all walls, each
-   wall, the ceiling, the trim, the doors and the floor, each with a dot of the color it has
-   been given, and one roll that shows named colors, or floors for the floor. A tap on a part
-   in the picture picks its chip and puts a line around it until a color is chosen (a line
-   only, no tint, so the color reads true). "All walls" replaces single-wall choices.
+2. **Tap a part, pick a color.** A tap on a wall, the ceiling, the trim or a door in the photo
+   picks it in Colors & floor and puts a line around it until a color is chosen (a line only,
+   no tint, so the color reads true); a tap on the floor brings up the Floor section. "All
+   walls" replaces single-wall choices.
 3. **Walls keep their numbers.** The emptied room is a new picture and its walls come back
    numbered afresh; they are matched to the photo's walls by overlap, so "Wall 2" is the same
    wall whether or not something has been moved or removed.
@@ -296,7 +342,8 @@ Then the room:
    Clear, with resize, flip, copy and 3D under More. Dragging one moves every picked thing.
    A removal asked for before the emptied room is ready is carried out the moment it is.
 6. **Say anything.** Floors, the listed colors and removals of things the page knows happen on
-   the spot. Anything else goes straight to the AI in the customer's words.
+   the spot. Anything else waits with the other changes and goes to the AI, in the customer's
+   words, when they tap "Make it real".
 7. **Make it real, and keep going** (`/api/lab/finish`, `ai_beta/lab.py`). The AI redraws the
    room with every change in it (7 units). The page then reads that picture like a new photo
    (the ordinary analysis, about 16 units) and it becomes the room, so the next change builds
@@ -307,8 +354,9 @@ Then the room:
 9. **Turn one thing into 3D** (`/api/lab/3d`): Fal's SAM 3D Objects rebuilds the thing as a 3D
    model, shown in a viewer that can be turned. "Use this angle" puts that view back in the
    room. 2 units.
-10. **Compare and share.** A before/after slider against the original photo, a Share button (an
-    AI picture carries an "AI preview" strip), and the last four AI pictures kept as looks.
+10. **Compare and share.** "See my photo" is a before/after slider against the original photo;
+    a Share button (an AI picture carries an "AI preview" strip); and every AI picture of the
+    visit kept in Versions.
 11. **Price at the end.** No price shows while the room is being changed. "See my price" (next
     to "Make it real", on once a color or a floor is chosen) asks the few things a photo cannot
     tell, only the ones that fit: who buys the paint (with paint), for a floor whether an old
@@ -389,13 +437,14 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 101 checks: 41 on a test room with known outlines, 15 on matching and trades, 6 on the room scan, 19 on the Google list and outreach, 7 on the visualizer and the look, 11 on the sample room, 2 on the color palette
+python -m pytest tests -q          # 102 checks: 41 on a test room with known outlines, 15 on matching and trades, 6 on the room scan, 19 on the Google list and outreach, 8 on the visualizer, the look and the room screen, 11 on the sample room, 2 on the color palette
 python tools/make_palette.py       # rebuilds palette.js; --check fails if the file is not what the script makes
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the earlier paint-only flow at phone size (needs playwright + Chrome)
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
-python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait and its tour, the ready-made looks, the tabs, parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real, the price, pros by trade, the sample room)
+python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait and its tour, the controls on the photo, the three tabs, paint tiles and colors, the color library, floors, picking several things, undo and redo, Ask and Make it real, Versions and going back to a picture, the price, pros by trade, the sample room)
+python tests/browser_lock.py       # optional: the lock. The same fixed run as tests/lock.json (recorded on V31) on the page as it is now; any difference in the engine's text, a picture or a message fails
 python tests/browser_floor.py      # optional: how a new floor sits in a photo: a second test room (tests/floor_scene.py) with a patterned old floor, shadows and glare; checks that shadows stay, the old pattern is gone, no rim of old floor is left, and nothing else changes
 ```
 
