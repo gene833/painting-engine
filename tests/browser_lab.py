@@ -79,16 +79,16 @@ async def part(pg, key):
 
 
 async def looks(pg, shots=None):
-    """The room opens already made over, on the first of three looks picked for it. The looks live in Versions, under the pictures. Then back to the bare room, for the rest of the script."""
+    """The room opens as the photo itself, nothing changed. Three looks picked for it wait in Versions, under the pictures, each one tap away. Then back to the bare room, for the rest of the script."""
     phone = await pg.locator("#tabBar").is_visible()
     names = "[...document.querySelectorAll('#ideaList .idea')].map(b => b.textContent + (b.getAttribute('aria-checked') === 'true' ? ' *' : ''))"
-    assert await pg.evaluate("[S.ideas.map(d => d.name), ideaNow(), H.length, S.tab]") == [["Light and airy", "Calm sage", "Navy accent"], 0, 0, "change"]
-    assert await pg.evaluate("T.tags()") == ["Light oak hardwood", "Warm white walls"] and await pg.evaluate("T.fromPhoto()") > 8
-    assert await pg.evaluate(names) == ["Light and airy *", "Calm sage", "Navy accent"] and await pg.evaluate("T.versions()") == ["Your photo"]      # their photo is the first version; a look on top of it is not the photo
+    assert await pg.evaluate("[S.ideas.map(d => d.name), ideaNow(), H.length, S.tab]") == [["Light and airy", "Calm sage", "Navy accent"], -2, 0, "change"]
+    assert await pg.evaluate("[T.tags(), S.paint, S.floorKey]") == [[], {}, ""] and await pg.evaluate("T.fromPhoto()") < 0.5      # their photo, exactly as it was taken: no color and no floor put on it
+    assert await pg.evaluate(names) == ["Light and airy", "Calm sage", "Navy accent"] and await pg.evaluate("T.versions()") == ["Your photo *"]
     # the same room with walls that are white already is not offered white again
     assert await pg.evaluate("pickIdeas(Object.assign({}, S.pic, { room: Object.assign({}, S.pic.room, { px: { data: S.pic.room.px.data.map(v => v * 1.35) } }) })).map(d => d.name)") == ["Calm sage", "Navy accent", "Warm greige"]
-    assert "Light and airy look. Tap anything to change it." in await pg.inner_text("#hint") and await pg.locator("#priceBtn").is_enabled() and await pg.locator("#finishBtn").is_enabled()
-    assert await pg.locator("#undoBtn").is_disabled()                                                            # the look it opened on is where they start, not a change to undo
+    assert await pg.inner_text("#hint") == "Tap a wall, the floor or a piece of furniture to change it."
+    assert await pg.locator("#priceBtn").is_disabled() and await pg.locator("#finishBtn").is_disabled() and await pg.locator("#undoBtn").is_disabled()      # nothing to price, make real or undo yet
     # floating on the photo, small and light so the photo shows: back, the way to their photo, share, undo and redo as thin glass, and a bare "?" for the tips.
     # Nothing is written on the photo: no chip saying what it is, and no strip of steps.
     assert await pg.inner_text("#seeBtn") == "See my photo" and await pg.locator("#stepStrip").count() == 0 and not await pg.locator("#statChip").is_visible() and not await pg.locator("#statChip2").is_visible()
@@ -100,31 +100,37 @@ async def looks(pg, shots=None):
     assert await pg.evaluate("(() => { const b = document.getElementById('howBtn'), r = b.getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(); return [b.textContent, getComputedStyle(b).boxShadow, r.right > c.right - 60 && r.top < c.top + 60]; })()") == ["?", "none", True]
     assert await pg.evaluate("['againBtn', 'howBtn', 'shareBtn', 'undoBtn', 'redoBtn'].map(id => document.getElementById(id).getAttribute('aria-label'))") == ["Start over with a new photo", "Show me how this works", "Share this picture", "Undo", "Redo"]
     # See my price is the main button, Make it real the outlined one beside it; no send arrow anywhere
-    assert await pg.evaluate("[document.getElementById('finishBtn').classList.contains('outline'), getComputedStyle(document.getElementById('priceBtn')).backgroundColor, document.querySelectorAll('#sayForm button').length]") == [True, "rgb(21, 20, 17)", 0]
-    assert await pg.inner_text("#finishBtn .count") == "2"
+    assert await pg.evaluate("[document.getElementById('finishBtn').classList.contains('outline'), document.getElementById('priceBtn').classList.contains('outline'), document.querySelectorAll('#sayForm button').length, document.querySelectorAll('#finishBtn .count').length]") == [True, False, 0, 0]
     if phone:                                                                                                    # one tab of the panel at a time, colors and floor first
         assert await pg.evaluate("[...document.querySelectorAll('#tabBar button')].map(b => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? ' *' : ''))") == ["Colors & floor *", "Ask", "Versions"]
-        assert await pg.locator("#changeCard").is_visible() and not await pg.locator("#versionsCard").is_visible() and not await pg.locator("#chatCard").is_visible()
+        assert await pg.locator("#changeCard").is_visible() and not await pg.locator("#versionsCard").is_visible() and not await pg.locator("#chatCard").is_visible() and not await pg.locator("#finishBtn").is_visible()
         box, bar, act = [await pg.locator(q).bounding_box() for q in ("#room", "#tabBar", "#actionBar")]
         assert bar["y"] + bar["height"] >= 843 and act["y"] + act["height"] <= bar["y"] + 1 and box["height"] <= 844 * 0.40 + 1, (box, bar, act)
         assert box["x"] == 0 and box["y"] == 0 and abs(box["width"] - 390) < 1 and not await pg.locator(".bar").is_visible(), box      # the photo fills the top, edge to edge, whole
         assert abs(box["width"] / box["height"] - await pg.evaluate("S.pic.w / S.pic.h")) < 0.01
     if shots:
-        await shots("lab-1-made-over")
-    # another look: one tap, one step to undo; the biggest wall takes the second color
+        await shots("lab-1-as-it-opens")
+    # a ready-made look: one tap in Versions, one step to undo
     await tab(pg, "versions")
+    await pg.locator("#ideaList .idea").first.click()
+    assert await pg.evaluate("[ideaNow(), H.length, T.tags()]") == [0, 1, ["Light oak hardwood", "Warm white walls"]] and await pg.evaluate("T.fromPhoto()") > 8
+    assert "Light and airy look. Tap anything to change it." in await pg.inner_text("#hint") and await pg.evaluate(names) == ["Light and airy *", "Calm sage", "Navy accent"] and await pg.evaluate("T.versions()") == ["Your photo"]      # a look on top of the photo is not the photo
+    assert await pg.locator("#priceBtn").is_enabled() and await pg.evaluate("getComputedStyle(document.getElementById('priceBtn')).backgroundColor") == "rgb(21, 20, 17)" and await pg.inner_text("#finishBtn .count") == "2"
+    if shots:
+        await shots("lab-1b-a-look")
+    # another look: the biggest wall takes the second color
     await pg.locator("#ideaList .idea").nth(2).click()
-    assert await pg.evaluate("[ideaNow(), H.length, T.tags().length, S.floorKey, Object.values(S.paint).sort()]") == [2, 1, 3, "walnut", ["#2F4058", "#EFEAE0"]]
+    assert await pg.evaluate("[ideaNow(), H.length, T.tags().length, S.floorKey, Object.values(S.paint).sort()]") == [2, 2, 3, "walnut", ["#2F4058", "#EFEAE0"]]
     assert "Navy accent look." in await pg.inner_text("#hint") and await pg.evaluate(names) == ["Light and airy", "Calm sage", "Navy accent *"]
-    await pg.locator("#ideaList .idea").nth(2).click(); assert await pg.evaluate("H.length") == 1                # the look it is already in: nothing happens
+    await pg.locator("#ideaList .idea").nth(2).click(); assert await pg.evaluate("H.length") == 2                # the look it is already in: nothing happens
     # their photo, the first of the versions: the room as it was taken, and one step to undo
     await pg.locator("#versionList .ver").first.click()
-    assert await pg.evaluate("[ideaNow(), T.tags().length, H.length]") == [-2, 0, 2] and await pg.evaluate("T.fromPhoto()") < 2 and await pg.locator("#priceBtn").is_disabled()
+    assert await pg.evaluate("[ideaNow(), T.tags().length, H.length]") == [-2, 0, 3] and await pg.evaluate("T.fromPhoto()") < 2 and await pg.locator("#priceBtn").is_disabled()
     assert await pg.evaluate("T.versions()") == ["Your photo *"] and "Your photo is your room again" in await pg.inner_text("#flashMsg")
     await pg.locator("#versionList .ver").first.click()                                                          # already there: nothing to undo is added
-    assert await pg.evaluate("H.length") == 2 and "the picture you are on" in await pg.inner_text("#flashMsg")
+    assert await pg.evaluate("H.length") == 3 and "the picture you are on" in await pg.inner_text("#flashMsg")
     await pg.click("#undoBtn"); await pg.click("#undoBtn")
-    assert await pg.evaluate("[ideaNow(), H.length, R.length]") == [0, 0, 2] and "Light and airy look. Tap anything to change it." in await pg.inner_text("#hint")
+    assert await pg.evaluate("[ideaNow(), H.length, R.length]") == [0, 1, 2] and "Light and airy look. Tap anything to change it." in await pg.inner_text("#hint")
     # a color of their own on top of a look: it is no longer that look, and the hint steps aside
     await tab(pg, "change"); await pg.locator("#choiceRoll .color[title=Butter]").click()
     assert await pg.evaluate("[ideaNow(), T.tags()]") == [-1, ["Light oak hardwood", "Butter walls"]] and not await pg.locator("#hint").is_visible()
@@ -139,7 +145,7 @@ async def looks(pg, shots=None):
 
 async def plain(pg):
     """The bare room with nothing changed and nothing to undo, on the colors tab: where the rest of the script starts."""
-    await pg.evaluate("(() => { S.paint = {}; S.floorKey = ''; S.floorMat = 'wood'; H.length = 0; R.length = 0; S.marked = false; S.target = 'walls'; S.tab = 'change'; changed(); })()")
+    await pg.evaluate("(() => { S.paint = {}; S.floorKey = ''; S.floorMat = 'wood'; H.length = 0; R.length = 0; S.marked = false; S.target = 'walls'; S.tab = 'change'; Object.assign(S.lib, { open: false, family: 0, lead: '' }); changed(); scrollTo(0, 0); })()")
 
 
 async def open_room(pg, shots=None):
@@ -310,6 +316,11 @@ async def phone(b):
     assert "Only Wall 1 gets the color you pick." == await note() and await pg.inner_text("#paintNow") == "Wall 1: as it is" and (await pg.evaluate("T.tiles()"))[0] == "Walls *"
     await shot("lab-2-wall-picked")
     await color("Navy")
+    # the tap paints, as ever, and opens that color's batch under the row: the family of the shade closest to it, that shade's own strip first
+    assert await pg.locator("#lib").is_visible() and await pg.inner_text("#libBtn") == "Fewer colors"
+    assert await pg.evaluate("[document.querySelector('#libFamilies [aria-pressed=true]').textContent, document.querySelector('#libStrips .strip > span').textContent, document.querySelectorAll('#libStrips .strip').length]") == ["Indigos", "Blueberry", 15]
+    await pg.wait_for_timeout(700)                                                                               # on a phone the row moves up under the photo, so the batch opens in sight
+    assert await pg.evaluate("(() => { const w = document.getElementById('choiceWrap').getBoundingClientRect(), l = document.getElementById('lib').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(), a = document.getElementById('actionBar').getBoundingClientRect(); return w.top >= s.bottom - 2 && w.top < s.bottom + 40 && l.top < a.top - 150; })()")
     on, off = await pg.evaluate("T.diff(%d)" % walls[0])
     other = (await pg.evaluate("T.diff(%d)" % walls[1]))[0]
     assert on > 100 and other < 1.5 and await pg.evaluate("S.marked") is False, (on, other)                       # that wall is navy, the other wall is untouched
@@ -398,14 +409,16 @@ async def phone(b):
     assert await tags() == ["Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: clay"]
     assert await pg.evaluate("T.walls()") == [1, 1, 1]                                                          # walls keep their numbers in the emptied room
 
-    # the color library: all of our own colors, by family, by name, or the closest to a color code
+    # the color library: all of our own colors, in fourteen batches. It opens from "All 1,610", or at a color's own batch from a tap on that color. No search box.
     await pick(walls[1])
-    assert await pg.inner_text("#libBtn") == "All 1,610" and not await pg.locator("#lib").is_visible()
+    assert await pg.locator("#lib").is_visible() and await pg.inner_text("#libBtn") == "Fewer colors" and await pg.locator("#libSearch").count() == 0 and await pg.locator("#lib input").count() == 0      # still open from the last color tapped
+    await pg.click("#libBtn"); assert not await pg.locator("#lib").is_visible() and await pg.inner_text("#libBtn") == "All 1,610"
     await pg.click("#libBtn")
     assert await pg.locator("#lib").is_visible() and await pg.locator("#libFamilies .chip").count() == 14 and await pg.inner_text("#libBtn") == "Fewer colors"
-    assert await pg.locator("#libStrips .strip").count() == 16 and await pg.locator("#libStrips .lsw").count() == 112   # whites first: sixteen strips of seven
+    await pg.locator("#libFamilies [data-family=Whites]").click()
+    assert await pg.locator("#libStrips .strip").count() == 16 and await pg.locator("#libStrips .lsw").count() == 112   # sixteen strips of seven
     await pg.locator("#libFamilies [data-family=Greens]").click()
-    assert await pg.locator("#libStrips .strip").count() == 15
+    assert await pg.locator("#libStrips .strip").count() == 15 and await pg.evaluate("document.querySelector('#libStrips .strip > span').textContent") != "Fern"      # a batch picked by its name comes in its own order
     await pg.evaluate("T.save()")
     await pg.locator("#libStrips .lsw[title='Fern 4']").click()
     assert await pg.evaluate("S.paint[%d]" % walls[1]) == await pg.evaluate("LIB.byName.get('fern 4')") and (await tags())[1] == "Wall 2: fern 4"
@@ -415,13 +428,9 @@ async def phone(b):
     assert await pg.locator("#choiceRoll .color").nth(1).get_attribute("title") == "Fern 4"                        # used colors come first in the quick roll
     await pick("7"); await color("Fern 4")                                                                       # so the next part takes it with one tap
     assert "Ceiling: fern 4" in await tags() and "Fern 4" in await pg.inner_text("#priceLines")
-    await pg.fill("#libSearch", "juni")
-    assert await pg.evaluate("[...document.querySelectorAll('#libStrips .strip > span')].map(b => b.textContent)") == ["Juniper"]
-    await pg.fill("#libSearch", "#2F4058")
-    found = await pg.evaluate("(() => { const a = oklab('#2F4058'), cells = [...document.querySelectorAll('#libStrips .lsw')], b = oklab(cells[0].dataset.color); return [cells.length, document.querySelector('#libStrips .strip > span').textContent, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])]; })()")
-    assert found[0] == 14 and found[1] == "Closest to #2F4058" and found[2] < 0.04, found
-    await pg.fill("#libSearch", "zzz"); assert "No color by that name" in await pg.inner_text("#libStrips")
-    await pg.fill("#libSearch", "")
+    assert await pg.evaluate("[document.querySelector('#libFamilies [aria-pressed=true]').textContent, document.querySelector('#libStrips .strip > span').textContent, document.querySelectorAll('#libStrips .strip').length]") == ["Greens", "Fern", 15]      # tapped in the row, a library color opens its batch too, its strip first
+    # each of the colors that always show has a batch of its own
+    assert await pg.evaluate("COLORS.map(([hex]) => PALETTE[LIB.strips.find(st => st.hexes.includes(nearest(hex, 1)[0])).family][0])") == ["Whites", "Whites", "Yellows", "Yellows", "Neutrals", "Neutrals", "Neutrals", "Limes", "Greens", "Blues", "Blues", "Indigos", "Oranges", "Reds", "Yellows"]
     assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
     await shot("lab-9-color-library")
     # typed: a color by its name, and one wall by its number
@@ -630,7 +639,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#hint")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V33')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V34')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -801,7 +810,9 @@ async def desktop(b):
     await pg.click("#undoBtn"); await pg.click("#undoBtn")
     assert await pg.evaluate("T.tags()") == [] and await pg.evaluate("S.staged") is False
     await part(pg, await pg.evaluate("S.pic.surfaces[0]"))
-    await pg.click("#libBtn"); await pg.locator("#libFamilies [data-family=Blues]").click()
+    if not await pg.locator("#lib").is_visible():
+        await pg.click("#libBtn")
+    await pg.locator("#libFamilies [data-family=Blues]").click()
     await pg.locator("#libStrips .lsw[title='Denim 5']").click()
     assert await pg.evaluate("T.tags()") == ["Wall 1: denim 5"] and await pg.locator("#libStrips .lsw").count() == 105
     await pg.click("#undoBtn"); await pg.click("#libBtn")
@@ -886,7 +897,7 @@ async def sample(b):
     await vp.click("#sampleBtn"); await vp.wait_for_selector("#stage:not([hidden])", timeout=30000); await vp.evaluate(HELP)      # no photo, no code, no box to tick
     assert await vp.locator("#sampleBar").is_visible() and "This is a sample room." in await vp.inner_text("#sampleBar")
     assert await vp.evaluate("[!!S.sample, S.raw, typeof S.scan, S.scan.length_ft]") == [True, None, "object", 14]
-    assert await vp.evaluate("[ideaNow(), S.ideas.length, T.tags().length]") == [0, 3, 2] and "Light and airy look. Tap anything to change it." in await vp.inner_text("#hint") and await vp.evaluate("T.versions()") == ["Sample room"]      # the sample room opens made over too
+    assert await vp.evaluate("[ideaNow(), S.ideas.length, T.tags().length]") == [-2, 3, 0] and await vp.inner_text("#hint") == "Tap a wall, the floor or a piece of furniture to change it." and await vp.evaluate("T.versions()") == ["Sample room *"]      # the sample room opens as it is too
     await plain(vp)
     # colors and floors work as on their own room
     await vp.evaluate("T.save()"); await vp.locator("#choiceRoll .color[title=Sage]").click()

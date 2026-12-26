@@ -223,14 +223,20 @@ all work with no photo, no code and no AI call; "Make it real", typed requests t
 draw, 3D and sending to a pro say they work on the customer's own photo and lead back to the
 door. Use only a photo you have the right to show publicly.
 
-**It opens made over.** The room opens on the first of three ready-made looks picked for it
-(`IDEAS` and `pickIdeas()` in `index.html`): a wall color and a floor from our own colors and
-floors, one of them with a second color on the biggest wall. Trim and ceiling are left alone.
-A look that would leave the walls much as they are is passed over (white is not offered for
-walls that are white already). The three looks are listed in Versions, under the pictures; a tap
-switches, as one step to undo. The look the room opened on is where they start, not a change to
-undo. The line under the photo names the look ("Calm sage look. Tap anything to change it.") until they change
-something of their own.
+**It opens as the photo (V34).** The room opens exactly as it was taken: no color and no floor
+is put on it. Three ready-made looks are still picked for it (`IDEAS` and `pickIdeas()` in
+`index.html`): a wall color and a floor from our own colors and floors, one of them with a second
+color on the biggest wall. Trim and ceiling are left alone. A look that would leave the walls
+much as they are is passed over (white is not offered for walls that are white already). The
+three looks wait in Versions, under the pictures; a tap puts one on, as one step to undo, and the
+line under the photo names it ("Calm sage look. Tap anything to change it.") until they change
+something of their own. "See my price" stays grey until a color or a floor is chosen.
+
+One thing follows from opening with no floor on: when the furniture-free picture arrives (about a
+minute in), `emptyRoom()` reads the floor's direction again from it, as it was written to do
+"while no floor is laid". From V26 to V33 a look's floor was always on by then, so that reading
+never ran; now it does, unless the customer lays a floor within that first minute. In the test
+room the default direction of the boards moves from 80° to 65°.
 
 **The room screen (V32).** On a phone the photo is pinned to the top of the screen, edge to edge
 and whole (never cropped: where a photo leaves room, a soft copy of itself fills it), and the
@@ -386,11 +392,14 @@ Then the room:
     (marked as an AI picture when it is one), each color with its place, who moves furniture and
     who buys paint, and the estimate line by line (`lines`, `preview`).
 
-12. **Our own color library** (`palette.js`, 1,610 colors). Under the quick colors, "All colors"
-    opens families of strips, seven steps each from light to dark, like a fan deck. A tap paints
-    the picked part; search finds a color by name ("Fern 4") or the closest of ours to a color
-    code; colors used lately come first in the quick roll; and a name typed in the chat works
-    too ("wall 1 merlot 6"). The palette is made by `tools/make_palette.py` from a grid in the
+12. **Our own color library** (`palette.js`, 1,610 colors), in fourteen batches (families) of
+    strips, seven steps each from light to dark, like a fan deck. A tap on a shade paints the
+    picked part. It opens under the color row two ways: "All 1,610" opens it to browse by batch,
+    and a tap on any color in the row paints with that color and opens the batch it belongs to
+    (the family of the shade closest to it, that shade's own strip first: Navy opens Indigos at
+    Blueberry). On a phone the row moves up under the photo so the batch opens in sight. There
+    is no search box (V34); any color at all is still under "Custom", colors used lately come
+    first in the row, and a name typed on Ask works too ("wall 1 merlot 6"). The palette is made by `tools/make_palette.py` from a grid in the
     OKLCH color space, with whites and neutrals given the most strips and neighbouring strips
     staggered in lightness so any paint-like color has one of ours close by. It is **not taken
     from any paint company's list**, and the names are our own (one word per strip plus the

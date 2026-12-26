@@ -127,7 +127,6 @@
 .roll .color input{position:absolute;left:0;top:0;width:100%;height:60px;opacity:0;cursor:pointer}
 /* the color library: families, then strips of seven from light to dark, like a fan deck */
 #lib{margin-top:12px}
-#libSearch{width:100%;min-height:46px;padding:10px 18px;border-radius:999px;border:0;background:var(--tint);font-size:16px}
 #libFamilies .dot{width:16px;height:16px}
 .strip{margin-top:12px}
 .strip>span{display:block;font-size:12.5px;font-weight:500;color:var(--quiet);margin-bottom:4px}
@@ -156,7 +155,7 @@
 @media(hover:hover) and (min-width:900px){.rollwrap .nudge{display:block}}
 .say{display:flex;gap:8px;margin-top:10px}
 .say input{flex:1;min-width:0;min-height:48px;padding:10px 18px;border-radius:999px;border:0;background:var(--tint);font-size:16px}
-.say input::placeholder,#libSearch::placeholder{color:var(--quiet)}
+.say input::placeholder{color:var(--quiet)}
 #sayIdeas .chip{min-height:38px;padding:4px 13px;font-size:13.5px}
 .talk{margin-top:10px;display:flex;flex-direction:column;gap:8px}
 .talk:empty{display:none}
@@ -306,7 +305,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V33</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V34</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -421,7 +420,6 @@ details.owner .line{font-size:13px}
           <p class="fine" id="choiceNote"></p>
           <div class="rollwrap colors" id="choiceWrap"><div class="rollbox"><button class="nudge l" type="button" data-nudge="choiceRoll" data-by="-1" aria-label="Back">‹</button><div class="roll" id="choiceRoll"></div><button class="nudge r" type="button" data-nudge="choiceRoll" data-by="1" aria-label="More colors">›</button></div><button class="color all" type="button" id="libBtn" aria-expanded="false"><i></i><span>All colors</span></button></div>
           <div id="lib" hidden>
-            <input id="libSearch" type="search" autocomplete="off" maxlength="30" placeholder="Search a color, like Fern 4" aria-label="Search colors by name or code">
             <div class="parts" id="libFamilies" aria-label="Color families"></div>
             <div id="libStrips"></div>
             <p class="fine">These are our own colors, and a screen only gets close. Your painter matches the nearest real paint and shows you a sample before any wall is painted.</p>
@@ -470,7 +468,7 @@ details.owner .line{font-size:13px}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V33</p>
+          <p class="fine">Private preview · V34</p>
         </details>
       </div>
 
@@ -743,7 +741,7 @@ const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             paint: {}, floorKey: '', floorOpt: Object.assign({}, FLOOR_DEFAULTS), floorMat: 'wood', floorSeen: '', turn: 0, turnSet: false, asked: [], staged: false,
             sel: [], marked: false, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '', floorOpt: null },
             looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
-            recent: [], lib: { open: false, family: 0, q: '' },
+            recent: [], lib: { open: false, family: 0, lead: '' },
             step: 'design', ans: {}, askAt: 0,
             sample: null, raw: null, ideas: [], tab: 'change', paintAt: 'walls', floorMore: false };      // sample: the sample room, when that is what is open; raw: their own room as the server sent it      // step: 'design' (changing the room), 'ask' (the questions), 'price'
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
@@ -954,7 +952,7 @@ async function openRoom(seg, sample) {
   Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('proCard').hidden = true; $('pickStep').hidden = true; $('talk').replaceChildren();
   S.busy = false; use(pic);
   S.ideas = pickIdeas(pic); S.tab = 'change'; S.floorMore = false;
-  if (S.ideas.length) { putIdea(S.ideas[0]); rebuildBase(); }      // the room opens already made over; "As it is" is one tap away
+  // The room opens as the photo itself, with nothing changed. The ready-made looks picked for it wait in Versions.
   door('room'); renderAll(); scrollTo(0, 0);
   // The rest carries on in the background: the room is already usable for floors and colors.
   const run = ++S.run;
@@ -1797,7 +1795,7 @@ function fillColors(host, target) {
     const b = document.createElement('button'), i = document.createElement('i'), s = document.createElement('span'); b.type = 'button'; b.className = 'color'; b.title = label; b.dataset.color = hex;
     b.setAttribute('aria-pressed', String(now.toLowerCase() === hex.toLowerCase()));
     if (hex) i.style.background = hex; else i.style.background = 'linear-gradient(135deg,#fff 46%,#D4D3CD 46%,#D4D3CD 54%,#fff 54%)';
-    s.textContent = label; b.append(i, s); b.onclick = () => setPaint(target, hex); host.append(b);
+    s.textContent = label; b.append(i, s); b.onclick = () => { setPaint(target, hex); if (hex) openBatch(hex); }; host.append(b);
   };
   item('', 'As it is');
   const mine = LIB.byHex.has(now.toUpperCase()) && !S.recent.includes(now.toUpperCase()) ? [now.toUpperCase()].concat(S.recent) : S.recent;
@@ -1914,27 +1912,28 @@ function renderChange() {
   $('turn').value = S.turn;
   $('floorNow').textContent = S.floorKey ? floorDesc(S.floorKey, S.floorOpt) : 'As it is';
 }
-// The color library: a family of strips at a time, or whatever the search finds. A tap paints the picked part.
+// The color library: one batch (a family of strips) at a time. A tap on a shade paints the picked part.
+// It opens from "All 1,610", and from a tap on any color in the row: then at the batch that color belongs to, with
+// that color's own strip first.
 function renderLib() {
   const show = parts().some((p) => p[0] !== 'floor'), open = show && S.lib.open, at = paintAt();
   $('lib').hidden = !open;
   LIBBTN.setAttribute('aria-expanded', String(open)); LIBBTN.lastChild.textContent = open ? 'Fewer colors' : 'All ' + LIB.byHex.size.toLocaleString('en-US');
   if (!open) return;
-  const q = S.lib.q.trim().toLowerCase(), fams = $('libFamilies'), host = $('libStrips');
+  const fams = $('libFamilies'), host = $('libStrips');
   if (!fams.children.length) PALETTE.forEach(([family, strips], f) => {
     const b = document.createElement('button'), dot = document.createElement('span'); b.type = 'button'; b.className = 'chip'; b.dataset.family = family;
     dot.className = 'dot'; dot.style.background = '#' + strips[Math.min(strips.length - 1, 7)][1].slice(18, 24); b.append(dot, document.createTextNode(family));
-    b.onclick = () => { S.lib.family = f; S.lib.q = ''; $('libSearch').value = ''; renderLib(); };
+    b.onclick = () => { S.lib.family = f; S.lib.lead = ''; renderLib(); };
     fams.append(b);
   });
-  [...fams.children].forEach((b, f) => b.setAttribute('aria-pressed', String(!q && f === S.lib.family)));
-  const key = q ? 'q:' + q : 'f:' + S.lib.family;
+  [...fams.children].forEach((b, f) => b.setAttribute('aria-pressed', String(f === S.lib.family)));
+  const on = fams.children[S.lib.family];                      // the batch that is showing is in view among the batches
+  if (on && (on.offsetLeft < fams.scrollLeft || on.offsetLeft + on.offsetWidth > fams.scrollLeft + fams.clientWidth)) fams.scrollLeft = Math.max(0, on.offsetLeft - 20);
+  const key = S.lib.family + ':' + S.lib.lead;
   if (host.dataset.key !== key) {
     host.dataset.key = key; host.replaceChildren();
-    const code = q.match(/^#?([0-9a-f]{6})$/), word = q.match(/^([a-z]+)\s*([1-7])?$/); let list = [];
-    if (code) { const near = nearest('#' + code[1], 14); list = [{ name: 'Closest to #' + code[1].toUpperCase(), hexes: near.slice(0, 7) }, { name: 'Also close', hexes: near.slice(7) }]; }
-    else if (q) list = word ? LIB.strips.filter((s) => s.key.startsWith(word[1])) : [];
-    else list = LIB.strips.filter((s) => s.family === S.lib.family);
+    const list = LIB.strips.filter((strip) => strip.family === S.lib.family).sort((a, b) => (b.key === S.lib.lead) - (a.key === S.lib.lead));
     for (const strip of list) {
       const row = document.createElement('div'), label = document.createElement('span'), cells = document.createElement('div'); row.className = 'strip'; label.textContent = strip.name;
       for (const hex of strip.hexes) {
@@ -1944,14 +1943,23 @@ function renderLib() {
       }
       row.append(label, cells); host.append(row);
     }
-    if (!list.length) { const none = document.createElement('p'); none.className = 'fine'; none.textContent = 'No color by that name. Pick a family, or type a color code like #7A9A6B to find the closest.'; host.append(none); }
   }
   const now = ((at === 'walls' ? S.paint.walls : colorFor(+at)) || '').toUpperCase();
   host.querySelectorAll('.lsw').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === now)));
 }
+// A tap on a color in the row paints with it, as ever, and opens under the row the batch it belongs to: the library
+// family of the shade closest to it, that shade's strip first. On a phone the row moves up under the photo if the
+// batch would otherwise open out of sight.
+function openBatch(hex) {
+  const h = String(hex).toUpperCase(), near = LIB.byHex.has(h) ? h : nearest(h, 1)[0], strip = LIB.strips.find((st) => st.hexes.includes(near));
+  if (!strip) return;
+  Object.assign(S.lib, { open: true, family: strip.family, lead: strip.key }); renderLib(); render();
+  if (!narrow.matches) return;
+  const row = $('choiceWrap').getBoundingClientRect().top, under = $('stage').getBoundingClientRect().bottom;
+  if (row < under || $('lib').getBoundingClientRect().top > innerHeight - covered() - 170) scrollBy({ top: row - under, behavior: 'smooth' });
+}
 LIBBTN.onclick = () => { S.lib.open = !S.lib.open; renderLib(); if (S.lib.open) reveal($('lib')); render(); };
 MOREBTN.onclick = () => { S.floorMore = !S.floorMore; renderAll(); if (S.floorMore) reveal($('floorExtra')); };
-$('libSearch').oninput = () => { S.lib.q = $('libSearch').value; renderLib(); };
 // On a phone, bring the choices into the clear part of the screen when a part is picked in the picture.
 function reveal(el) {
   if (!narrow.matches) return;
