@@ -252,11 +252,20 @@ frosted.
 
 Nothing else is written on the photo: no chip saying what the picture is, and no strip of steps.
 
-Under the photo, one line of help ("Tap a wall, the floor or a piece of furniture to change it.")
-until the first change. And while the furniture-free picture is still on its way (`emptyRoom()`,
-about a minute after a room opens, during which things cannot be dragged), a second line says
-so: "Furniture will be ready to move in about a minute." It goes the moment the picture is in
-(V35). Colors and floors work the whole time.
+**Passing messages pop up on the photo (V37).** Nothing is written under the photo. Anything the
+app has to say for a moment slides up as one dark pop-up on the photo, over the row of small
+buttons, and goes by itself after a few seconds (3.5 to 7, by its length); a tap puts it away
+sooner, and so does any change to the room. That covers:
+- as the room opens: "Tap a wall or the floor to change it. Furniture will be ready to move in
+  about a minute." (in the sample room, where furniture is ready at once: "Tap a wall, the floor
+  or a piece of furniture to change it.");
+- when the furniture-free picture is in: "Furniture is ready to move.";
+- a try at moving a thing before that, the second tap Back asks for, going back to a version,
+  "This is your room now" after Make it real, and the rest of what `flash()` says.
+
+The message itself is kept in a hidden element (`#flashMsg`) that the room clears on every
+change, as before; the pop-up (`#toast`) follows it. Errors that need reading (a failed Make it
+real, a version that will not open) stay where they are, beside what they are about.
 
 Three tabs at the very bottom, one at a time; with a mouse the photo is on the left and all three
 are on the page at once:
