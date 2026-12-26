@@ -231,6 +231,9 @@ async def phone(b):
     assert await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") > 200 and await pg.evaluate("S.marked") is False
     on, off = await pg.evaluate("T.diff('floor')")
     assert on > 40 and off < 1.5, (on, off)
+    # the floor is laid once and kept: a new wall color only lays the color, and the room's light is read once for each picture
+    kept = await pg.evaluate("(() => { const was = LAID, light = LITS[0]; S.paint.walls = '#B9C4A7'; rebuildBase(); const a = LAID === was; delete S.paint.walls; rebuildBase(); return [a, LAID === was, LITS[0] === light, light.st === cur(), light.rim.at.length > 200]; })()")
+    assert kept == [True, True, True, True, True], kept
     left = await pg.evaluate("document.getElementById('choiceRoll').scrollLeft")
     await pg.locator("#choiceRoll [data-floor=ebony]").click()
     assert abs(await pg.evaluate("document.getElementById('choiceRoll').scrollLeft") - left) < 140                # the roll stays where it was
@@ -481,11 +484,14 @@ async def phone(b):
     assert await pg.evaluate("[S.pic.baked, S.spent, S.busy]") == [True, spent, False] and await tags() == []
     await undo()
     # Make it real: a screen of its own while it works, with the picture, a bar, and what is being done, said plainly
+    # (what the screen shows as each stage starts is noted by the page itself: the stand-in AI answers within a second, too fast to look in time from here)
+    await pg.evaluate("(() => { const real = realing; window.__real = []; realing = (s) => { real(s); window.__real.push([s, document.getElementById('realA').className, document.getElementById('realB').className, document.getElementById('realPhoto').src.startsWith('data:image/jpeg'), parseFloat(document.getElementById('realBar').style.width)]); }; })()")
     await pg.click("#finishBtn"); await pg.wait_for_selector("#realSheet:not([hidden])")
     real = await pg.inner_text("#realSheet")
     assert "Making it real" in real and "Usually a minute or two" in real and "Redrawing your room as one real photo" in real and "quick previews laid over your photo" in real
     assert "Reading the new photo" in real and "Going into this photo: " in real and "It is an AI picture" in real and "Undo takes you back" in real
-    assert await pg.evaluate("[document.getElementById('realA').className, document.getElementById('realB').className, document.getElementById('realPhoto').src.startsWith('data:image/jpeg'), parseFloat(document.getElementById('realBar').style.width) < 62]") == ["doing", "", True, True]
+    first = await pg.evaluate("window.__real[0]")
+    assert first[:4] == ["a", "doing", "", True] and first[4] < 62, first
     await shot("lab-5b-making-it-real")
     await pg.wait_for_function("document.getElementById('realB').className === 'doing' && document.getElementById('realA').className === 'done' && parseFloat(document.getElementById('realBar').style.width) >= 64", timeout=60000)      # the redraw is done, the new photo is being read
     await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)

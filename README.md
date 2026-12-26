@@ -240,6 +240,30 @@ Then the room:
    Boards are aimed along the longer wall automatically. An option is a change like any other
    (it can be undone), and a look with its options can be typed ("walnut floor herringbone wide
    plank"). Every analysis also returns a `floor` outline for this.
+   **How a floor is made to sit in the photo** (all in `index.html`, no AI, nothing downloaded):
+   - *The surface* (`floorRGB`). Each board has its own tone and its own grain, with arches on the
+     boards cut near the middle of the log; tile has a face of its own per tile (stone, veined
+     marble, cloudy concrete, cleft slate, clay with darker rims); carpet has pile and soft
+     drifts. Everything finer than one pixel of the picture is smoothed away the way a camera
+     would, so far boards fade into one tone instead of flickering, and seams stay hair lines.
+   - *The room's light* (`floorLight`). The old floor is looked at from straight above, in
+     squares a tenth of a foot wide. The middle value of each two-foot patch is the light:
+     boards and grout lines are too small to move it, a shadow is big enough to. Smaller
+     shadows (the dark strip where a sofa meets the floor) are added back where the floor is
+     clearly darker than its patch and wider than a seam. So shadows and the bright patch by
+     a window carry over, and the old floor's pattern does not show through the new one.
+   - *Shine.* Wood, vinyl and tile take window glare from the old floor and a faint, blurred
+     mirror image of what stands above them (in the walls' new colors), stronger far off where
+     the floor is seen at a low angle. Carpet takes neither.
+   - *The edge.* The outline is only right to a few pixels, which used to leave a rim of old
+     floor around furniture. Near the edge each pixel is weighed by its color, old floor or
+     the thing beside it, up to six pixels outside the outline and only where the two differ
+     enough to tell. A soft shadow is added where a wall or a thing meets the floor.
+   - The light's color is read off the ceiling and trim, so a gray floor in warm light is a
+     warm gray. The laid floor is kept until the floor, its direction or the picture changes,
+     so a new wall color does not lay it again.
+   It is still a drawing laid over a photo: it does not know what is under a rug, and its
+   surfaces are drawn, not photographs of real products. "Make it real" redraws the lot.
    **Floor price.** Area from the room scan times an installed rate per square foot, low to
    high (`FLOOR_RATES` and `floorRate()` in `index.html`): hardwood $8 to $15, vinyl plank $5 to
    $10, tile $10 to $20, carpet $3 to $8. Wide hardwood adds $3 to $5, herringbone multiplies
@@ -352,6 +376,7 @@ python tests/browser_flow.py       # optional: taps through the earlier paint-on
 python tests/browser_match.py      # optional: owner, customer and two painters through the matching loop
 python tests/browser_google.py     # optional: the Google list, the outreach list and a painter joining
 python tests/browser_lab.py        # optional: the main page on a phone and with a mouse (the door, the wait and its tour, the ready-made looks, the tabs, parts and colors, the color library, floors, picking several things, undo and redo, say it, make it real, the price, pros by trade, the sample room)
+python tests/browser_floor.py      # optional: how a new floor sits in a photo: a second test room (tests/floor_scene.py) with a patterned old floor, shadows and glare; checks that shadows stay, the old pattern is gone, no rim of old floor is left, and nothing else changes
 ```
 
 The stand-ins only know the built-in test room (`tests/room.jpg`, written on start). They prove the
