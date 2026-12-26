@@ -124,7 +124,8 @@ async def looks(pg, shots=None):
     if phone:
         await tab(pg, "change"); assert await pg.locator("#changeCard").is_visible() and not await pg.locator("#versionsCard").is_visible()
         await tab(pg, "ask"); assert await pg.locator("#chatCard").is_visible() and not await pg.locator("#changeCard").is_visible()
-        assert await pg.locator("#finishBtn").is_visible() and await pg.evaluate("T.tags()") == await pg.evaluate("[...document.querySelectorAll('#chatCard #tagList button')].map(b => b.firstChild.textContent)")      # the changes that are waiting are listed on Ask
+        assert await pg.locator("#finishBtn").is_visible() and await pg.evaluate("T.tags()") == await pg.evaluate("[...document.querySelectorAll('#chatCard #tagList button')].map(b => b.firstChild.textContent)")
+        assert await pg.evaluate("T.tags().length") == 2 and not await pg.locator("#tagList").is_visible() and await pg.inner_text("#finishBtn .count") == "2" and await pg.inner_text("#askNow") == "2 waiting"      # on a phone they are not listed under the typing box (V40): the count says how many
         await tab(pg, "versions"); assert await pg.locator("#versionsCard").is_visible() and not await pg.locator("#chatCard").is_visible()
     await plain(pg)
 
@@ -410,9 +411,10 @@ async def phone(b):
     if spot:
         await tap(spot)
         assert await pg.evaluate("S.target") == "floor" and "Type what you want instead" in await pg.inner_text("#toast")
-    # a waiting change's × (they are listed on Ask) takes back that one change, and Undo brings it back
-    await tab(pg, "ask"); assert await pg.inner_text("#askNow") == "6 waiting"
-    await pg.locator("#tagList button", has_text="Trim: black").click(); await tab(pg, "change")
+    # on a phone the waiting changes are counted on Ask but not listed, so there is no × to tap: a change is taken back where
+    # it was made (the part's own "As it is"), or with Undo, which also brings it back
+    await tab(pg, "ask"); assert await pg.inner_text("#askNow") == "6 waiting" and not await pg.locator("#tagList").is_visible() and await pg.locator("#sayText").is_visible()
+    await tab(pg, "change"); await part(pg, await pg.evaluate("S.pic.surfaces.find((id) => surfName(id) === 'Trim')")); await pg.locator("#choiceRoll .color[title='As it is']").click()
     assert "Trim: black" not in await tags()
     await undo(); assert "Trim: black" in await tags()
     for _ in range(3):                                                                                           # the floor, the one wall, all walls
@@ -660,7 +662,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V39')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V40')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -737,9 +739,30 @@ async def phone(b):
     await pg.locator("#googleList .pickrow").first.click()
     if SHOTS:
         await pg.evaluate("document.getElementById('proCard').scrollIntoView({ block: 'start' })"); await pg.wait_for_timeout(400); await shot("lab-11b-contractors")
+    # "Where should a reply go?" is a pop-up (V40), not something to scroll down to. With one picked, the way on is in sight at
+    # the foot of the list, wherever the page is scrolled; it opens the pop-up, which rises from the bottom of a phone.
+    assert not await pg.locator("#contactPop").is_visible() and not await pg.locator("#contactForm").is_visible() and await pg.inner_text("#pickNext") == "Continue with 1 general contractor"
+    for top in (None, 99999):                                                                                    # where the list was just tapped, and at the very end of the page
+        if top:
+            await pg.evaluate("scrollTo(0, %d)" % top); await pg.wait_for_timeout(150)
+        go, photo = await pg.locator("#pickNext").bounding_box(), await pg.locator("#stage").bounding_box()
+        assert go["y"] >= photo["y"] + photo["height"] - 1 and go["y"] + go["height"] <= 844 + 1 and go["height"] >= 54, (top, go, photo)
+    assert await pg.evaluate("document.getElementById('contactForm').closest('#proCard')") is None                # it is no longer part of the list's card
+    await pg.click("#pickNext"); await pg.wait_for_timeout(450)                                                   # (it slides up)
+    box = await pg.locator("#contactBox").bounding_box()
+    assert await pg.locator("#contactPop").is_visible() and await pg.inner_text("#contactTitle") == "Where should a reply go?" and await pg.evaluate("document.documentElement.classList.contains('popping')")
+    assert box["x"] == 0 and abs(box["width"] - 390) < 1 and abs(box["y"] + box["height"] - 844) < 1.5 and box["y"] >= 844 * 0.08 - 1, box      # a sheet from the bottom, the page dimmed above it
+    assert await pg.evaluate("getComputedStyle(document.getElementById('contactPop')).backgroundColor") == "rgba(21, 20, 17, 0.5)"
     assert await pg.inner_text("#proPrivacy") == "Only the general contractors you pick will see your project. Nobody calls you until you say so."
     assert await pg.inner_text("#contactSend") == "Send to 1 general contractor" and "agreement for the job is between you and the general contractor" in await pg.inner_text("#proFine")
-    await pg.fill("#cFirst", "Dana"); await pg.fill("#cTown", "Labtown"); await pg.fill("#cPhone", "6095550142"); await pg.check("#cAgree")
+    assert "comes from Google’s list and has not joined HomeQuoter" in await pg.inner_text("#cGoogleNote")
+    await pg.fill("#cFirst", "Dana")
+    await pg.click("#contactClose")                                                                              # put away: back at the list, and what was typed is kept
+    assert not await pg.locator("#contactPop").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.locator("#pickNext").is_visible()
+    await pg.click("#pickNext"); assert await pg.input_value("#cFirst") == "Dana"
+    if SHOTS:
+        await pg.wait_for_timeout(450); await shot("lab-11c-reply-pop-up")
+    await pg.fill("#cTown", "Labtown"); await pg.fill("#cPhone", "6095550142"); await pg.check("#cAgree")
     assert await pg.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
     assert "¢" not in await pg.inner_text("#main")
     await pg.click("#contactSend")
@@ -847,6 +870,9 @@ async def desktop(b):
     assert await pg.evaluate("T.tags()") == ["Ceiling: sky"] and await pg.locator("#redoBtn").is_disabled()
     await pg.keyboard.press("Control+z"); await pg.keyboard.press("Control+y")
     assert await pg.evaluate("T.tags()") == ["Ceiling: sky"]
+    # on a computer the changes that are waiting are listed under the typing box; a change's × takes back that one, and Undo brings it back
+    assert await pg.locator("#tagList").is_visible(); await pg.locator("#tagList button", has_text="Ceiling: sky").click()
+    assert await pg.evaluate("T.tags()") == []; await pg.click("#undoBtn"); assert await pg.evaluate("T.tags()") == ["Ceiling: sky"]
     # with a mouse the questions are a panel over the page; a tap answers and moves on; Esc closes it and keeps the answer
     await pg.click("#priceBtn")
     # on a wide screen the questions take the panel's place, with nothing dimmed: the room stays in sight beside each one
@@ -922,6 +948,7 @@ async def desktop(b):
     await pg.click("#proBtn"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
     assert await pg.evaluate(names) == ["Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]
     await pg.locator("#googleList .pickrow").first.click()
+    assert await pg.inner_text("#pickNext") == "Continue with 1 flooring company"; await pg.click("#pickNext"); await pg.wait_for_selector("#contactPop:not([hidden])")
     assert await pg.inner_text("#proPrivacy") == "Only the flooring companies you pick will see your project. Nobody calls you until you say so."
     assert await pg.inner_text("#cAgreeText") == "Send my picture and estimate to the flooring company I picked." and await pg.inner_text("#contactSend") == "Send to 1 flooring company"
     await pg.fill("#cFirst", "Fay"); await pg.fill("#cTown", "Floortown"); await pg.fill("#cEmail", "fay@example.com"); await pg.check("#cAgree"); await pg.click("#contactSend")

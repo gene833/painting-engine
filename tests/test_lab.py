@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V39" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V40" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -212,6 +212,15 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     # with a mouse (V39): what is under the pointer lights up, only in the drawing with marks (the plain one, which the lock compares, never shows it); the questions sit beside the room
     assert "const pic = S.pic, hov = marks && S.hover && !S.drag ? S.hover : null;" in page and "canvas.addEventListener('mousemove', hoverAt);" in page and "matchMedia('(hover:hover) and (pointer:fine)')" in page
     assert "html.inroom #askCard{inset:52px 16px 16px auto;width:var(--panel);background:none;" in page and "if (S.step !== 'design') return goStep('design');" in page
+    # where a reply should go (V40): a pop-up over the list of pros, opened by the button at the foot of the list; the same boxes and the same words as before
+    pop = page[page.index('<div class="pop" id="contactPop"'):page.index('<template id="sparkIcon">')]
+    assert 'role="dialog" aria-modal="true" aria-labelledby="contactTitle" hidden>' in pop and '<h3 id="contactTitle">Where should a reply go?</h3>' in pop and 'id="contactClose" aria-label="Close"' in pop
+    assert [pop.count('id="%s"' % f) for f in ("contactForm", "cFirst", "cTown", "cPhone", "cEmail", "cAgree", "cGoogleNote", "contactSend", "contactMsg", "proPrivacy", "proFine")] == [1] * 11
+    assert "Nobody calls you until you say so." in pop and "Phone or email, one is enough." in pop and 'href="terms.html"' in pop and 'href="privacy.html"' in pop
+    card = page[page.index('id="proCard"'):page.index('id="versionsCard"')]
+    assert 'id="contactForm"' not in card and '<div class="pickgo" id="pickGo" hidden><button class="btn" type="button" id="pickNext">' in card and ".pickgo{position:sticky;bottom:0;" in page
+    assert "$('pickNext').onclick = openContact;" in page and "if (e.key === 'Escape') closeContact();" in page and "if (!n) closeContact();" in page
+    assert "@media(max-width:699px){#tagList{display:none}}" in page and 'id="tagList" aria-label="Changes waiting to be made real"' in page      # a phone: the waiting changes are counted, not listed under the typing box
     # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
     lock = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lock.json")))
     assert lock["base"].startswith("a46237b") and len(lock["engine"]) == 70 and len(lock["tables"]) == 14 and len(lock["pictures"]) == 20
