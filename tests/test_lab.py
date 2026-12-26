@@ -177,3 +177,24 @@ def test_one_look_and_one_name_on_every_page_with_the_typeface_from_our_own_site
         assert b"fonts.googleapis.com" not in page and b"fonts.gstatic.com" not in page and b'href="match.css"' in page, path      # no page fetches a font from anyone else
     assert b"The typeface comes from this site itself" in c.get("/privacy.html").data
     assert b"Paint Studio" in c.get("/paint-flow.html").data                                                 # the earlier page keeps its old name and look
+
+
+def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
+    import json, re
+    page = A.app.test_client().get("/").data.decode()
+    assert re.findall(r'<button type="button" data-tab="(\w+)"', page) == ["change", "ask", "versions"] and ">Looks<" not in page      # Colors & floor, Ask, Versions: no Looks tab
+    stage = page[page.index('<div class="photo">'):page.index('<div id="drops">')]                          # floating on the photo, as frosted glass
+    for part in ('id="againBtn"', 'id="stepStrip"', 'id="howBtn"', 'id="statChip"', 'id="seeBtn"', 'id="shareBtn"', 'id="undoBtn"', 'id="redoBtn"'):
+        assert part in stage and "glass" in stage[stage.rindex("<", 0, stage.index(part)):stage.index(part)], part
+    form = page[page.index('<form class="say"'):page.index("</form>", page.index('<form class="say"'))]
+    assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
+    assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
+    owner = page[page.index('id="versionsCard"'):page.index('id="viewerCard"')]
+    assert '<details class="owner">' in owner and "Private preview · V32" in owner                             # the owner's tools, at the foot of Versions
+    # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
+    lock = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lock.json")))
+    assert lock["base"].startswith("a46237b") and len(lock["engine"]) == 70 and len(lock["tables"]) == 14 and len(lock["pictures"]) == 20
+    for name in ("call", "readPicture", "emptyRoom", "rebuildBase", "floorLight", "layFloor", "say", "priced", "setPaint", "setFloor", "dropThings", "restore"):
+        assert name in lock["engine"] and re.search(r"(function|const) " + name + r"\b", page), name
+    assert set(lock["messages"]) == {"GET match/sample?peek=1", "POST edit", "POST lab/finish", "POST scan", "POST segment"}
+
