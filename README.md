@@ -272,6 +272,14 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**Where a reply should go is a pop-up (V40).** The contact details used to open at the foot of the list of
+pros, where they had to be scrolled to. Now the list ends in one button, kept in sight at the foot of the list
+(`#pickGo`, sticky), that opens them as a pop-up (`#contactPop`): a sheet from the bottom on a phone, a box in
+the middle on anything wider. The boxes, the words, the privacy lines and what is sent are unchanged. ×, Esc
+or a tap on the dimmed page puts it away and keeps what was typed. On a phone the changes that are waiting
+are no longer listed under the typing box on Ask (`#tagList` is hidden under 700px): the count on Make it
+real says how many, and Undo or the part's own "As it is" takes one back. A tablet and a computer keep the list.
+
 **With a mouse, and the questions beside the room (V39).** With a mouse (`(hover:hover) and (pointer:fine)`,
 never on a touch screen) what a click would pick lights up under the pointer first: a soft white edge over a
 wall, the ceiling, the trim, a door or the floor (`hoverOf()`, half size, kept per part), a thin frame round

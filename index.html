@@ -111,6 +111,7 @@
 .chip:disabled{opacity:.4}
 .tagrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .tagrow:empty{display:none}
+@media(max-width:699px){#tagList{display:none}}      /* a phone: no list of waiting changes under the typing box. The count on Make it real says how many; Undo takes one back. */
 .tagrow button{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border-radius:999px;border:0;background:var(--tint);color:var(--ink);font-size:13px;font-weight:500;text-align:left}
 .tagrow button b{font-weight:500;font-size:15px;line-height:1;color:var(--quiet)}
 .picked{margin-top:8px;padding:12px 14px;border-radius:20px;background:#fff;border:0;box-shadow:var(--ring);font-size:15px}
@@ -317,6 +318,18 @@ details.owner .line{font-size:13px}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .tag{height:22px;padding:0 9px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center}
 .tag.plain{background:var(--tint);color:var(--muted);font-weight:500}
+/* A pop-up over the page: where a reply should go. It rises from the bottom on a phone and sits in the middle on
+   anything wider. The list of pros ends in the button that opens it, kept in sight at the foot of the list. */
+html.popping{overflow:hidden}
+.pop{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(21,20,17,.5);animation:popDim .22s ease both}
+.pop .box{position:relative;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;padding:22px 20px calc(18px + env(safe-area-inset-bottom));border-radius:28px 28px 0 0;background:var(--bg);box-shadow:0 -10px 40px rgba(0,0,0,.25);outline:0;animation:popUp .34s cubic-bezier(.2,.8,.2,1) both}
+.pop .x{position:absolute;right:12px;top:12px;width:40px;height:40px;padding:0;border-radius:50%;border:0;background:#fff;box-shadow:0 0 0 1px rgba(21,20,17,.06),0 6px 16px -8px rgba(21,20,17,.25);font-size:22px;line-height:1;color:var(--ink)}
+.pop h3{margin:0;padding-right:48px;font-size:22px;line-height:1.15;font-weight:600;letter-spacing:-.03em}
+@keyframes popDim{from{background:rgba(21,20,17,0)}}
+@keyframes popUp{from{transform:translateY(48px);opacity:0}}
+@media(min-width:700px){.pop{align-items:center;padding:20px}.pop .box{max-height:min(92vh,780px);padding-bottom:22px;border-radius:28px;box-shadow:0 24px 70px rgba(0,0,0,.35)}}
+@media(prefers-reduced-motion:reduce){.pop,.pop .box{animation:none}}
+.pickgo{position:sticky;bottom:0;z-index:2;margin:6px -4px 0;padding:16px 4px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(rgba(255,255,255,0),#fff 30%)}
 /* ---------------------------------------------------------------- room to spare: a tablet, a computer
    Three arrangements of the same room screen. A phone (above) is untouched. From 700px wide nothing slides sideways
    any more. A tablet held upright keeps the phone's order with Paint and Floor side by side. A wide screen held
@@ -424,7 +437,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V39</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V40</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -599,22 +612,9 @@ details.owner .line{font-size:13px}
             <p class="gcredit"><span class="gmaps" translate="no">Google Maps</span><span id="googleCredits"></span></p>
           </div>
           <p class="msg" id="pickMsg" role="alert" hidden></p>
+          <!-- once one is picked: the way on, always in sight at the foot of the list. It opens "Where should a reply go?" as a pop-up. -->
+          <div class="pickgo" id="pickGo" hidden><button class="btn" type="button" id="pickNext">Continue</button></div>
         </div>
-        <form id="contactForm" hidden style="margin-top:16px">
-          <h3>Where should a reply go?</h3>
-          <p class="note" id="proPrivacy" style="margin-top:10px">Only the painters you pick will see your project. Nobody calls you until you say so.</p>
-          <div style="margin-top:12px">
-            <label class="field">First name<input id="cFirst" autocomplete="given-name" maxlength="40"></label>
-            <label class="field">Town<input id="cTown" autocomplete="address-level2" maxlength="60"></label>
-            <label class="field">Phone<input id="cPhone" type="tel" autocomplete="tel" maxlength="40"></label>
-            <label class="field">Email <small>Phone or email, one is enough.</small><input id="cEmail" type="email" autocomplete="email" maxlength="160"></label>
-          </div>
-          <label class="check"><input type="checkbox" id="cAgree"><span id="cAgreeText">Send my picture, colors and estimate to the painters I picked.</span></label>
-          <p class="fine" id="cGoogleNote" hidden style="margin:0 0 12px"></p>
-          <button class="btn" type="submit" id="contactSend">Send</button>
-          <p class="msg" id="contactMsg" role="alert" hidden></p>
-          <p class="fine"><span id="proFine">Painters see your first name and town, your picture and the estimate. Your phone or email goes only to the painter you choose. The price is an AI estimate until a painter confirms it, and the agreement for the job is between you and the painter.</span> <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
-        </form>
       </div>
 
       <!-- Versions: their photo and every picture made real, to go back to -->
@@ -630,7 +630,7 @@ details.owner .line{font-size:13px}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V39</p>
+          <p class="fine">Private preview · V40</p>
         </details>
       </div>
       </div>
@@ -721,6 +721,28 @@ details.owner .line{font-size:13px}
       <div class="opts" id="askList" role="radiogroup" aria-labelledby="askTitle"></div>
     </div>
     <div class="foot"><button class="btn" type="button" id="askGo" disabled>Next</button></div>
+  </div>
+</div>
+
+<!-- where a reply should go: a pop-up over the list of pros, so nobody has to scroll down to find it -->
+<div class="pop" id="contactPop" role="dialog" aria-modal="true" aria-labelledby="contactTitle" hidden>
+  <div class="box" id="contactBox" tabindex="-1">
+    <button type="button" class="x" id="contactClose" aria-label="Close">&times;</button>
+    <form id="contactForm">
+      <h3 id="contactTitle">Where should a reply go?</h3>
+      <p class="note" id="proPrivacy" style="margin-top:10px">Only the painters you pick will see your project. Nobody calls you until you say so.</p>
+      <div style="margin-top:12px">
+        <label class="field">First name<input id="cFirst" autocomplete="given-name" maxlength="40"></label>
+        <label class="field">Town<input id="cTown" autocomplete="address-level2" maxlength="60"></label>
+        <label class="field">Phone<input id="cPhone" type="tel" autocomplete="tel" maxlength="40"></label>
+        <label class="field">Email <small>Phone or email, one is enough.</small><input id="cEmail" type="email" autocomplete="email" maxlength="160"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="cAgree"><span id="cAgreeText">Send my picture, colors and estimate to the painters I picked.</span></label>
+      <p class="fine" id="cGoogleNote" hidden style="margin:0 0 12px"></p>
+      <button class="btn" type="submit" id="contactSend">Send</button>
+      <p class="msg" id="contactMsg" role="alert" hidden></p>
+      <p class="fine"><span id="proFine">Painters see your first name and town, your picture and the estimate. Your phone or email goes only to the painter you choose. The price is an AI estimate until a painter confirms it, and the agreement for the job is between you and the painter.</span> <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
+    </form>
   </div>
 </div>
 
@@ -2151,7 +2173,7 @@ function renderStep() {
   $('changeCard').hidden = !design; $('chatCard').hidden = !design; $('versionsCard').hidden = !design; $('actionBar').hidden = !design;
   $('dock').hidden = !design; $('film').hidden = !design;
   $('askCard').hidden = S.step !== 'ask'; $('priceCard').hidden = S.step !== 'price';
-  if (S.step !== 'price') $('proCard').hidden = true;
+  if (S.step !== 'price') { $('proCard').hidden = true; closeContact(); }
   if (!design) $('viewerCard').hidden = true;
   document.documentElement.classList.toggle('asking', S.step === 'ask');
   if (S.step === 'ask') renderAsk();
@@ -2721,7 +2743,7 @@ function renderPrice() {
   $('proNote').textContent = S.sample ? 'This is a sample room, so there is nothing to send to a ' + one + '. On your own photo, up to three local ' + many + ' can confirm the price.'
     : t === 'general' ? 'Paint and a new floor together go to general contractors, so one company does the whole job.' : '';
   $('proTitle').textContent = Many + ' near you'; $('zipGo').textContent = 'Find ' + many;
-  if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; $('contactForm').hidden = true; }      // the look now needs another kind of pro: the list is asked for again
+  if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; closeContact(); }      // the look now needs another kind of pro: the list is asked for again
 }
 
 // ---------------------------------------------------------------- hand this look to local pros
@@ -2776,7 +2798,8 @@ function renderPick() {
   $('googleCredits').textContent = credits.length ? 'Listing data also from ' + credits.join(', ') : '';
   note('pickMsg', total && M.picked.length >= M.limit && total > M.limit ? 'That is the most you can pick. Tap one to swap it out.' : '');
   const n = M.picked.length, g = M.picked.filter((k) => k[0] === 'g').length;
-  $('contactForm').hidden = !n;
+  // the contact details are a pop-up: Continue, at the foot of the list, opens it once at least one is picked
+  $('pickGo').hidden = !n; $('pickNext').textContent = 'Continue with ' + (n === 1 ? '1 ' + one : n + ' ' + many); if (!n) closeContact();
   $('googleNote').textContent = 'These ' + many + ' have not joined HomeQuoter. Pick one and we reach out to them for you, so a reply can take longer.';
   $('proPrivacy').textContent = 'Only the ' + many + ' you pick will see your project. Nobody calls you until you say so.';
   $('proFine').textContent = Many + ' see your first name and town, your picture and the estimate. Your phone or email goes only to the ' + one + ' you choose. The price is an AI estimate until a ' + one + ' confirms it, and the agreement for the job is between you and the ' + one + '.';
@@ -2785,6 +2808,21 @@ function renderPick() {
   $('cGoogleNote').hidden = !g;
   $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This ' + one + ' comes' : 'These ' + many + ' come') : g + ' of your ' + many + ' ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined HomeQuoter. We reach out to them for you, so a reply can take longer.' : '';
 }
+function openContact() {
+  if (!M.picked.length || !$('contactPop').hidden) return;
+  note('contactMsg', ''); $('contactPop').hidden = false; document.documentElement.classList.add('popping'); $('contactBox').scrollTop = 0;
+  // with a keyboard the first empty box is ready to type in; on a touch screen the keyboard stays down until a box is tapped
+  const empty = ['cFirst', 'cTown', 'cPhone'].map($).find((f) => !f.value.trim());
+  (matchMedia('(hover:hover) and (pointer:fine)').matches && empty ? empty : $('contactBox')).focus({ preventScroll: true });
+}
+function closeContact() {
+  if ($('contactPop').hidden) return;
+  $('contactPop').hidden = true; document.documentElement.classList.remove('popping');
+}
+$('pickNext').onclick = openContact;
+$('contactClose').onclick = closeContact;
+$('contactPop').onclick = (e) => { if (e.target === $('contactPop')) closeContact(); };      // a tap on the dimmed page puts it away; what was typed is kept
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closeContact(); });
 $('contactForm').onsubmit = async (e) => {
   e.preventDefault();
   const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic, trade = tradeOf(p), [one, many] = TRADE[trade];
