@@ -6,15 +6,13 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<title>Your request | Paint Studio</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<title>Your request | HomeQuoter</title>
+<link rel="preload" href="vendor/geist/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="match.css">
 </head>
 <body>
 <main>
-  <div class="bar"><span class="brand">paint studio</span><span class="step" id="stepText">Your painters</span></div>
+  <div class="bar"><span class="brand">HomeQuoter</span><span class="step" id="stepText">Your painters</span></div>
 
   <section id="loading"><h1>Opening your request</h1><p class="sub" id="loadText">One moment.</p></section>
 
@@ -109,7 +107,7 @@ function replyCard(k, withButton) {
   }
   if (k.verified) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Verified'; b.style.alignSelf = 'flex-start'; card.append(b); }
   const a = document.createElement('span'); a.className = 'answer';
-  if (!k.answer) { a.textContent = k.unavailable ? 'Not available for this job.' : k.opened ? 'Opened your project. No reply yet.' : k.google ? 'Not on Paint Studio yet. We are reaching out to them for you.' : 'No reply yet.'; card.append(a); return card; }
+  if (!k.answer) { a.textContent = k.unavailable ? 'Not available for this job.' : k.opened ? 'Opened your project. No reply yet.' : k.google ? 'Not on HomeQuoter yet. We are reaching out to them for you.' : 'No reply yet.'; card.append(a); return card; }
   a.textContent = answerText(k); card.append(a);
   if (k.price) { const p = document.createElement('span'); p.className = 'price'; p.textContent = money(k.price); card.append(p); }
   if (k.note) { const n = document.createElement('span'); n.className = 'words'; n.textContent = k.note; card.append(n); }
@@ -124,7 +122,7 @@ function replyCard(k, withButton) {
 function render() {
   const v = view, [one, many, Many, yours] = words();
   if ($('stepText').textContent !== 'Matched') $('stepText').textContent = yours;
-  if (seen < 0) document.title = yours + ' | Paint Studio';
+  if (seen < 0) document.title = yours + ' | HomeQuoter';
   $('onlyNote').textContent = 'Only the ' + many + ' you picked can see your project. Nobody calls you until you say so.';
   $('estimateFine').textContent = 'Before tax. An estimate from your photos and answers. It becomes a price when a ' + one + ' confirms it. The agreement for the job is between you and the ' + one + '.';
   $('othersFine').textContent = 'The other ' + many + ' will see that this request is closed. They never get your phone or email.';
@@ -157,7 +155,7 @@ function render() {
   const host = $('replies'); host.replaceChildren(...v.picks.map((k) => replyCard(k, true)));
   $('estimate').textContent = money(v.estimate.range[0]) + ' to ' + money(v.estimate.range[1]);
   $('expires').textContent = 'This request stays open until ' + new Date(v.expires).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
-  if (seen >= 0 && replied > seen) document.title = '(' + replied + ') New reply | Paint Studio';
+  if (seen >= 0 && replied > seen) document.title = '(' + replied + ') New reply | HomeQuoter';
   seen = replied;
   if ($('confirm').hidden) show('open');
 }
@@ -197,7 +195,7 @@ async function load(quiet) {
     show('loading');
   }
 }
-window.addEventListener('focus', () => { document.title = words()[3] + ' | Paint Studio'; });
+window.addEventListener('focus', () => { document.title = words()[3] + ' | HomeQuoter'; });
 if (!token) { document.querySelector('#loading h1').textContent = 'This link does not work'; $('loadText').textContent = 'The link is missing its code.'; }
 else { load(); setInterval(() => { if (view && view.state === 'open' && !document.hidden && $('confirm').hidden) load(true); }, 20000); }
 </script>

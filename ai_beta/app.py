@@ -114,9 +114,14 @@ def classic():
 def match_page(name):
     return send_file(ROOT / name)
 
+# The typeface, kept with the site so that no page fetches a font from anyone else.
+@app.get("/vendor/geist/<any('geist-latin-wght-normal.woff2', 'geist-latin-ext-wght-normal.woff2'):name>")
+def typeface(name):
+    return send_file(ROOT / "vendor" / "geist" / name, mimetype="font/woff2", max_age=30 * 24 * 3600)
+
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="30.0", lab=True, matching=match.configured(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="31.0", lab=True, matching=match.configured(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""

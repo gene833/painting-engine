@@ -587,7 +587,7 @@ async def phone(b):
     await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     assert await pg.evaluate("[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)") == ["Not A Painter Builders", "Princeton Build Group", "Mercer Home Remodeling"]      # no painters, no flooring stores
-    assert "These general contractors have not joined Paint Studio" in await pg.inner_text("#googleNote")
+    assert "These general contractors have not joined HomeQuoter" in await pg.inner_text("#googleNote")
     await pg.locator("#googleList .pickrow").first.click()
     if SHOTS:
         await pg.evaluate("document.getElementById('proCard').scrollIntoView({ block: 'start' })"); await pg.wait_for_timeout(400); await shot("lab-11b-contractors")
@@ -668,9 +668,9 @@ async def desktop(b):
     assert "Undo" in await pg.inner_text("#undoBtn") and "Redo" in await pg.inner_text("#redoBtn")              # with their words, where there is room
     await pg.locator("#partList [data-part=floor]").click()
     assert await pg.locator("[data-nudge=choiceRoll][data-by='1']").is_visible()
+    await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)                                    # (first, so that the room being redrawn when the emptied picture arrives does not stop the roll halfway)
     await pg.locator("[data-nudge=choiceRoll][data-by='1']").click()
     await pg.wait_for_function("document.getElementById('choiceRoll').scrollLeft > 100", timeout=5000)
-    await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)
     x, y = await on_screen(await pg.evaluate("T.center('Furniture 1')"))
     await pg.mouse.click(x, y)
     assert await pg.evaluate("T.picked()") == ["Furniture 1"] and await pg.evaluate("T.drops()") == 1

@@ -1,7 +1,27 @@
-# Paint Studio (painting-engine)
+# HomeQuoter (painting-engine)
 
 A room photo goes in, the walls come out repaintable. One web page (`index.html`) plus a small
-Python backend (`ai_beta/`) that talks to two AI services.
+Python backend (`ai_beta/`) that talks to two AI services. The name on screen is HomeQuoter
+(it was "paint studio" until V31; the repository keeps its name).
+
+## The look
+
+One look for every page, set in `match.css` (the app, the customer's status page, the pro's job
+page, the owner page, terms and privacy) and in the style section of `index.html`:
+
+- One typeface, Geist, in weights 400, 500 and 600, with big tight headlines. The font files are
+  kept with the site in `vendor/geist/` (SIL Open Font License, copy alongside), so no page
+  fetches a font from anyone else.
+- Page `#FAFAF9`, text `#151411`, grey text `#55554F` and `#6E6E68`, hairlines `#ECEBE7`. No
+  green: `--brand` is the same near-black as the text.
+- The main button is near-black with white text, 54px tall, corners 18px. Cards are white with
+  soft shadows and 24px corners. Chips and small buttons are fully rounded.
+- A frosted glass panel (`.glass`) for anything that floats on a picture.
+- Google's attribution keeps its own type, as Google requires.
+
+The two old pages, `paint-flow.html` and `classic.html`, keep their earlier look and name.
+The layout of the room screen, the questions, the price and the pros follows in later passes;
+V31 changes the look only.
 
 ## Pages
 
@@ -369,7 +389,7 @@ The clean-up needs roughly 350 MB of memory while a photo is being analyzed.
 
 ```
 pip install -r ai_beta/requirements.txt pytest
-python -m pytest tests -q          # 100 checks: 41 on a test room with known outlines, 15 on matching and trades, 6 on the room scan, 19 on the Google list and outreach, 6 on the visualizer, 11 on the sample room, 2 on the color palette
+python -m pytest tests -q          # 101 checks: 41 on a test room with known outlines, 15 on matching and trades, 6 on the room scan, 19 on the Google list and outreach, 7 on the visualizer and the look, 11 on the sample room, 2 on the color palette
 python tools/make_palette.py       # rebuilds palette.js; --check fails if the file is not what the script makes
 python tests/run_local.py          # whole app on http://localhost:8765 with stand-in AI
 python tests/browser_flow.py       # optional: taps through the earlier paint-only flow at phone size (needs playwright + Chrome)

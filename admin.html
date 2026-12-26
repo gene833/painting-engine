@@ -6,15 +6,13 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<title>Owner | Paint Studio</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<title>Owner | HomeQuoter</title>
+<link rel="preload" href="vendor/geist/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="match.css">
 </head>
 <body>
 <main class="wide">
-  <div class="bar"><span class="brand">paint studio</span><span class="step">Owner page</span></div>
+  <div class="bar"><span class="brand">HomeQuoter</span><span class="step">Owner page</span></div>
 
   <section id="gate" style="max-width:480px">
     <h1>Owner sign-in</h1>
@@ -228,7 +226,7 @@ function renderOutreach() {
     act.append(copyButton('Copy job link', link('job.html', o.token)));
     if (o.status !== 'joined') {
       const pick = el('select'); pick.setAttribute('aria-label', 'Outreach status for ' + name);
-      pick.style.cssText = 'min-height:40px;padding:6px 10px;border-radius:12px;border:1px solid #C9CEC6;background:#fff;font-size:14px';
+      pick.style.cssText = 'min-height:40px;padding:6px 12px;border-radius:999px;border:1px solid #D4D3CD;background:#fff;font-size:14px';
       for (const k of ['not_called', 'called', 'not_interested']) { const opt = el('option', null, OUT[k]); opt.value = k; pick.append(opt); }
       pick.value = o.status;
       pick.onchange = async () => { try { await call('outreach/' + o.id, 'PUT', { status: pick.value }); await loadOutreach(); } catch (err) { note('outMsg', err.message); pick.value = o.status; } };
