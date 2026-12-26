@@ -252,6 +252,26 @@ frosted.
 
 Nothing else is written on the photo: no chip saying what the picture is, and no strip of steps.
 
+**Room to spare: a tablet and a computer (V38).** The room screen has three arrangements, all of the same
+parts, and the phone's is untouched. The styles and the script agree on one line: a phone, or anything held
+upright, is `(max-width:899px), (orientation:portrait)`.
+
+- *From 700px wide* nothing slides sideways: every main color shows at once in a grid that ends in Custom and
+  All, and every floor of the type shows at once. The arrows that used to push the rows along are gone.
+- *A tablet held upright* keeps the phone's order (photo on top, tabs at the foot) with a bigger photo, Paint
+  beside Floor, and buttons that are not stretched from edge to edge.
+- *A wide screen held sideways* (a computer, a tablet on its side) is a workspace, and the page itself never
+  scrolls. The photo fills the left, as large as it can go whole (`--ar`, the photo's shape, is set by
+  `render()`); the tools are one panel on the right that takes the width the photo cannot use, between 400
+  and 780px (`--panel`). The panel's top part (`#pane`) scrolls by itself; Ask and the two main buttons stay
+  at its foot (`#dock`). From 660px of panel, Paint sits beside Floor and the price beside the pros. The
+  pictures of the visit are a strip under the photo (`#versionStrip`; on a phone they are the Versions tab,
+  and `renderVersions()` fills whichever is in use). The bar for picked furniture lies over that strip, so
+  the photo never changes size.
+
+`#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
+bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
+
 **Passing messages pop up on the photo (V37).** Nothing is written under the photo. Anything the
 app has to say for a moment slides up as one dark pop-up on the photo, over the row of small
 buttons, and goes by itself after a few seconds (3.5 to 7, by its length); a tap puts it away

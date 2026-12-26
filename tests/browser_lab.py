@@ -47,7 +47,7 @@ HELP = """window.T = {
   picked: () => S.sel.map((t) => t.label),
   part: () => { const w = document.querySelector('#wallList:not([hidden]) [aria-pressed=true]'), t = document.querySelector('#partList [aria-pressed=true]'); return w ? w.firstChild.textContent : t ? t.textContent : ''; },
   tiles: () => [...document.querySelectorAll('#partList .tile')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? ' *' : '')),
-  versions: () => [...document.querySelectorAll('#versionList .ver')].map((b) => b.querySelector('b').textContent + (b.getAttribute('aria-pressed') === 'true' ? ' *' : '')),
+  versions: () => [...document.querySelectorAll('#versionList .ver, #versionStrip .ver')].map((b) => b.querySelector('b').textContent + (b.getAttribute('aria-pressed') === 'true' ? ' *' : '')),
   talk: () => [...document.querySelectorAll('#talk div')].map((d) => d.className + ': ' + d.textContent),
   // a picture's outlines, to hold against the same picture after it has been read again
   outlines: (pic) => ({ ids: pic.room.ids.slice(), cover: pic.room.cover.slice(), floor: pic.room.floor.slice(), things: JSON.stringify(pic.things.filter((t) => !t.copy).map((t) => [t.label, t.ax0, t.ay0, t.box])), geom: JSON.stringify([pic.horizon, pic.focal, pic.aim]) }),
@@ -90,7 +90,7 @@ async def looks(pg, shots=None):
     # Nothing is written on the photo: no chip saying what it is, and no strip of steps.
     assert await pg.inner_text("#seeBtn") == "See my photo" and await pg.locator("#stepStrip").count() == 0 and not await pg.locator("#statChip").is_visible() and not await pg.locator("#statChip2").is_visible()
     assert "AI picture" not in await pg.inner_text(".photo") and "Quick preview" not in await pg.inner_text(".photo") and "Price" not in await pg.inner_text(".photo")
-    over = await pg.evaluate("(() => { const c = document.getElementById('room').getBoundingClientRect(); return ['againBtn', 'howBtn', 'seeBtn', 'shareBtn', 'undoBtn', 'redoBtn'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return r.width > 0 && Math.round(r.height) === 36 && r.left >= c.left - 20 && r.right <= c.right + 20 && r.top >= c.top && r.bottom <= c.bottom; }); })()")
+    over = await pg.evaluate("(() => { const c = document.querySelector('.photo').getBoundingClientRect(); return ['againBtn', 'howBtn', 'seeBtn', 'shareBtn', 'undoBtn', 'redoBtn'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return r.width > 0 && Math.round(r.height) === 36 && r.left >= c.left - 20 && r.right <= c.right + 20 && r.top >= c.top && r.bottom <= c.bottom; }); })()")
     assert all(over), over
     glass = await pg.evaluate("['againBtn', 'seeBtn', 'shareBtn', 'undoBtn', 'redoBtn', 'howBtn'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)")
     assert glass[:5] == ["rgba(255, 255, 255, 0.5)"] * 5 and glass[5] == "rgba(0, 0, 0, 0)", glass                 # half as white as glass elsewhere; the "?" has no circle at all
@@ -114,10 +114,10 @@ async def looks(pg, shots=None):
     # Versions holds their photo. With changes on top the room is not that picture; a tap on it gives the room as it was taken, and one step to undo.
     await tab(pg, "versions")
     assert await pg.evaluate("T.versions()") == ["Your photo"] and await pg.inner_text("#versNow") == "1 picture"
-    await pg.locator("#versionList .ver").first.click()
+    await pg.locator(".ver").first.click()                                                                        # (the Versions tab on a phone, the strip under the photo on a wide screen)
     assert await pg.evaluate("[T.tags().length, H.length]") == [0, 3] and await pg.evaluate("T.fromPhoto()") < 2 and await pg.locator("#priceBtn").is_disabled()
     assert await pg.evaluate("T.versions()") == ["Your photo *"] and "Your photo is your room again" in await pg.inner_text("#toast")
-    await pg.locator("#versionList .ver").first.click()                                                          # already there: nothing to undo is added
+    await pg.locator(".ver").first.click()                                                                        # already there: nothing to undo is added
     assert await pg.evaluate("H.length") == 3 and "the picture you are on" in await pg.inner_text("#toast")
     await pg.click("#undoBtn")
     assert await pg.evaluate("[H.length, R.length, T.tags()]") == [2, 1, ["Light oak hardwood", "Butter walls"]]
@@ -660,7 +660,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V37')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V38')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -773,14 +773,51 @@ async def phone(b):
     return three
 
 
+WIDE = """(() => { const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, r: b.right, b: b.bottom }; };
+  const colors = [...document.querySelectorAll('#choiceWrap .color')].map((c) => c.getBoundingClientRect()), floors = [...document.querySelectorAll('#floorRoll .floor')].map((c) => c.getBoundingClientRect());
+  return { narrow: narrow.matches, scroll: document.documentElement.scrollHeight - innerHeight, room: r('#room'), photo: r('.photo'), tools: r('#tools'), pane: r('#pane'), dock: r('#dock'), film: r('#film'),
+    paint: r('#paintSect'), floor: r('#floorSect'), say: r('#sayText'), price: r('#priceBtn'), real: r('#finishBtn'), strip: document.querySelectorAll('#versionStrip .ver').length, list: document.querySelectorAll('#versionList .ver').length,
+    colors: colors.length, colorRows: new Set(colors.map((c) => Math.round(c.top))).size, colorsIn: colors.every((c) => c.left >= r('#paintSect').x - 1 && c.right <= r('#paintSect').r + 1 && c.width >= 44),
+    floors: floors.length, floorRows: new Set(floors.map((c) => Math.round(c.top))).size, floorsIn: floors.every((c) => c.left >= r('#floorSect').x - 1 && c.right <= r('#floorSect').r + 1 && c.width >= 72),
+    tabs: document.getElementById('tabBar').getBoundingClientRect().height > 0, ar: S.pic.w / S.pic.h }; })()"""
+
+
+async def wide(pg):
+    """Room to spare (V38). A computer: the photo fills the left as large as it can go whole, the tools are one panel on the
+    right with Ask and the two main buttons at its foot, the pictures of the visit are a strip under the photo, every main
+    color and every floor shows at once, and the page itself does not scroll. A bigger screen puts Paint beside Floor.
+    Held upright (a tablet) it is the phone's order again, with a bigger photo and Paint beside Floor."""
+    m = await pg.evaluate(WIDE); room, tools, pane, dock, film = m["room"], m["tools"], m["pane"], m["dock"], m["film"]
+    assert not m["narrow"] and not m["tabs"] and m["scroll"] <= 0, m
+    assert room["x"] >= 20 and room["y"] >= 52 and abs(room["w"] / room["h"] - m["ar"]) < 0.01 and room["b"] <= film["y"] + 1 and film["b"] <= 900 - 15, (room, film)
+    assert m["photo"]["h"] >= 900 * 0.7 and m["photo"]["r"] <= tools["x"] and min(m["photo"]["w"] - room["w"], m["photo"]["h"] - room["h"]) < 2, m["photo"]      # as large as fits: it touches the box on one side at least
+    assert abs(tools["r"] - (1280 - 16)) < 1.5 and abs(tools["y"] - 52) < 1.5 and abs(tools["b"] - (900 - 16)) < 1.5 and 400 <= tools["w"] <= 780, tools
+    assert abs(pane["y"] - tools["y"]) < 1.5 and pane["b"] <= dock["y"] + 1 and abs(dock["b"] - tools["b"]) < 1.5, (pane, dock)
+    assert all(dock["y"] <= m[k]["y"] and m[k]["b"] <= dock["b"] for k in ("say", "price", "real")) and m["say"]["y"] < m["real"]["y"], m      # Ask, then Make it real and See my price
+    assert [m["strip"], m["list"]] == [1, 0] and await pg.locator("#filmHint").is_visible() and not await pg.locator("#versNow").is_visible()
+    assert m["colors"] >= 18 and m["colorRows"] >= 2 and m["colorsIn"] and m["floors"] >= 5 and m["floorRows"] >= 2 and m["floorsIn"], m           # grids: every one in sight, none cut off at the side
+    await pg.set_viewport_size({"width": 1920, "height": 1000}); await pg.wait_for_timeout(250)
+    big = await pg.evaluate(WIDE)
+    assert not big["narrow"] and big["scroll"] <= 0 and big["room"]["w"] >= 1000 and abs(big["room"]["w"] / big["room"]["h"] - big["ar"]) < 0.01 and big["tools"]["w"] >= 660, big
+    assert abs(big["paint"]["y"] - big["floor"]["y"]) < 2 and big["floor"]["x"] > big["paint"]["r"] and abs(big["say"]["y"] - big["price"]["y"]) < 12 and big["say"]["r"] < big["real"]["x"], big      # Paint beside Floor; the typing box beside the buttons
+    await pg.set_viewport_size({"width": 820, "height": 1180}); await pg.wait_for_timeout(250)
+    up = await pg.evaluate(WIDE)
+    assert up["narrow"] and up["tabs"] and up["room"]["y"] == 0 and up["room"]["h"] <= 1180 * 0.46 + 1 and up["room"]["h"] > 1180 * 0.40 and [up["strip"], up["list"]] == [0, 1], up
+    assert abs(up["paint"]["y"] - up["floor"]["y"]) < 2 and up["floor"]["x"] > up["paint"]["r"] and up["colorsIn"] and up["floorsIn"] and up["colorRows"] >= 2, up
+    assert up["price"]["w"] <= 641 and abs(up["price"]["x"] + up["price"]["w"] / 2 - 410) < 2 and not await pg.locator("#finishBtn").is_visible()      # the main button is not stretched from edge to edge
+    await pg.set_viewport_size({"width": 1280, "height": 900}); await pg.wait_for_timeout(250)
+    assert await pg.evaluate(WIDE) == m
+
+
 async def desktop(b):
     """The same page with a mouse: click to pick, drag to move, arrows on the roll, and the keyboard's undo and redo."""
     ctx = await b.new_context(viewport={"width": 1280, "height": 900})
     pg = await ctx.new_page(); errors = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
     await open_room(pg)
-    assert not await pg.locator("#tabBar").is_visible() and await pg.locator("#versionsCard").is_visible() and await pg.locator("#changeCard").is_visible() and await pg.locator("#chatCard").is_visible()
-    assert await pg.locator(".bar").is_visible() and await pg.locator("#finishBtn").is_visible()                  # the photo on the left, the whole panel on the right, both buttons under the photo
+    assert not await pg.locator("#tabBar").is_visible() and await pg.locator("#changeCard").is_visible() and await pg.locator("#chatCard").is_visible()
+    assert await pg.locator(".bar").is_visible() and await pg.locator("#finishBtn").is_visible()                  # the photo on the left, the whole panel on the right, Ask and both buttons at its foot
+    await wide(pg)
     await looks(pg)
     await pg.click("#howBtn"); assert await pg.inner_text("#tourTitle") == "Tap a wall to paint it"             # with a keyboard, Esc closes the tour
     await pg.keyboard.press("Escape"); assert not await pg.locator("#waitSheet").is_visible()
@@ -814,13 +851,15 @@ async def desktop(b):
     await pg.click("#undoBtn")
     assert await pg.locator("#finishBtn").is_visible() and await pg.locator("#finishBtn").is_disabled()            # with nothing waiting it stays in view here, since Ask is always in view
     await pg.fill("#sayText", "navy doors"); assert await pg.locator("#finishBtn").is_enabled(); await pg.fill("#sayText", "")
-    assert await pg.locator("[data-nudge=floorRoll][data-by='1']").is_visible()
-    await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)                                    # (first, so that the room being redrawn when the emptied picture arrives does not stop the roll halfway)
-    await pg.locator("[data-nudge=floorRoll][data-by='1']").click()
-    await pg.wait_for_function("document.getElementById('floorRoll').scrollLeft > 100", timeout=5000)
+    assert not await pg.locator("[data-nudge=floorRoll][data-by='1']").is_visible()                              # no arrows: nothing slides sideways here
+    await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)
     x, y = await on_screen(await pg.evaluate("T.center('Furniture 1')"))
+    before = await pg.locator("#room").bounding_box()
     await pg.mouse.click(x, y)
     assert await pg.evaluate("T.picked()") == ["Furniture 1"] and await pg.evaluate("T.drops()") == 1
+    # the bar for what is picked lies over the strip of pictures: the photo does not move or change size
+    bar, stage = [await pg.locator(q).bounding_box() for q in ("#thingBar", "#stage")]
+    assert await pg.locator("#room").bounding_box() == before and abs(bar["y"] + bar["height"] - stage["y"] - stage["height"]) < 1.5 and bar["y"] >= before["y"] + before["height"] - 60, (bar, stage, before)
     await pg.mouse.click(*await on_screen(await pg.evaluate("T.center('Picture 1')")))
     assert await pg.evaluate("T.picked()") == ["Furniture 1", "Picture 1"] and await pg.evaluate("T.drops()") == 2
     await pg.mouse.move(x, y); await pg.mouse.down(); await pg.mouse.move(x - 60, y + 10, steps=6); await pg.mouse.move(x - 150, y + 30, steps=6); await pg.mouse.up()

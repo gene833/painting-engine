@@ -12,7 +12,6 @@
 <style>
 .cols{display:grid;grid-template-columns:minmax(0,1fr);gap:0 20px}      /* minmax(0, …): a long row must scroll, not widen the page */
 .cols,.cols *{overflow-anchor:none}      /* a card that appears under the room must push the page down, not slide away under it */
-@media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}.cols .left{position:sticky;top:8px}}
 #stage{position:relative}
 /* the photo, whole, with a few small controls floating on it, kept light so the photo shows. Where the photo leaves
    room (a tall photo on a phone, the strip the panel laps over), a soft copy of the picture fills it. The box clips (it cannot be
@@ -52,10 +51,10 @@
 @media(prefers-reduced-motion:reduce){.toast,.toast.on{transform:none;transition:opacity .15s linear,visibility 0s linear .15s}.toast.on{transition:opacity .15s linear,visibility 0s}}
 #flashMsg{display:none}      /* where the page keeps the message; the pop-up shows it */
 .action{margin-top:10px}
-/* on a phone the photo is pinned to the top, edge to edge, and the panel under it is one white sheet that laps over
-   the photo's foot; the two main buttons and the tabs stay at the bottom */
+/* on a phone, and on anything held upright, the photo is pinned to the top, edge to edge, and the panel under it is one
+   white sheet that laps over the photo's foot; the two main buttons and the tabs stay at the bottom */
 .tabs{display:none}
-@media(max-width:899px){
+@media(max-width:899px),(orientation:portrait){
   html.inroom body,main.staged{background:#fff}
   main.staged>.bar{display:none}
   .cols .left{display:contents}
@@ -97,7 +96,7 @@
 #paintSect[hidden]+#floorSect{margin-top:0;padding-top:0;border-top:0}
 /* the pictures of this visit: their own photo first, then each one made real */
 .ideas{display:flex;gap:12px;overflow-x:auto;padding:5px 5px 8px;margin:8px -5px 0;scrollbar-width:thin}
-@media(min-width:900px){.ideas{flex-wrap:wrap;overflow:visible}}
+@media(min-width:700px){.ideas{flex-wrap:wrap;overflow:visible}}
 .ver{flex:none;display:flex;flex-direction:column;gap:5px;width:132px;padding:0;border:0;background:none;text-align:left;color:var(--ink)}
 .ver canvas{display:block;width:132px;height:99px;border-radius:14px;box-shadow:0 0 0 1px rgba(21,20,17,.1);transition:box-shadow .25s ease}
 .ver[aria-pressed=true] canvas{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink)}
@@ -120,7 +119,7 @@
 .parts::-webkit-scrollbar{display:none}
 .parts .chip{flex:none;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 .parts .dot{width:14px;height:14px;border-radius:50%;box-shadow:0 0 0 1px rgba(21,20,17,.28),0 0 0 2.5px rgba(255,255,255,.9)}
-@media(min-width:900px){.parts{flex-wrap:wrap;overflow:visible}}
+@media(min-width:700px){.parts{flex-wrap:wrap;overflow:visible}}
 /* rolls: one row to scroll through sideways */
 .roll{position:relative;display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;padding:4px 2px 8px;margin-top:10px;scrollbar-width:thin}
 .roll button.floor{flex:none;scroll-snap-align:start;width:92px;padding:0;border:0;background:none;text-align:center;font-size:12px;font-weight:500;color:var(--ink)}
@@ -169,7 +168,6 @@
 .rollwrap .nudge{display:none;position:absolute;top:32px;z-index:2;width:32px;height:32px;border-radius:50%;border:0;background:#fff;font-size:16px;line-height:1;padding:0;box-shadow:var(--ring)}
 .rollwrap.colors .nudge{top:24px}
 .rollwrap .nudge.l{left:-10px}.rollwrap .nudge.r{right:-4px}
-@media(hover:hover) and (min-width:900px){.rollwrap .nudge{display:block}}
 .say{display:flex;gap:8px;margin-top:10px}
 .say input{flex:1;min-width:0;min-height:48px;padding:10px 18px;border-radius:999px;border:0;background:var(--tint);font-size:16px}
 .say input::placeholder{color:var(--quiet)}
@@ -259,7 +257,7 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 .btn.outline:disabled{background:#fff;border-color:transparent;color:var(--quiet);box-shadow:inset 0 0 0 1px #DDDCD6}
 .btn.outline svg{flex:none;width:18px;height:18px;fill:currentColor}
 .btn .count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
-@media(max-width:899px){.acts .btn{padding:8px 6px}}
+@media(max-width:899px),(orientation:portrait){.acts .btn{padding:8px 6px}}
 @media(max-width:389px){.acts .btn{gap:5px;font-size:15px}.acts #priceBtn{flex:1 1 0;font-size:16px}}      /* a small phone: both buttons still on one line each */
 /* the questions before the price: a screen of their own on a phone, a panel on a desktop; one question at a time */
 html.asking{overflow:hidden}
@@ -318,11 +316,107 @@ details.owner .line{font-size:13px}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .tag{height:22px;padding:0 9px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center}
 .tag.plain{background:var(--tint);color:var(--muted);font-weight:500}
+/* ---------------------------------------------------------------- room to spare: a tablet, a computer
+   Three arrangements of the same room screen. A phone (above) is untouched. From 700px wide nothing slides sideways
+   any more. A tablet held upright keeps the phone's order with Paint and Floor side by side. A wide screen held
+   sideways (a computer, a tablet on its side) is a workspace: the photo fills the left, as large as it can go whole,
+   the tools sit in one panel on the right, and the page itself never scrolls. */
+.film{display:none}
+@media(min-width:700px){
+  /* every main color at once, in a grid that ends in Custom and All; every floor of the type at once */
+  .rollwrap.colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:10px 2px;margin-top:10px}
+  .rollwrap.colors .rollbox,.rollwrap.colors .roll{display:contents}
+  .rollwrap.colors .rollbox::after,.rollwrap.floors .rollbox::after{content:none}
+  .rollwrap.colors .color{width:auto;margin-top:0}
+  .rollwrap.floors{display:block}
+  .rollwrap.floors .roll{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:12px 10px;overflow:visible;padding:4px 2px 2px}
+  .rollwrap.floors .roll button.floor{width:auto}
+  .rollwrap.floors .roll button.floor canvas{width:100%;height:auto;aspect-ratio:92/68}
+  .rollwrap.floors>.chip{margin-top:10px}
+}
+/* a tablet held upright (or a narrow window): a bigger photo, Paint and Floor side by side, nothing stretched edge to edge */
+@media(min-width:700px) and (max-width:899px),(min-width:700px) and (orientation:portrait){
+  main.staged{max-width:none}
+  #room{max-height:46vh;max-height:46dvh}
+  #changeCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start}
+  #changeCard>#floorSect{margin-top:0;padding-top:0;border-top:0}
+  #changeCard>#noParts,#changeCard>#paintSect:has(+#floorSect[hidden]),#changeCard>#paintSect[hidden]+#floorSect{grid-column:1/-1}
+  #tools #chatCard,#tools #versionsCard,#tools #viewerCard,#tools #priceCard,#tools #proCard{max-width:640px;margin-left:auto;margin-right:auto}
+  .action .acts,.action .msg{max-width:640px;margin-left:auto;margin-right:auto}
+  .tabs{grid-template-columns:repeat(3,minmax(0,220px));justify-content:center}
+}
+/* a wide screen held sideways: the workspace. --ar is the photo's width over its height (the page sets it); the panel
+   takes whatever width the photo cannot use at full height, between 400 and 780px. */
+@media(min-width:900px) and (orientation:landscape){
+  html.inroom,html.inroom body{height:100%;overflow:hidden}
+  main.staged{--panel:clamp(400px,calc(100vw - (100vh - 170px)*var(--ar,1.3333) - 56px),780px);
+    display:flex;flex-direction:column;max-width:none;height:100vh;height:100dvh;min-height:0;padding:0 16px 16px 20px;overflow:hidden;overflow:clip}
+  main.staged>.bar{flex:none}
+  main.staged>.cols{flex:1;min-height:0;grid-template-columns:minmax(0,1fr) var(--panel);grid-template-rows:minmax(0,1fr);gap:0 16px}
+  main.staged .left{display:flex;min-width:0;min-height:0}
+  main.staged #stage{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+  /* the photo's box takes all the height there is; the photo sits whole in the middle of it, as big as fits */
+  main.staged .photo{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;container-type:size}
+  main.staged #room{max-height:100%}
+  @supports(width:1cqw){main.staged #room{width:min(100cqw,calc(100cqh*var(--ar,1.3333)));max-width:none;max-height:none}}
+  main.staged .toast{left:50%;right:auto;width:max-content;max-width:min(560px,calc(100% - 20px));transform:translate(-50%,12px) scale(.98)}
+  main.staged .toast.on{transform:translateX(-50%)}
+  /* under the photo: every picture of this visit, one click to go back */
+  main.staged .film{flex:none;display:flex;align-items:center;gap:16px;min-height:88px;margin-top:10px}
+  .filmrow{display:flex;gap:10px;min-width:0;overflow-x:auto;padding:4px;scrollbar-width:none}
+  .filmrow::-webkit-scrollbar{display:none}
+  .film .ver{width:84px;gap:4px}
+  .film .ver canvas{width:84px;height:63px;border-radius:10px}
+  .film .ver b{font-size:12px;line-height:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .film .ver[aria-pressed=true] b{font-weight:600}
+  .film .ver small{display:none}
+  .film .fine{flex:0 1 300px;margin:0}
+  /* the sample-room note floats at the top of the photo; the bar for picked furniture lies over the strip, so the photo never jumps */
+  main.staged .lip{display:contents}
+  main.staged #sampleBar{position:absolute;z-index:3;top:10px;left:50%;transform:translateX(-50%);margin:0;white-space:nowrap;background:rgba(255,255,255,.74);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.5),0 10px 24px -12px rgba(21,20,17,.4)}
+  main.staged #thingBar{position:absolute;z-index:4;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0;min-height:88px;box-shadow:var(--lift)}
+  main.staged #thingBar>strong{flex:1 1 220px}
+  main.staged #thingBar .chips{margin-top:0}
+  main.staged #thingBar #moreRow,main.staged #thingBar .msg{flex:1 1 100%}
+  /* the panel: one white sheet. Its top part scrolls by itself; Ask and the two main buttons stay at its foot. */
+  main.staged #tools{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:24px;background:#fff;box-shadow:var(--lift);overflow:hidden;container-type:inline-size}
+  #pane{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px 20px 14px;scrollbar-width:thin}
+  #dock{flex:none;padding:12px 20px 16px;border-top:1px solid var(--line);background:#fff}
+  #tools .card{margin:0;padding:12px 0;border-radius:0;background:none;box-shadow:none}
+  #versionsCard{padding:0}
+  #versionsCard>.secthead,#versionsCard>.fine,#versionsCard>.ideas{display:none}      /* the pictures are under the photo; what stays here is the owner's corner */
+  #versionsCard details.owner{margin:4px 0 0}
+  #dock .card{padding:0}
+  #chatCard>.secthead,#sayNote{display:none}
+  #chatCard .say{margin-top:0}
+  #sayIdeas{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:8px}
+  #sayIdeas::-webkit-scrollbar{display:none}
+  #chatCard:has(#talk:not(:empty)) #sayIdeas{display:none}      /* the examples have done their job once something was asked */
+  #talk{max-height:66px;overflow-y:auto;scrollbar-width:thin}
+  #dock .action{margin-top:10px}
+  /* a panel with width to spare: Paint beside Floor, the price beside the pros, the typing box beside the buttons */
+  @container (min-width:660px){
+    #changeCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start}
+    #changeCard>#floorSect{margin-top:0;padding-top:0;border-top:0}
+    #changeCard>#noParts,#changeCard>#paintSect:has(+#floorSect[hidden]),#changeCard>#paintSect[hidden]+#floorSect{grid-column:1/-1}
+    #pane{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-content:start}
+    #pane>*{grid-column:1/-1}
+    #pane>#priceCard{grid-column:1}
+    #pane>#proCard{grid-column:2}
+    #pane>#priceCard:has(+#proCard[hidden]){grid-column:1/-1;justify-self:center;width:100%;max-width:460px}
+    #dock{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:0 12px;align-items:start}
+    #dock #chatCard{display:contents}      /* the typing box and the buttons share a row; what was asked runs full width under them */
+    #dock .say{order:0}
+    #dock .action{order:1;margin-top:0}
+    #dock #sayIdeas,#dock #tagList,#dock #talk{order:2;grid-column:1/-1}
+  }
+}
+@media(min-width:900px) and (orientation:landscape) and (prefers-reduced-motion:reduce){main.staged .toast,main.staged .toast.on{transform:translateX(-50%)}}
 </style>
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V37</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V38</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -397,6 +491,8 @@ details.owner .line{font-size:13px}
           <p id="flashMsg" hidden></p>
         </div>
         <div id="drops"></div>
+        <!-- on a wide screen: every picture of this visit in a strip under the photo -->
+        <div class="film" id="film"><div class="filmrow" id="versionStrip" role="group" aria-label="Your pictures"></div><p class="fine" id="filmHint">Every picture you make real is kept here. Click one to go back to it.</p></div>
         <div class="lip">
           <div class="samplebar" id="sampleBar" hidden><span>This is a sample room.</span><button class="btn small" type="button" id="sampleTry">Try it on your room</button></div>
           <!-- shown while one or more things are picked -->
@@ -420,15 +516,12 @@ details.owner .line{font-size:13px}
             <p class="msg" id="pickedMsg" role="alert" hidden></p>
           </div>
         </div>
-        <!-- See my price is the main button. Make it real shows when a change is waiting, and always on Ask. -->
-        <div class="action" id="actionBar">
-          <div class="acts"><button class="btn outline" type="button" id="finishBtn" disabled>Make it real</button><button class="btn" type="button" id="priceBtn" disabled>See my price</button></div>
-          <p class="msg" id="finishMsg" role="alert" hidden></p>
-        </div>
       </div>
     </div>
 
     <div class="right" id="tools" hidden>
+      <!-- the part of the panel that scrolls on a wide screen -->
+      <div id="pane">
       <!-- Colors & floor: paint for each part of the room, then the floor, both always showing -->
       <div class="card" id="changeCard" data-in="change">
         <div id="paintSect">
@@ -456,34 +549,6 @@ details.owner .line{font-size:13px}
           </div>
         </div>
         <p class="fine" id="noParts" hidden>No walls or floor were found in this picture. Try another photo, or type what you want changed.</p>
-      </div>
-
-      <!-- Ask: anything else, in their own words. Make it real is the only button that sends it. The box comes first, so it is
-           in reach however long the list under it grows: the changes that are waiting, then what was asked and what came of it. -->
-      <div class="card" id="chatCard" data-in="ask">
-        <div class="secthead"><h3>Ask</h3><span class="now" id="askNow"></span></div>
-        <p class="fine" id="sayNote" style="margin-top:6px">Say what you want changed, in your own words, then tap Make it real. Colors and floors you type change right away.</p>
-        <form class="say" id="sayForm"><input id="sayText" type="text" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Type a change, then tap Make it real" aria-label="Type a change to the room"></form>
-        <div class="parts" id="sayIdeas" aria-label="Examples"></div>
-        <div class="tagrow" id="tagList" aria-label="Changes waiting to be made real"></div>
-        <div class="talk" id="talk" aria-live="polite"></div>
-      </div>
-
-      <!-- Versions: their photo and every picture made real, to go back to -->
-      <div class="card" id="versionsCard" data-in="versions">
-        <div class="secthead"><h3>Versions</h3><span class="now" id="versNow"></span></div>
-        <p class="fine" style="margin-top:6px">Your photo and every picture you make real are kept here for this visit. Tap one to go back to it.</p>
-        <div class="ideas" id="versionList" role="group" aria-label="Your pictures"></div>
-        <p class="msg" id="versMsg" role="alert" hidden></p>
-        <details class="owner">
-          <summary>For the owner: time and cost</summary>
-          <div id="logList" style="margin-top:6px"></div>
-          <p class="fine" id="logTotal"></p>
-          <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
-          <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
-          <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V37</p>
-        </details>
       </div>
 
       <div class="card" id="viewerCard" hidden>
@@ -542,6 +607,44 @@ details.owner .line{font-size:13px}
           <p class="msg" id="contactMsg" role="alert" hidden></p>
           <p class="fine"><span id="proFine">Painters see your first name and town, your picture and the estimate. Your phone or email goes only to the painter you choose. The price is an AI estimate until a painter confirms it, and the agreement for the job is between you and the painter.</span> <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
         </form>
+      </div>
+
+      <!-- Versions: their photo and every picture made real, to go back to -->
+      <div class="card" id="versionsCard" data-in="versions">
+        <div class="secthead"><h3>Versions</h3><span class="now" id="versNow"></span></div>
+        <p class="fine" style="margin-top:6px">Your photo and every picture you make real are kept here for this visit. Tap one to go back to it.</p>
+        <div class="ideas" id="versionList" role="group" aria-label="Your pictures"></div>
+        <p class="msg" id="versMsg" role="alert" hidden></p>
+        <details class="owner">
+          <summary>For the owner: time and cost</summary>
+          <div id="logList" style="margin-top:6px"></div>
+          <p class="fine" id="logTotal"></p>
+          <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
+          <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
+          <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
+          <p class="fine">Private preview · V38</p>
+        </details>
+      </div>
+      </div>
+
+      <!-- the foot of the panel on a wide screen: Ask, then the two main buttons. On a phone Ask is a tab and the buttons are pinned. -->
+      <div id="dock">
+      <!-- Ask: anything else, in their own words. Make it real is the only button that sends it. The box comes first, so it is
+           in reach however long the list under it grows: the changes that are waiting, then what was asked and what came of it. -->
+      <div class="card" id="chatCard" data-in="ask">
+        <div class="secthead"><h3>Ask</h3><span class="now" id="askNow"></span></div>
+        <p class="fine" id="sayNote" style="margin-top:6px">Say what you want changed, in your own words, then tap Make it real. Colors and floors you type change right away.</p>
+        <form class="say" id="sayForm"><input id="sayText" type="text" maxlength="200" autocomplete="off" enterkeyhint="done" placeholder="Type a change, then tap Make it real" aria-label="Type a change to the room"></form>
+        <div class="parts" id="sayIdeas" aria-label="Examples"></div>
+        <div class="tagrow" id="tagList" aria-label="Changes waiting to be made real"></div>
+        <div class="talk" id="talk" aria-live="polite"></div>
+      </div>
+
+      <!-- See my price is the main button. Make it real shows when a change is waiting, and always on Ask. -->
+      <div class="action" id="actionBar">
+        <div class="acts"><button class="btn outline" type="button" id="finishBtn" disabled>Make it real</button><button class="btn" type="button" id="priceBtn" disabled>See my price</button></div>
+        <p class="msg" id="finishMsg" role="alert" hidden></p>
+      </div>
       </div>
 
     </div>
@@ -1737,7 +1840,7 @@ function draw(x, marks) {
     }
   }
 }
-const narrow = matchMedia('(max-width:899px)');
+const narrow = matchMedia('(max-width:899px), (orientation:portrait)');      // a phone, or anything held upright: the photo on top, the tabs at the foot
 // How much of the bottom of a phone's screen the two buttons and the tabs cover.
 function covered() {
   const a = $('actionBar').getBoundingClientRect(), t = $('tabBar').getBoundingClientRect();
@@ -1745,6 +1848,7 @@ function covered() {
 }
 function render() {
   const pic = S.pic, canvas = $('room'), x = canvas.getContext('2d'), look = S.looks[S.look], view = S.view === 'look' && !look ? 'room' : S.view, W = pic.w, Hh = pic.h;
+  document.documentElement.style.setProperty('--ar', (W / Hh).toFixed(4));      // the photo's shape: a wide screen sizes the photo and the panel by it
   if (view === 'look') { x.clearRect(0, 0, W, Hh); x.drawImage(look.img, 0, 0, W, Hh); }
   else if (view === 'compare') {                                    // the photo as it was taken, against the room as it is now
     const cut = Math.round(W * S.split);
@@ -1972,7 +2076,7 @@ function showShades(hex) {
   const h = String(hex).toUpperCase(), near = LIB.byHex.has(h) ? h : nearest(h, 1)[0], strip = LIB.strips.find((st) => st.hexes.includes(near));
   if (!strip) return;
   Object.assign(S.lib, { open: false, strip: strip.key, family: strip.family, lead: strip.key }); renderLib(); render();
-  if (!narrow.matches) return;
+  if (!narrow.matches) return inPane($('lib'));
   const hidden = $('lib').getBoundingClientRect().bottom + 8 - (innerHeight - covered());
   if (hidden > 0) scrollBy({ top: hidden, behavior: 'smooth' });
 }
@@ -1982,11 +2086,18 @@ LIBBTN.onclick = () => {
   S.lib.open = !S.lib.open; if (!S.lib.open) S.lib.strip = '';
   renderLib(); render();
   if (S.lib.open && narrow.matches) scrollBy({ top: $('choiceWrap').getBoundingClientRect().top - $('stage').getBoundingClientRect().bottom, behavior: 'smooth' });
+  else if (S.lib.open) inPane($('lib'));
 };
 MOREBTN.onclick = () => { S.floorMore = !S.floorMore; renderAll(); if (S.floorMore) reveal($('floorExtra')); };
+// On a wide screen the panel scrolls by itself: bring something in it into sight, moving it no further than needed.
+function inPane(el) {
+  const pane = $('pane'), p = pane.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.bottom > p.bottom - 8) pane.scrollBy({ top: Math.min(r.top - p.top - 8, r.bottom - p.bottom + 8), behavior: 'smooth' });
+  else if (r.top < p.top + 8) pane.scrollBy({ top: r.top - p.top - 8, behavior: 'smooth' });
+}
 // On a phone, bring the choices into the clear part of the screen when a part is picked in the picture.
 function reveal(el) {
-  if (!narrow.matches) return;
+  if (!narrow.matches) return inPane(el);
   const r = el.getBoundingClientRect(), top = $('stage').getBoundingClientRect().bottom, bottom = innerHeight - covered();
   if (r.top < top - 6 || r.top > bottom - 150) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -2005,6 +2116,7 @@ function renderStep() {
   const p = priced(); if (S.step !== 'design' && !(p.paint || p.floor)) S.step = 'design';      // nothing left to price
   const design = S.step !== 'price';      // the questions are a sheet over the room, so the tools stay where they are under it
   $('changeCard').hidden = !design; $('chatCard').hidden = !design; $('versionsCard').hidden = !design; $('actionBar').hidden = !design;
+  $('dock').hidden = !design; $('film').hidden = !design;
   $('askCard').hidden = S.step !== 'ask'; $('priceCard').hidden = S.step !== 'price';
   if (S.step !== 'price') $('proCard').hidden = true;
   if (!design) $('viewerCard').hidden = true;
@@ -2039,7 +2151,7 @@ function askNext() {
   clearTimeout(askTimer); const list = asking(); if (S.step !== 'ask' || !S.ans[list[S.askAt]]) return;
   if (S.askAt < list.length - 1) { S.askAt++; renderAsk('next'); } else if (list.every((q) => S.ans[q])) goStep('price'); else { S.askAt = list.findIndex((q) => !S.ans[q]); renderAsk('next'); }
 }
-function goStep(step) { clearTimeout(askTimer); S.step = step; S.sel = []; S.marked = false; S.view = 'room'; renderAll(); scrollTo({ top: 0, behavior: 'smooth' }); }
+function goStep(step) { clearTimeout(askTimer); S.step = step; S.sel = []; S.marked = false; S.view = 'room'; renderAll(); scrollTo({ top: 0, behavior: 'smooth' }); $('pane').scrollTop = 0; }
 // See my price: straight to the price when every question that fits already has an answer, else to the first one that has none.
 $('priceBtn').onclick = () => { const at = asking().findIndex((q) => !S.ans[q]); if (at < 0) return goStep('price'); S.askAt = at; goStep('ask'); };
 $('askGo').onclick = askNext;
@@ -2191,6 +2303,7 @@ canvas.addEventListener('touchend', up); canvas.addEventListener('touchcancel', 
 function talk(who, text) {
   const d = document.createElement('div'); d.className = who; d.textContent = text; $('talk').append(d);
   while ($('talk').children.length > 8) $('talk').firstChild.remove();
+  $('talk').scrollTop = $('talk').scrollHeight;      // on a wide screen the list is a few lines tall: the newest stays in sight
   return d;
 }
 // Floors, listed colors and taking out whole kinds of things are done on the spot. Anything else at all goes to
@@ -2431,7 +2544,9 @@ function syncVersions() {
   for (const v of V) { const live = !v.only && alive(v.id); if (live) v.geom = { horizon: live.horizon, focal: live.focal, aim: live.aim }; }
 }
 function renderVersions() {
-  const host = $('versionList'), left = host.scrollLeft, waiting = tags().length > 0; let n = 0; host.replaceChildren();
+  // on a wide screen the pictures are a strip under the photo; on a phone or an upright tablet, the Versions tab
+  const strip = !narrow.matches, host = $(strip ? 'versionStrip' : 'versionList'), left = host.scrollLeft, waiting = tags().length > 0; let n = 0;
+  host.replaceChildren(); $(strip ? 'versionList' : 'versionStrip').replaceChildren(); $('filmHint').hidden = V.length > 1;
   for (const v of V) {
     const b = document.createElement('button'), name = document.createElement('b'), sub = document.createElement('small');
     const on = v.only ? S.view === 'look' && !!S.looks[S.look] && S.looks[S.look].img === v.img : v.id === S.pic.id && S.view !== 'look' && !waiting;

@@ -198,8 +198,17 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     form = page[page.index('<form class="say"'):page.index("</form>", page.index('<form class="say"'))]
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
-    owner = page[page.index('id="versionsCard"'):page.index('id="viewerCard"')]
-    assert '<details class="owner">' in owner and "Private preview · V37" in owner                             # the owner's tools, at the foot of Versions
+    owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
+    assert '<details class="owner">' in owner and "Private preview · V38" in owner                             # the owner's tools, at the foot of Versions
+    # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
+    assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
+    assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
+    pane = page[page.index('<div id="pane">'):page.index('<div id="dock">')]; dock = page[page.index('<div id="dock">'):page.index("</main>")]
+    assert [pane.count('id="%s"' % c) for c in ("changeCard", "viewerCard", "priceCard", "proCard", "versionsCard")] == [1] * 5      # the part of the panel that scrolls
+    assert dock.index('id="chatCard"') < dock.index('id="actionBar"') and 'id="actionBar"' not in page[:page.index('id="tools"')]   # Ask, then the two main buttons, at its foot
+    assert '<div class="film" id="film"><div class="filmrow" id="versionStrip"' in page[page.index('<div id="drops">'):page.index('<div class="lip">')]   # the pictures of the visit, under the photo
+    assert ".rollwrap.colors{display:grid;" in page and ".rollwrap.floors .roll{display:grid;" in page and "data-nudge" in page and ".nudge{display:block}" not in page   # wide: grids, no arrows
+    assert "--panel:clamp(400px,calc(100vw - (100vh - 170px)*var(--ar,1.3333) - 56px),780px)" in page and "setProperty('--ar'" in page          # the panel takes what the photo cannot use
     # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
     lock = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lock.json")))
     assert lock["base"].startswith("a46237b") and len(lock["engine"]) == 70 and len(lock["tables"]) == 14 and len(lock["pictures"]) == 20
