@@ -90,12 +90,8 @@
 #choiceNote{margin-top:8px}
 #floorSect{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 #paintSect[hidden]+#floorSect{margin-top:0;padding-top:0;border-top:0}
-/* ready-made looks for this room, and the pictures of this visit: their own photo first, then each one made real */
+/* the pictures of this visit: their own photo first, then each one made real */
 .ideas{display:flex;gap:12px;overflow-x:auto;padding:5px 5px 8px;margin:8px -5px 0;scrollbar-width:thin}
-.idea{flex:none;width:112px;padding:0;border:0;background:none;text-align:center;font-size:13.5px;font-weight:500;color:var(--ink)}
-.idea canvas{display:block;width:112px;height:78px;border-radius:14px;box-shadow:0 0 0 1px rgba(21,20,17,.1)}
-.idea[aria-checked=true] canvas{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink)}
-.idea span{display:block;margin-top:8px;line-height:1.2}
 @media(min-width:900px){.ideas{flex-wrap:wrap;overflow:visible}}
 .ver{flex:none;display:flex;flex-direction:column;gap:5px;width:132px;padding:0;border:0;background:none;text-align:left;color:var(--ink)}
 .ver canvas{display:block;width:132px;height:99px;border-radius:14px;box-shadow:0 0 0 1px rgba(21,20,17,.1);transition:box-shadow .25s ease}
@@ -133,7 +129,17 @@
 .roll .color input{position:absolute;left:0;top:0;width:100%;height:60px;opacity:0;cursor:pointer}
 /* the color library: families, then strips of seven from light to dark, like a fan deck */
 #lib{margin-top:12px}
-#libFamilies .dot{width:16px;height:16px}
+/* the fourteen batches: two even rows of plain dots, on the same seven columns as the shades under them */
+#libFamilies{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px 4px}
+#libFamilies[hidden],#libTitle[hidden]{display:none}
+.fam{display:flex;align-items:center;justify-content:center;height:42px;padding:0;border:0;background:none}
+.fam i{display:block;width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(21,20,17,.14);transition:box-shadow .2s ease,transform .14s cubic-bezier(.23,1,.32,1)}
+.fam:active i{transform:scale(.9)}
+.fam[aria-pressed=true] i{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink)}
+#libTitle{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:8px}
+#libTitle strong{font-size:15px;font-weight:600;letter-spacing:-.01em}
+#libTitle span{font-size:12.5px;color:var(--quiet)}
+#libStrips .strip:first-child{margin-top:8px}
 .strip{margin-top:12px}
 .strip>span{display:block;font-size:12.5px;font-weight:500;color:var(--quiet);margin-bottom:4px}
 .strip>div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
@@ -311,7 +317,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V35</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V36</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -428,9 +434,10 @@ details.owner .line{font-size:13px}
           <p class="fine" id="choiceNote"></p>
           <div class="rollwrap colors" id="choiceWrap"><div class="rollbox"><button class="nudge l" type="button" data-nudge="choiceRoll" data-by="-1" aria-label="Back">‹</button><div class="roll" id="choiceRoll"></div><button class="nudge r" type="button" data-nudge="choiceRoll" data-by="1" aria-label="More colors">›</button></div><button class="color all" type="button" id="libBtn" aria-expanded="false"><i></i><span>All colors</span></button></div>
           <div id="lib" hidden>
-            <div class="parts" id="libFamilies" aria-label="Color families"></div>
+            <div id="libFamilies" role="group" aria-label="Color batches"></div>
+            <div id="libTitle"><strong></strong><span></span></div>
             <div id="libStrips"></div>
-            <p class="fine">These are our own colors, and a screen only gets close. Your painter matches the nearest real paint and shows you a sample before any wall is painted.</p>
+            <p class="fine" id="libFine">These are our own colors, and a screen only gets close. Your painter matches the nearest real paint and shows you a sample before any wall is painted.</p>
           </div>
         </div>
         <div id="floorSect">
@@ -458,17 +465,12 @@ details.owner .line{font-size:13px}
         <div class="talk" id="talk" aria-live="polite"></div>
       </div>
 
-      <!-- Versions: their photo and every picture made real, to go back to; and the ready-made looks -->
+      <!-- Versions: their photo and every picture made real, to go back to -->
       <div class="card" id="versionsCard" data-in="versions">
         <div class="secthead"><h3>Versions</h3><span class="now" id="versNow"></span></div>
         <p class="fine" style="margin-top:6px">Your photo and every picture you make real are kept here for this visit. Tap one to go back to it.</p>
         <div class="ideas" id="versionList" role="group" aria-label="Your pictures"></div>
         <p class="msg" id="versMsg" role="alert" hidden></p>
-        <div id="ideasBox">
-          <h4>Ready-made looks</h4>
-          <p class="fine" style="margin-top:4px">Tap one to try it on the picture you are on, then change anything you like.</p>
-          <div class="ideas" id="ideaList" role="radiogroup" aria-label="Ready-made looks"></div>
-        </div>
         <details class="owner">
           <summary>For the owner: time and cost</summary>
           <div id="logList" style="margin-top:6px"></div>
@@ -476,7 +478,7 @@ details.owner .line{font-size:13px}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V35</p>
+          <p class="fine">Private preview · V36</p>
         </details>
       </div>
 
@@ -749,7 +751,7 @@ const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             paint: {}, floorKey: '', floorOpt: Object.assign({}, FLOOR_DEFAULTS), floorMat: 'wood', floorSeen: '', turn: 0, turnSet: false, asked: [], staged: false,
             sel: [], marked: false, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '', floorOpt: null },
             looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
-            recent: [], lib: { open: false, family: 0, lead: '' },
+            recent: [], lib: { open: false, family: 0, lead: '', strip: '' },
             step: 'design', ans: {}, askAt: 0,
             sample: null, raw: null, ideas: [], tab: 'change', paintAt: 'walls', floorMore: false };      // sample: the sample room, when that is what is open; raw: their own room as the server sent it      // step: 'design' (changing the room), 'ask' (the questions), 'price'
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
@@ -959,8 +961,7 @@ async function openRoom(seg, sample) {
                      raw: sample ? null : { seg: { photo: seg.photo, mask: seg.mask, mask_format: seg.mask_format, floor: seg.floor, object_map: seg.object_map, objects: seg.objects || [] }, empty: null } });
   Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('proCard').hidden = true; $('pickStep').hidden = true; $('talk').replaceChildren();
   S.busy = false; use(pic);
-  S.ideas = pickIdeas(pic); S.tab = 'change'; S.floorMore = false;
-  // The room opens as the photo itself, with nothing changed. The ready-made looks picked for it wait in Versions.
+  S.ideas = []; S.tab = 'change'; S.floorMore = false;       // the room opens as the photo itself, with nothing changed
   door('room'); renderAll(); scrollTo(0, 0);
   // The rest carries on in the background: the room is already usable for floors and colors.
   const run = ++S.run;
@@ -1172,6 +1173,8 @@ async function sizeRoom(run) {
 }
 
 // ---------------------------------------------------------------- ready-made looks
+// Not shown since V36: the owner took the section out of Versions. What works a look out and puts it on is kept as it
+// was (it is part of what tests/lock.json holds fixed), so the section can come back without touching it.
 // Each look is a wall color and a floor from our own colors and floors; one gives the biggest wall a second color.
 // Trim and ceiling are left as they are, as in most repaints. In order of how widely they suit.
 const IDEAS = [{ name: 'Light and airy', walls: '#EFEAE0', floor: 'oak' }, { name: 'Calm sage', walls: '#B9C4A7', floor: 'natural' },
@@ -1200,18 +1203,6 @@ function ideaNow() {
   const mine = Object.keys(S.paint);
   if (!mine.length && !S.floorKey) return -2;
   return S.ideas.findIndex((d) => d.floor === S.floorKey && Object.keys(d.paint).length === mine.length && mine.every((k) => String(d.paint[k] || '').toUpperCase() === String(S.paint[k]).toUpperCase()));
-}
-function renderIdeas() {
-  const host = $('ideaList'), at = ideaNow(); host.replaceChildren(); $('ideasBox').hidden = !S.ideas.length;
-  S.ideas.forEach((d, i) => {
-    const b = document.createElement('button'), t = document.createElement('span'), c = document.createElement('canvas'); c.width = 224; c.height = 156;
-    const x = c.getContext('2d'), wall = d.paint.walls || '#DDD9D0', other = Object.keys(d.paint).find((key) => key !== 'walls'), top = d.floor ? 100 : 156;
-    x.fillStyle = wall; x.fillRect(0, 0, 224, top);
-    if (other) { x.fillStyle = d.paint[other]; x.fillRect(132, 0, 92, top); }
-    if (d.floor) { x.drawImage(floorThumb(d.floor, S.floorOpt), 0, 96, 224, 60); x.fillStyle = '#fff'; x.fillRect(0, 94, 224, 5); }
-    b.type = 'button'; b.className = 'idea'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(at === i)); t.textContent = d.name;
-    b.append(c, t); b.onclick = () => { if (ideaNow() !== i) act(() => putIdea(d)); }; host.append(b);
-  });
 }
 // On a phone the panel is three tabs: colors and floor, asking in words, and the versions.
 function setTab(name) {
@@ -1745,14 +1736,12 @@ function render() {
   } else draw(x, true);
   const back = $('backdrop'); back.getContext('2d').drawImage(canvas, 0, 0, back.width, back.height);      // the soft copy behind the photo
   // nothing is written on the photo, except while See my photo is on: then each side of the line says which it is
-  const idea = ideaNow();
   $('statChip').textContent = S.sample ? 'Sample room' : 'Your photo'; $('statChip').hidden = view !== 'compare' || S.split < 0.22;
   $('statChip2').hidden = view !== 'compare' || S.split > 0.78;
   $('seeBtn').setAttribute('aria-pressed', String(view !== 'room')); $('seeBtn').textContent = view === 'room' ? 'See my photo' : 'Back to my room';
   $('hint').textContent = view === 'look' ? 'This AI picture could not be opened for more changes. Tap “Back to my room” to carry on.' : view === 'compare' ? 'Drag the line. Left is your photo, right is the room now.'
-    : idea >= 0 ? S.ideas[idea].name + ' look. Tap anything to change it.'
     : 'Tap a wall, the floor or a piece of furniture to change it.';
-  $('hint').hidden = S.step === 'price' || (view === 'room' && (S.sel.length > 0 || S.marked || (idea < 0 && (H.length > 0 || R.length > 0))));
+  $('hint').hidden = S.step === 'price' || (view === 'room' && (S.sel.length > 0 || S.marked || H.length > 0 || R.length > 0));
   // Moving or removing a thing needs the picture of the room without its furniture, which the AI is still drawing for
   // about a minute after a room opens. Until it is in, a line says so; emptyRoom() redraws the screen when it arrives.
   $('thingsWait').hidden = S.step === 'price' || !!S.sample || pic.emptying !== 'running';
@@ -1807,7 +1796,7 @@ function fillColors(host, target) {
     const b = document.createElement('button'), i = document.createElement('i'), s = document.createElement('span'); b.type = 'button'; b.className = 'color'; b.title = label; b.dataset.color = hex;
     b.setAttribute('aria-pressed', String(now.toLowerCase() === hex.toLowerCase()));
     if (hex) i.style.background = hex; else i.style.background = 'linear-gradient(135deg,#fff 46%,#D4D3CD 46%,#D4D3CD 54%,#fff 54%)';
-    s.textContent = label; b.append(i, s); b.onclick = () => { setPaint(target, hex); if (hex) openBatch(hex); }; host.append(b);
+    s.textContent = label; b.append(i, s); b.onclick = () => { setPaint(target, hex); if (hex) showShades(hex); else if (S.lib.strip) { S.lib.strip = ''; renderLib(); render(); } }; host.append(b);
   };
   item('', 'As it is');
   const mine = LIB.byHex.has(now.toUpperCase()) && !S.recent.includes(now.toUpperCase()) ? [now.toUpperCase()].concat(S.recent) : S.recent;
@@ -1924,28 +1913,28 @@ function renderChange() {
   $('turn').value = S.turn;
   $('floorNow').textContent = S.floorKey ? floorDesc(S.floorKey, S.floorOpt) : 'As it is';
 }
-// The color library: one batch (a family of strips) at a time. A tap on a shade paints the picked part.
-// It opens from "All 1,610", and from a tap on any color in the row: then at the batch that color belongs to, with
-// that color's own strip first.
+// Under the color row, one of two things. After a tap on a color in the row: that color's seven shades, the one
+// strip of the library its closest shade sits on, and nothing else. After "All 1,610": the library, one batch (a
+// family of strips) at a time, picked from fourteen dots. A tap on a shade paints the picked part.
 function renderLib() {
   const show = parts().some((p) => p[0] !== 'floor'), open = show && S.lib.open, at = paintAt();
-  $('lib').hidden = !open;
+  const one = show && !open && S.lib.strip ? LIB.strips.find((strip) => strip.key === S.lib.strip) : null;
+  $('lib').hidden = !open && !one; $('libFamilies').hidden = !open; $('libTitle').hidden = !open; $('libFine').hidden = !open;
   LIBBTN.setAttribute('aria-expanded', String(open)); LIBBTN.lastChild.textContent = open ? 'Fewer colors' : 'All ' + LIB.byHex.size.toLocaleString('en-US');
-  if (!open) return;
+  if (!open && !one) return;
   const fams = $('libFamilies'), host = $('libStrips');
   if (!fams.children.length) PALETTE.forEach(([family, strips], f) => {
-    const b = document.createElement('button'), dot = document.createElement('span'); b.type = 'button'; b.className = 'chip'; b.dataset.family = family;
-    dot.className = 'dot'; dot.style.background = '#' + strips[Math.min(strips.length - 1, 7)][1].slice(18, 24); b.append(dot, document.createTextNode(family));
+    const b = document.createElement('button'), dot = document.createElement('i'); b.type = 'button'; b.className = 'fam'; b.dataset.family = family; b.title = family; b.setAttribute('aria-label', family);
+    dot.style.background = '#' + strips[Math.min(strips.length - 1, 7)][1].slice(18, 24); b.append(dot);
     b.onclick = () => { S.lib.family = f; S.lib.lead = ''; renderLib(); };
     fams.append(b);
   });
   [...fams.children].forEach((b, f) => b.setAttribute('aria-pressed', String(f === S.lib.family)));
-  const on = fams.children[S.lib.family];                      // the batch that is showing is in view among the batches
-  if (on && (on.offsetLeft < fams.scrollLeft || on.offsetLeft + on.offsetWidth > fams.scrollLeft + fams.clientWidth)) fams.scrollLeft = Math.max(0, on.offsetLeft - 20);
-  const key = S.lib.family + ':' + S.lib.lead;
+  const list = one ? [one] : LIB.strips.filter((strip) => strip.family === S.lib.family).sort((a, b) => (b.key === S.lib.lead) - (a.key === S.lib.lead));
+  $('libTitle').firstChild.textContent = PALETTE[S.lib.family][0]; $('libTitle').lastChild.textContent = list.length * 7 + ' colors';
+  const key = one ? 'one:' + one.key : S.lib.family + ':' + S.lib.lead;
   if (host.dataset.key !== key) {
     host.dataset.key = key; host.replaceChildren();
-    const list = LIB.strips.filter((strip) => strip.family === S.lib.family).sort((a, b) => (b.key === S.lib.lead) - (a.key === S.lib.lead));
     for (const strip of list) {
       const row = document.createElement('div'), label = document.createElement('span'), cells = document.createElement('div'); row.className = 'strip'; label.textContent = strip.name;
       for (const hex of strip.hexes) {
@@ -1959,18 +1948,24 @@ function renderLib() {
   const now = ((at === 'walls' ? S.paint.walls : colorFor(+at)) || '').toUpperCase();
   host.querySelectorAll('.lsw').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color === now)));
 }
-// A tap on a color in the row paints with it, as ever, and opens under the row the batch it belongs to: the library
-// family of the shade closest to it, that shade's strip first. On a phone the row moves up under the photo if the
-// batch would otherwise open out of sight.
-function openBatch(hex) {
+// A tap on a color in the row paints with it, as ever, and shows under the row the seven shades that go with it: the
+// strip of the library that the shade closest to it sits on. Only those seven; the whole library stays behind
+// "All 1,610", which then opens at that strip's batch. On a phone the page moves up just enough to show them.
+function showShades(hex) {
   const h = String(hex).toUpperCase(), near = LIB.byHex.has(h) ? h : nearest(h, 1)[0], strip = LIB.strips.find((st) => st.hexes.includes(near));
   if (!strip) return;
-  Object.assign(S.lib, { open: true, family: strip.family, lead: strip.key }); renderLib(); render();
+  Object.assign(S.lib, { open: false, strip: strip.key, family: strip.family, lead: strip.key }); renderLib(); render();
   if (!narrow.matches) return;
-  const row = $('choiceWrap').getBoundingClientRect().top, under = $('stage').getBoundingClientRect().bottom;
-  if (row < under || $('lib').getBoundingClientRect().top > innerHeight - covered() - 170) scrollBy({ top: row - under, behavior: 'smooth' });
+  const hidden = $('lib').getBoundingClientRect().bottom + 8 - (innerHeight - covered());
+  if (hidden > 0) scrollBy({ top: hidden, behavior: 'smooth' });
 }
-LIBBTN.onclick = () => { S.lib.open = !S.lib.open; renderLib(); if (S.lib.open) reveal($('lib')); render(); };
+// "All 1,610" opens the library; the same button, now "Fewer colors", puts everything under the row away. On a phone
+// the color row moves up under the photo as it opens, so the batches are in sight and the button stays in reach.
+LIBBTN.onclick = () => {
+  S.lib.open = !S.lib.open; if (!S.lib.open) S.lib.strip = '';
+  renderLib(); render();
+  if (S.lib.open && narrow.matches) scrollBy({ top: $('choiceWrap').getBoundingClientRect().top - $('stage').getBoundingClientRect().bottom, behavior: 'smooth' });
+};
 MOREBTN.onclick = () => { S.floorMore = !S.floorMore; renderAll(); if (S.floorMore) reveal($('floorExtra')); };
 // On a phone, bring the choices into the clear part of the screen when a part is picked in the picture.
 function reveal(el) {
@@ -2040,7 +2035,7 @@ function renderAll() {
   $('sampleBar').hidden = !S.sample || S.step === 'price';
   setTab(S.tab); $('tabBar').hidden = $('stage').hidden || S.step === 'price';
   syncVersions();
-  renderStep(); renderIdeas(); renderVersions(); renderChange(); renderLib(); renderThingBar(); renderTags(); renderPrice(); render();
+  renderStep(); renderVersions(); renderChange(); renderLib(); renderThingBar(); renderTags(); renderPrice(); render();
 }
 // The changes that are waiting, each with an × to take it back; and the two main buttons. Make it real shows when a
 // change is waiting or words are typed, and always on Ask (on a computer Ask is always in view).
@@ -2458,7 +2453,7 @@ async function goVersion(v, name) {
   keep(before);
   const list = pic.things.filter((t) => !t.copy);     // as it was read: everything where it stood, nothing changed
   restore({ pic, list, props: list.map((t) => [t, t.ax0, t.ay0, 1, false, false, false, t.cutout, 1]), paint: {}, floorKey: '', floorOpt: S.floorOpt, turn: pic.aim, turnSet: false, asked: [], staged: false, spec: v.spec });
-  S.target = 'walls'; S.ideas = pickIdeas(pic); renderAll(); scrollTo({ top: 0, behavior: 'smooth' });
+  S.target = 'walls'; renderAll(); scrollTo({ top: 0, behavior: 'smooth' });
   flash(name + ' is your room again. Undo takes you back to where you were.');
 }
 // The room as a picture to send, with a strip saying what it is.

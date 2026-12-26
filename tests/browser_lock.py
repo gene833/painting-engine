@@ -53,7 +53,7 @@ RUN = """async ([ENGINE, TABLES]) => {
   // the room as it is sent out: everything in it, none of the marks that only show on the screen
   const shot = async (label) => { const c = document.createElement('canvas'); c.width = S.pic.w; c.height = S.pic.h; const x = c.getContext('2d', { willReadFrequently: true }); draw(x, false); out.pictures.push([label, await sha(x.getImageData(0, 0, c.width, c.height).data)]); };
   const must = (ok, what) => { if (!ok) throw Error('the run could not do this step: ' + what); };
-  out.facts.room = { w: S.pic.w, h: S.pic.h, surfaces: S.pic.surfaces, things: S.pic.things.map((t) => t.label), floor: S.pic.hasFloor, horizon: S.pic.horizon, focal: S.pic.focal, aim: S.pic.aim, looks: S.ideas };
+  out.facts.room = { w: S.pic.w, h: S.pic.h, surfaces: S.pic.surfaces, things: S.pic.things.map((t) => t.label), floor: S.pic.hasFloor, horizon: S.pic.horizon, focal: S.pic.focal, aim: S.pic.aim, looks: pickIdeas(S.pic) };
   await shot('as it opens');
   act(() => { S.paint = {}; S.floorKey = ''; }); await shot('the photo');
   // paint
@@ -126,7 +126,8 @@ async def main():
         await pg.goto(BASE); await pg.wait_for_selector("#startBtn")
         await pg.set_input_files("#library", [ROOM]); await pg.wait_for_selector("#thumb:not([hidden])")
         # When the reference was recorded, the room opened with the first ready-made look already on it. Since V34 it opens
-        # as the photo itself. So the run puts that look on, with the same two calls the page used to make and at the same
+        # as the photo itself, and since V36 the looks are not shown at all (the code that works them out is kept, and is
+        # held here like the rest). So the run puts that look on, with the same two calls the page used to make and at the same
         # moment: before the emptied room arrives (the request for it is held back until then), because its arrival reads
         # the floor's direction afresh only while no floor is laid.
         held = asyncio.Event()
@@ -135,7 +136,7 @@ async def main():
         await pg.route("**/api/edit", hold)
         await pg.fill("#code", CODE); await pg.check("#consent"); await pg.click("#buildBtn")
         await pg.wait_for_selector("#stage:not([hidden])", timeout=120000)
-        await pg.evaluate("(() => { if (S.ideas.length && ideaNow() !== 0) { putIdea(S.ideas[0]); rebuildBase(); renderAll(); } })()")
+        await pg.evaluate("(() => { const looks = pickIdeas(S.pic); if (looks.length && !(S.ideas.length && ideaNow() === 0)) { putIdea(looks[0]); rebuildBase(); renderAll(); } })()")
         held.set()
         await pg.wait_for_function("S.pic.emptying === 'ready' && !!S.scan", timeout=90000)       # the emptied room and the room's size have arrived
         got = await pg.evaluate(RUN, [ENGINE, TABLES])
