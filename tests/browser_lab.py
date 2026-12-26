@@ -82,7 +82,6 @@ async def looks(pg, shots=None):
     """The room opens already made over, on the first of three looks picked for it. The looks live in Versions, under the pictures. Then back to the bare room, for the rest of the script."""
     phone = await pg.locator("#tabBar").is_visible()
     names = "[...document.querySelectorAll('#ideaList .idea')].map(b => b.textContent + (b.getAttribute('aria-checked') === 'true' ? ' *' : ''))"
-    chip = lambda: pg.inner_text("#statChip")
     assert await pg.evaluate("[S.ideas.map(d => d.name), ideaNow(), H.length, S.tab]") == [["Light and airy", "Calm sage", "Navy accent"], 0, 0, "change"]
     assert await pg.evaluate("T.tags()") == ["Light oak hardwood", "Warm white walls"] and await pg.evaluate("T.fromPhoto()") > 8
     assert await pg.evaluate(names) == ["Light and airy *", "Calm sage", "Navy accent"] and await pg.evaluate("T.versions()") == ["Your photo"]      # their photo is the first version; a look on top of it is not the photo
@@ -90,11 +89,15 @@ async def looks(pg, shots=None):
     assert await pg.evaluate("pickIdeas(Object.assign({}, S.pic, { room: Object.assign({}, S.pic.room, { px: { data: S.pic.room.px.data.map(v => v * 1.35) } }) })).map(d => d.name)") == ["Calm sage", "Navy accent", "Warm greige"]
     assert "Light and airy look. Tap anything to change it." in await pg.inner_text("#hint") and await pg.locator("#priceBtn").is_enabled() and await pg.locator("#finishBtn").is_enabled()
     assert await pg.locator("#undoBtn").is_disabled()                                                            # the look it opened on is where they start, not a change to undo
-    # floating on the photo, as frosted glass: back, the three steps, the tips, what is being looked at, the way to their photo, share, undo and redo
-    assert await chip() == "Quick preview" and await pg.inner_text("#seeBtn") == "See my photo"
-    assert await pg.evaluate("[...document.querySelectorAll('#stepStrip li')].map(li => li.textContent + (li.getAttribute('aria-current') ? ' *' : ''))") == ["1 Room *", "2 Price", "3 Pros"]
-    over = await pg.evaluate("(() => { const c = document.getElementById('room').getBoundingClientRect(); return ['againBtn', 'stepStrip', 'howBtn', 'statChip', 'seeBtn', 'shareBtn', 'undoBtn', 'redoBtn'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return e.classList.contains('glass') && r.width > 0 && r.left >= c.left - 20 && r.right <= c.right + 20 && r.top >= c.top && r.bottom <= c.bottom; }); })()")
+    # floating on the photo, small and light so the photo shows: back, the way to their photo, share, undo and redo as thin glass, and a bare "?" for the tips.
+    # Nothing is written on the photo: no chip saying what it is, and no strip of steps.
+    assert await pg.inner_text("#seeBtn") == "See my photo" and await pg.locator("#stepStrip").count() == 0 and not await pg.locator("#statChip").is_visible() and not await pg.locator("#statChip2").is_visible()
+    assert "AI picture" not in await pg.inner_text(".photo") and "Quick preview" not in await pg.inner_text(".photo") and "Price" not in await pg.inner_text(".photo")
+    over = await pg.evaluate("(() => { const c = document.getElementById('room').getBoundingClientRect(); return ['againBtn', 'howBtn', 'seeBtn', 'shareBtn', 'undoBtn', 'redoBtn'].map((id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return r.width > 0 && Math.round(r.height) === 36 && r.left >= c.left - 20 && r.right <= c.right + 20 && r.top >= c.top && r.bottom <= c.bottom; }); })()")
     assert all(over), over
+    glass = await pg.evaluate("['againBtn', 'seeBtn', 'shareBtn', 'undoBtn', 'redoBtn', 'howBtn'].map(id => getComputedStyle(document.getElementById(id)).backgroundColor)")
+    assert glass[:5] == ["rgba(255, 255, 255, 0.5)"] * 5 and glass[5] == "rgba(0, 0, 0, 0)", glass                 # half as white as glass elsewhere; the "?" has no circle at all
+    assert await pg.evaluate("(() => { const b = document.getElementById('howBtn'), r = b.getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(); return [b.textContent, getComputedStyle(b).boxShadow, r.right > c.right - 60 && r.top < c.top + 60]; })()") == ["?", "none", True]
     assert await pg.evaluate("['againBtn', 'howBtn', 'shareBtn', 'undoBtn', 'redoBtn'].map(id => document.getElementById(id).getAttribute('aria-label'))") == ["Start over with a new photo", "Show me how this works", "Share this picture", "Undo", "Redo"]
     # See my price is the main button, Make it real the outlined one beside it; no send arrow anywhere
     assert await pg.evaluate("[document.getElementById('finishBtn').classList.contains('outline'), getComputedStyle(document.getElementById('priceBtn')).backgroundColor, document.querySelectorAll('#sayForm button').length]") == [True, "rgb(21, 20, 17)", 0]
@@ -117,7 +120,7 @@ async def looks(pg, shots=None):
     # their photo, the first of the versions: the room as it was taken, and one step to undo
     await pg.locator("#versionList .ver").first.click()
     assert await pg.evaluate("[ideaNow(), T.tags().length, H.length]") == [-2, 0, 2] and await pg.evaluate("T.fromPhoto()") < 2 and await pg.locator("#priceBtn").is_disabled()
-    assert await pg.evaluate("T.versions()") == ["Your photo *"] and await chip() == "Your photo" and "Your photo is your room again" in await pg.inner_text("#flashMsg")
+    assert await pg.evaluate("T.versions()") == ["Your photo *"] and "Your photo is your room again" in await pg.inner_text("#flashMsg")
     await pg.locator("#versionList .ver").first.click()                                                          # already there: nothing to undo is added
     assert await pg.evaluate("H.length") == 2 and "the picture you are on" in await pg.inner_text("#flashMsg")
     await pg.click("#undoBtn"); await pg.click("#undoBtn")
@@ -528,7 +531,7 @@ async def phone(b):
     said = await pg.evaluate("T.talk()"); await tab(pg, "change")
     assert said[-3:] == ["me: a rug under the dresser", "it: Added to your changes. Tap Make it real when you are ready.", "it made: Made real: AI picture 1, in Versions."], said      # what was asked stays listed, with the picture it made
     assert await tags() == [] and await pg.evaluate("[S.looks.length, S.view, S.pic.emptying, H.length, R.length]") == [1, "room", "idle", before + 2, 0]
-    assert await pg.evaluate("T.versions()") == ["Your photo", "AI picture 1 *"] and await pg.inner_text("#statChip") == "AI picture"
+    assert await pg.evaluate("T.versions()") == ["Your photo", "AI picture 1 *"] and "AI picture" not in await pg.inner_text(".photo")
     await pg.wait_for_function("V.every(v => v.seg)", timeout=10000); await pg.evaluate("window.FIRSTAI = T.outlines(S.pic)")
     assert "walnut" == await pg.evaluate("S.spec.floor") and await pg.evaluate("Object.keys(S.spec.colors)") == ["Wall 1", "Ceiling", "Trim", "Doors"]
     assert await pg.locator("#finishBtn").is_disabled() and not await pg.locator("#finishBtn").is_visible() and "Make it real" == await pg.evaluate("document.getElementById('finishBtn').textContent")
@@ -544,7 +547,7 @@ async def phone(b):
     await undo()
     assert await pg.evaluate("[S.pic.baked, S.floorKey, S.asked.length]") == [False, "walnut", 2]
     assert await tags() == ["Walnut hardwood", "Wall 1: navy", "Ceiling: sage", "Trim: black", "Doors: forest", "“add a plant by the window”", "“a rug under the dresser”"]
-    assert await pg.locator("#finishBtn").is_visible() and await pg.inner_text("#finishBtn .count") == "7" and await pg.get_attribute("#finishBtn .count", "aria-label") == "7 changes" and await pg.inner_text("#statChip") == "Quick preview"
+    assert await pg.locator("#finishBtn").is_visible() and await pg.inner_text("#finishBtn .count") == "7" and await pg.get_attribute("#finishBtn .count", "aria-label") == "7 changes"
     await redo()
     assert await pg.evaluate("[S.pic.baked, S.spent, S.busy]") == [True, spent, False] and await tags() == []
     await undo()
@@ -578,7 +581,8 @@ async def phone(b):
 
     # See my photo: left of the line is the customer's own photo; the same button goes back. The picture can be shared.
     await pg.click("#seeBtn")
-    assert await pg.evaluate("[S.view, document.getElementById('seeBtn').textContent, document.getElementById('seeBtn').getAttribute('aria-pressed'), document.getElementById('statChip').textContent, document.getElementById('statChip2').textContent]") == ["compare", "Back to my room", "true", "Your photo", "Quick preview"]
+    assert await pg.evaluate("[S.view, document.getElementById('seeBtn').textContent, document.getElementById('seeBtn').getAttribute('aria-pressed')]") == ["compare", "Back to my room", "true"]
+    assert await pg.inner_text("#statChip") == "Your photo" and await pg.inner_text("#statChip2") == "Now"            # only while this is on: which side of the line is which
     box = await pg.locator("#room").bounding_box()
     await touch("touchStart", box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
     await touch("touchMove", box["x"] + box["width"] * 0.25, box["y"] + box["height"] * 0.5); await touch("touchEnd")
@@ -587,7 +591,7 @@ async def phone(b):
     async with pg.expect_download() as got:
         await pg.click("#shareBtn")
     assert (await got.value).suggested_filename == "room-look.jpg"
-    await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, document.getElementById('seeBtn').textContent]") == ["room", "See my photo"]
+    await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, document.getElementById('seeBtn').textContent]") == ["room", "See my photo"] and not await pg.locator("#statChip").is_visible() and not await pg.locator("#statChip2").is_visible()
 
     # Versions: their photo and every picture made real. A tap makes that picture the room again, as it was when it was new; Undo goes back.
     await tab(pg, "versions")
@@ -598,7 +602,7 @@ async def phone(b):
     await pg.locator("#versionList .ver").first.click()                                                          # their photo
     await pg.wait_for_function("!S.busy && S.pic.id === V[0].id", timeout=20000)
     assert await pg.evaluate("[S.pic.baked, S.pic.id === V[0].id, T.tags(), H.length, S.spec.floor, S.staged]") == [False, True, [], here[1] + 1, "", False] and await pg.evaluate("T.fromPhoto()") < 0.5
-    assert await pg.evaluate("T.versions()") == ["Your photo *", "AI picture 1", "AI picture 2"] and "Your photo is your room again. Undo takes you back" in await pg.inner_text("#flashMsg") and await pg.inner_text("#statChip") == "Your photo"
+    assert await pg.evaluate("T.versions()") == ["Your photo *", "AI picture 1", "AI picture 2"] and "Your photo is your room again. Undo takes you back" in await pg.inner_text("#flashMsg")
     assert await pg.evaluate("S.pic.things.map(t => [t.label, t.hidden, t.moved])") == [["Blinds 1", False, False], ["Furniture 1", False, False], ["Picture 1", False, False]]
     await tab(pg, "change"); await color("Sage"); assert await tags() == ["Sage walls"]; await undo()               # it can be worked on like any picture
     await undo()
@@ -623,10 +627,10 @@ async def phone(b):
     await pg.evaluate("(() => { S.looks.push({ img: S.looks[0].img, label: 'kept to look at', seconds: 1 }); renderAll(); })()")
     assert await pg.evaluate("T.versions()") == ["Your photo", "AI picture 1", "AI picture 2", "AI picture 3"]
     await tab(pg, "versions"); await pg.locator("#versionList .ver").nth(3).click()
-    assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent, document.getElementById('statChip').textContent]") == ["look", "AI picture 3 *", "Back to my room", "AI picture"] and "could not be opened for more changes" in await pg.inner_text("#hint")
+    assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#hint")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V32')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V33')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -657,7 +661,7 @@ async def phone(b):
     await pg.wait_for_function("S.step === 'price'")
     assert await pg.locator("#priceCard").is_visible() and not await pg.locator("#askCard").is_visible() and not await pg.locator("#tagList").is_visible()
     assert await pg.evaluate("document.documentElement.classList.contains('asking')") is False
-    assert await pg.evaluate("[document.querySelector('#stepStrip [aria-current]').textContent, document.getElementById('againBtn').getAttribute('aria-label')]") == ["2 Price", "Back to the room"]
+    assert await pg.get_attribute("#againBtn", "aria-label") == "Back to the room"
     assert not await pg.locator("#tabBar").is_visible() and not await pg.locator("#actionBar").is_visible() and not await pg.locator("#versionsCard").is_visible()
     price = await pg.inner_text("#priceCard")
     assert "Paint the walls, ceiling, trim and doors" in price and "New floor" in price and "Walnut hardwood, about 168 sq ft" in price and "Sized from your photo: about 14 × 12 ft" in price
@@ -687,7 +691,7 @@ async def phone(b):
     await pg.click("#priceBtn")
     assert await pg.evaluate("S.step") == "price" and await pg.locator("#priceCard").is_visible()
     await pg.click("#againBtn")                                                                                   # Back, on the photo, does the same from the price
-    assert await pg.evaluate("[S.step, document.querySelector('#stepStrip [aria-current]').textContent]") == ["design", "1 Room"] and await pg.locator("#stage").is_visible()
+    assert await pg.evaluate("S.step") == "design" and await pg.locator("#stage").is_visible()
     await pg.click("#againBtn")                                                                                   # from the room it would leave for a new photo: it asks for a second tap, as the room is not kept
     assert "Tap the arrow again to start over" in await pg.inner_text("#flashMsg") and await pg.locator("#stage").is_visible() and await pg.evaluate("S.pic.id") == here[0]
     await pg.click("#priceBtn"); assert await pg.evaluate("S.step") == "price"
@@ -695,7 +699,7 @@ async def phone(b):
     assert await pg.inner_text("#proBtn") == "Get this confirmed by a local general contractor" and "general contractors" in await pg.inner_text("#proNote")
     paint_price = await pg.evaluate("priced().paint.est.price.total")
     await pg.click("#proBtn")
-    assert await pg.inner_text("#proTitle") == "General contractors near you" and await pg.inner_text("#zipGo") == "Find general contractors" and await pg.evaluate("document.querySelector('#stepStrip [aria-current]').textContent") == "3 Pros"
+    assert await pg.inner_text("#proTitle") == "General contractors near you" and await pg.inner_text("#zipGo") == "Find general contractors"
     await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     assert await pg.evaluate("[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)") == ["Not A Painter Builders", "Princeton Build Group", "Mercer Home Remodeling"]      # no painters, no flooring stores
