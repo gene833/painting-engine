@@ -660,7 +660,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V38')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V39')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -827,6 +827,16 @@ async def desktop(b):
         return box["x"] + at[0] * k, box["y"] + at[1] * k
 
     assert await pg.locator("#priceBtn").is_disabled() and not await pg.locator("#priceCard").is_visible()
+    # with a mouse, what a click would pick lights up under the pointer first, and the pointer says what the click will do (V39)
+    SUM = "(() => { const c = document.getElementById('room'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 97) s = (s + d[i] * (i % 1013 + 1)) >>> 0; return s; })()"
+    await pg.evaluate("(() => { S.marked = false; render(); })()"); await pg.mouse.move(2, 2); bare, undo = await pg.evaluate(SUM), await pg.evaluate("H.length")
+    await pg.mouse.move(*await on_screen(await pg.evaluate("T.inside(7)")))
+    assert await pg.evaluate("[S.hover && S.hover.target, document.getElementById('room').dataset.cur || '']") == ["7", ""] and await pg.evaluate(SUM) != bare
+    assert await pg.evaluate("getComputedStyle(document.getElementById('room')).cursor") == "pointer"
+    await pg.mouse.move(*await on_screen(await pg.evaluate("T.center('Furniture 1')")))
+    assert await pg.evaluate("[S.hover && S.hover.t && S.hover.t.label, getComputedStyle(document.getElementById('room')).cursor]") == ["Furniture 1", "grab"] and await pg.evaluate(SUM) != bare
+    await pg.mouse.move(2, 2)
+    assert await pg.evaluate("[S.hover, document.getElementById('room').dataset.cur || '', H.length, S.marked, T.picked().length]") == [None, "", undo, False, 0] and await pg.evaluate(SUM) == bare      # the pointer gone, the photo is as it was, and nothing was changed or picked
     await pg.mouse.click(*await on_screen(await pg.evaluate("T.inside(7)")))
     assert await pg.evaluate("[S.target, S.marked, T.part()]") == ["7", True, "Ceiling"]
     await pg.locator("#choiceRoll .color[title=Sky]").click()
@@ -839,7 +849,8 @@ async def desktop(b):
     assert await pg.evaluate("T.tags()") == ["Ceiling: sky"]
     # with a mouse the questions are a panel over the page; a tap answers and moves on; Esc closes it and keeps the answer
     await pg.click("#priceBtn")
-    assert await pg.evaluate("(() => { const r = document.querySelector('#askCard .panel').getBoundingClientRect(); return [Math.round(r.width), r.left > 300, r.top > 40]; })()") == [560, True, True]
+    # on a wide screen the questions take the panel's place, with nothing dimmed: the room stays in sight beside each one
+    assert await pg.evaluate("(() => { const a = document.querySelector('#askCard .panel').getBoundingClientRect(), t = document.getElementById('tools').getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(); return [Math.abs(a.left - t.left) < 1.5, Math.abs(a.top - t.top) < 1.5, Math.abs(a.right - t.right) < 1.5, Math.abs(a.bottom - t.bottom) < 1.5, document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2).id, getComputedStyle(document.getElementById('askCard')).backgroundColor]; })()") == [True, True, True, True, "room", "rgba(0, 0, 0, 0)"]
     assert await pg.evaluate("['askCount', 'askKind', 'askTitle'].map(id => document.getElementById(id).textContent)") == ["1 of 2", "Painting", "Who buys the paint?"]
     await pg.locator("#askList [data-value=pro]").click()
     await pg.wait_for_function("document.getElementById('askCount').textContent === '2 of 2'")
@@ -848,6 +859,8 @@ async def desktop(b):
         await pg.wait_for_timeout(300); await pg.screenshot(path=os.path.join(SHOTS, "lab-8b-desktop-questions.png"))
     await pg.keyboard.press("Escape")
     assert await pg.evaluate("[S.step, S.ans.supply]") == ["design", "pro"] and not await pg.locator("#askCard").is_visible()
+    await pg.click("#priceBtn"); assert await pg.inner_text("#askCount") == "2 of 2"                             # the arrow on the photo closes the questions too; it does not offer to start over
+    await pg.click("#againBtn"); assert await pg.evaluate("S.step") == "design" and not await pg.locator("#askCard").is_visible() and "start over" not in await pg.inner_text("#toast")
     await pg.click("#undoBtn")
     assert await pg.locator("#finishBtn").is_visible() and await pg.locator("#finishBtn").is_disabled()            # with nothing waiting it stays in view here, since Ask is always in view
     await pg.fill("#sayText", "navy doors"); assert await pg.locator("#finishBtn").is_enabled(); await pg.fill("#sayText", "")
