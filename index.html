@@ -41,6 +41,12 @@
 .statchip.r{left:auto;right:10px}
 .lip{margin-top:8px}
 .lip #hint{margin:0}
+#thingsWait{display:flex;align-items:center;gap:7px;margin:0}
+#thingsWait[hidden]{display:none}
+#hint:not([hidden])+#thingsWait{margin-top:3px}
+#thingsWait i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--quiet);animation:waitdot 1.3s ease-in-out infinite}
+@keyframes waitdot{0%,100%{opacity:.25}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){#thingsWait i{animation:none;opacity:.6}}
 .action{margin-top:10px}
 /* on a phone the photo is pinned to the top, edge to edge, and the panel under it is one white sheet that laps over
    the photo's foot; the two main buttons and the tabs stay at the bottom */
@@ -305,7 +311,7 @@ details.owner .line{font-size:13px}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V34</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V35</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -379,6 +385,8 @@ details.owner .line{font-size:13px}
         <div id="drops"></div>
         <div class="lip">
           <p class="fine" id="hint">Tap a wall, the floor or a piece of furniture to change it.</p>
+          <!-- shown while the furniture-free picture is on its way: until it is in, things cannot be moved -->
+          <p class="fine" id="thingsWait" role="status" hidden><i aria-hidden="true"></i>Furniture will be ready to move in about a minute.</p>
           <p class="msg" id="flashMsg" role="status" hidden style="margin-top:4px"></p>
           <div class="samplebar" id="sampleBar" hidden><span>This is a sample room.</span><button class="btn small" type="button" id="sampleTry">Try it on your room</button></div>
           <!-- shown while one or more things are picked -->
@@ -468,7 +476,7 @@ details.owner .line{font-size:13px}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V34</p>
+          <p class="fine">Private preview · V35</p>
         </details>
       </div>
 
@@ -957,6 +965,7 @@ async function openRoom(seg, sample) {
   // The rest carries on in the background: the room is already usable for floors and colors.
   const run = ++S.run;
   emptyRoom(pic); if (!sample) sizeRoom(run);
+  render();                                                  // the line that says the furniture is not ready to move yet
 }
 $('setup').onsubmit = async (e) => {
   e.preventDefault();
@@ -1744,6 +1753,9 @@ function render() {
     : idea >= 0 ? S.ideas[idea].name + ' look. Tap anything to change it.'
     : 'Tap a wall, the floor or a piece of furniture to change it.';
   $('hint').hidden = S.step === 'price' || (view === 'room' && (S.sel.length > 0 || S.marked || (idea < 0 && (H.length > 0 || R.length > 0))));
+  // Moving or removing a thing needs the picture of the room without its furniture, which the AI is still drawing for
+  // about a minute after a room opens. Until it is in, a line says so; emptyRoom() redraws the screen when it arrives.
+  $('thingsWait').hidden = S.step === 'price' || !!S.sample || pic.emptying !== 'running';
   $('undoBtn').disabled = S.busy || S.step !== 'design' || !H.length; $('redoBtn').disabled = S.busy || S.step !== 'design' || !R.length;
   // each picked thing carries an × on its corner
   const host = $('drops'), show = view === 'room' && !S.drag && !S.busy ? S.sel.filter((t) => !t.hidden) : [];

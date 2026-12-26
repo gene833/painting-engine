@@ -253,6 +253,12 @@ frosted.
 
 Nothing else is written on the photo: no chip saying what the picture is, and no strip of steps.
 
+Under the photo, one line of help ("Tap a wall, the floor or a piece of furniture to change it.")
+until the first change. And while the furniture-free picture is still on its way (`emptyRoom()`,
+about a minute after a room opens, during which things cannot be dragged), a second line says
+so: "Furniture will be ready to move in about a minute." It goes the moment the picture is in
+(V35). Colors and floors work the whole time.
+
 Three tabs at the very bottom, one at a time; with a mouse the photo is on the left and all three
 are on the page at once:
 - **Colors & floor.** *Paint*: a tile for each part that was found (Walls, Ceiling, Trim, Doors)

@@ -211,8 +211,21 @@ async def phone(b):
     color = lambda name: pg.locator("#choiceRoll .color[title='%s']" % name).click()
     pick = lambda key: part(pg, key)
     note = lambda: pg.evaluate("document.getElementById('choiceNote').textContent")
+    held = asyncio.Event()                                                                                       # the furniture-free picture is kept back for a moment, to see the room without it
+    async def hold(route):
+        await held.wait(); await route.continue_()
+    await pg.route("**/api/edit", hold)
     await open_room(pg, shot)
     assert await pg.evaluate("[S.target, !!S.raw, S.sample]") == ["walls", True, None] and not await pg.locator("#sampleBar").is_visible()
+    # while that picture is on its way, a line under the photo says the furniture is not ready to move yet; colors work meanwhile
+    assert await pg.evaluate("S.pic.emptying") == "running" and await pg.locator("#thingsWait").is_visible() and await pg.inner_text("#thingsWait") == "Furniture will be ready to move in about a minute."
+    assert await pg.evaluate("(() => { const w = document.getElementById('thingsWait').getBoundingClientRect(), c = document.getElementById('room').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(); return w.top >= c.bottom - 1 && w.bottom <= s.bottom + 1; })()")
+    await color("Sage"); assert await tags() == ["Sage walls"] and await pg.locator("#thingsWait").is_visible()
+    await shot("lab-0c-furniture-not-ready")
+    await undo(); held.set()
+    await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=60000)
+    assert not await pg.locator("#thingsWait").is_visible()                                                      # gone the moment the picture is in
+    await plain(pg)
     await looks(pg, shot)
     # the "?" on the photo plays the same tour again: six things, each done in front of them, moving on by itself
     await pg.click("#howBtn"); await pg.wait_for_selector("#waitSheet:not([hidden])")
@@ -639,7 +652,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#hint")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V34')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V35')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
