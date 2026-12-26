@@ -188,11 +188,14 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
         assert part in stage and "glass" in stage[stage.rindex("<", 0, stage.index(part)):stage.index(part)], part
     assert '<button class="ib bare" type="button" id="howBtn"' in stage and 'id="stepStrip"' not in page      # no circle on the "?", no strip of steps, nothing saying what the picture is
     assert "Quick preview" not in page and "1 Room" not in page
+    opening = page[page.index("async function openRoom("):page.index("$('setup').onsubmit")]
+    assert "putIdea" not in opening and "rebuildBase" not in opening                                        # the room opens as the photo itself: no look is put on it
+    assert 'id="libSearch"' not in page and "openBatch(hex)" in page                                         # no search box in the colors; a tap on a color opens its batch
     form = page[page.index('<form class="say"'):page.index("</form>", page.index('<form class="say"'))]
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('id="viewerCard"')]
-    assert '<details class="owner">' in owner and "Private preview · V33" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V34" in owner                             # the owner's tools, at the foot of Versions
     # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
     lock = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lock.json")))
     assert lock["base"].startswith("a46237b") and len(lock["engine"]) == 70 and len(lock["tables"]) == 14 and len(lock["pictures"]) == 20

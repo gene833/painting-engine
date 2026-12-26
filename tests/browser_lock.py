@@ -125,8 +125,18 @@ async def main():
         pg.on("request", note)
         await pg.goto(BASE); await pg.wait_for_selector("#startBtn")
         await pg.set_input_files("#library", [ROOM]); await pg.wait_for_selector("#thumb:not([hidden])")
+        # When the reference was recorded, the room opened with the first ready-made look already on it. Since V34 it opens
+        # as the photo itself. So the run puts that look on, with the same two calls the page used to make and at the same
+        # moment: before the emptied room arrives (the request for it is held back until then), because its arrival reads
+        # the floor's direction afresh only while no floor is laid.
+        held = asyncio.Event()
+        async def hold(route):
+            await held.wait(); await route.continue_()
+        await pg.route("**/api/edit", hold)
         await pg.fill("#code", CODE); await pg.check("#consent"); await pg.click("#buildBtn")
         await pg.wait_for_selector("#stage:not([hidden])", timeout=120000)
+        await pg.evaluate("(() => { if (S.ideas.length && ideaNow() !== 0) { putIdea(S.ideas[0]); rebuildBase(); renderAll(); } })()")
+        held.set()
         await pg.wait_for_function("S.pic.emptying === 'ready' && !!S.scan", timeout=90000)       # the emptied room and the room's size have arrived
         got = await pg.evaluate(RUN, [ENGINE, TABLES])
         await pg.wait_for_timeout(500)
