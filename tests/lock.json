@@ -1,0 +1,450 @@
+{
+ "base": "a46237b V31: the HomeQuoter look on every page (#26)",
+ "browser": "Chrome/159.0.0.0",
+ "engine": {
+  "act": "d4242173db0be8734f827c4035650b753b87a0143a80075bedb40cd21c713656",
+  "aim": "a1e31039f9397b03398823f51d1dc28250d696959db69f3888b2d132083316ac",
+  "askKind": "fef9d37290588cdd23ccc57f3c6f14e375fe62b968afc8dcd1a2634d6f90e613",
+  "asking": "94f9a0083e584ac06a8d473c8748f471160647f6241429cd7200b2f254a210db",
+  "boardGrain": "73e77c28b97f2d89982cf1615537a42fa8e6954d6432950769b0d6280868e7f1",
+  "call": "2ff94e76623a4ca23455daffb75917dde08bcdbd7a3cf31dd19f0a50c2af114a",
+  "callWhenFree": "e5be4a65997a5a83389ce8c57335427429ac0fc76bef698b7acac4b71b3382ec",
+  "changed": "80c236db5e1c6a3bfd6ea33da937be35bc550f423860c98bbb45ecc3717315ec",
+  "colorFor": "f8a93d5ec9ba45f8be1dfb295c471fdce89ddd21bf30f99c664b3907921c0f05",
+  "colorName": "93b7ca4561920a06fdfbbc480b90798cd795f24ad12abdcd06eee9faff56ccd0",
+  "cur": "3979b2d11b6c796160f8bb6e0b611b229ae4561f49abfa550e48e1be338fd303",
+  "dropThings": "3d3f2a0cd8c305a1f270bf1eab2410d2ec5736679d790cdf9f6e609e6649636b",
+  "emptyRoom": "10afeefbdc7f866be2e31c04881de429cec60e91c6862318fb05f1dcd08b3e24",
+  "estimate": "fe704b94325720db20d3ae0ad4ce9f1c2c93d93f720dbf3f7c656b0a9bdf82f2",
+  "floorDesc": "42a1b73b95789a03511fc4a910c0103f21952fd1313e52141b42bfac9b89d76e",
+  "floorLayer": "53bbea872422b6defd20c7eb9308f1d1a2a6c6525fa66e5ff043665f3ef030c6",
+  "floorLight": "8c3dd7f8ed00c38d26d468e82d26be0ed69f8164ef2fb0f4d016e1a9819f3a1b",
+  "floorRGB": "462e8c9f84314708bf8d359ff214310d6dfe381692a8bf79fc78a1da04c9f20f",
+  "floorRate": "0aba640da09ae214237265cf5c41a68105d3570189734da3256f8cc7db3072d2",
+  "floorSpec": "43d05a625285bfac3f69399f8ecb879d076cf44fbcd8507b402909a0c1eb2dad",
+  "floorThumb": "1d9a08a2c1a22d3548e02c8b3ba8b22fecfa92fdf810b96d025765b8e0d3cc9f",
+  "floorWords": "91a1f35db8d540677cc15d56da7f9bc2915fc04d8d5497b13b46be63476c8b3c",
+  "grainAt": "c931cc60c21177afe5f389d22508c9d64a51bdf77eec1a9c952b55307c33a22b",
+  "hash": "6b4921680f0d03ffd055efc904fed495d6eb74cdf8678eb0f1695d0bc7239ba9",
+  "hit": "d13f623c7783941fdaf14dc0cc5dcc730ef384287a64c92b10942e04e4abd229",
+  "ideaNow": "627710ad5f3c68567590d2bbe43768eba4734026d0ca583691a647983793ca13",
+  "isMoved": "c9603453ed2ad3c5f53a1fa1e56a23f3b1f206d822f5278bab3333bfea855a52",
+  "keep": "b1ba4030a9fcafdc35cad0db4abf34ae177b5c20075eb23ff572bb4724f61e10",
+  "keepOf": "180e660f2400f07132077c8056c18fd4d1de322e266a6cac4d859858565f728b",
+  "layFloor": "10f5393f4300d8ba98ea16e25dc7271f86df6e819c131869d9c920af7e2ac3aa",
+  "lightOf": "e342e01ba7619c52169bf77ffe146b0390ae4a0a38bec21b2b7a9f6f633b7912",
+  "lineOf": "2912b5db35e503ddb9422a202f4d8c0c029222a4186071d8cbf81ddefea7ef28",
+  "loadImage": "140e5683c966bc574c899f17076eb63d758b459e579dbf340d5a5eeba4ab0039",
+  "lookSpec": "0101446795c034b07054c941c2ce24343c7e6f351d5ec9379748bd29a5942b9c",
+  "lumOf": "ef79a24d33da3871320cca9dfc963eaab38a21b78e4ac4ec56f575b10a57de9a",
+  "matchWalls": "cf1daaab8efe4a54e3e746ac7d0a0f30a2b9e866cfede17d956f18e72064a51c",
+  "measure": "d59047855bca58dccbfff4759fdf238297c5536cbde8215ba4255273089f83fb",
+  "nearest": "087b518cc1ab45e1afd243e2a2eb979a74789e463fd778eb05ba5a854449585c",
+  "needStage": "83a82371d9beed7c22df9fde42803c8fdd4fd07e4163fff84b07d42c66305eba",
+  "oklab": "898034fd4c381efeea1d34cc9fa6f6399bde95b06c23c0c44e92d69d3629320a",
+  "order": "8a96cea654f3bcfa809e21513562c9113a8e62f622202b2df1e761f10f40049b",
+  "pickIdeas": "0fa6bda4d88daf11462b34b7b8f6dec86a54a9bce777a7fc47fae14a6a073fc3",
+  "pixels": "11e0a2195252a9d2cf514b6fc0fb56ee36b38718a2d67c4bc3b56601c1346b25",
+  "placed": "d774a5c096eb772edd7a770144ddbe3016fd50d1887654dc5cbbacad6d80127c",
+  "priceLines": "f43085c87ece467a16a3c69333aa768560374e8cdb4a07742ad48a6bdd38b92a",
+  "priced": "8b8e201fa94f363b90b5a4a45f24b05a0e871b86650981349edd89b2445a698f",
+  "putBack": "8c7a2497bf1b09b7383ef452696f382cbe64eb2b27a269f16900625c582f2364",
+  "putIdea": "2a357831b80d0a4618404dec0ae4d0133753706730ead108d9000eba03039a85",
+  "readPicture": "7068dd18cc029375df6bc2f3017b8df6e5df632603beed30726d08e77156eb9c",
+  "rebuildBase": "3198cccce4af06458add9be21fb617eff98163816ad6f52859fd029b4eaa16da",
+  "redo": "c52b3fe6a9d532ba46cdef9b7294670f36221aeebec26db41376b2bf54abe74d",
+  "refOf": "16cf543d0c5a51fa129a1497fd1774ccec587c7bf0f2e3878b71c13ccd31e6cb",
+  "remember": "ab093dfbee960537185447840ae6c529b35f56e435b1c482e4ea3bbe32ea6d07",
+  "restore": "1bc14f0578144d4febb9564edee90a3b88439af60196f5a554c5847cc36b368a",
+  "say": "3aaf663c7f041bf5d68099df3fc54d42a2ca44d1dfd41c73226f9217cf53e409",
+  "segUnits": "2b413db12a34a7dfc4d2058c15ea0385f21d9de67873365cfc8e65884b68b12e",
+  "setFloor": "83bf4d064cbc7ae19f2ddde12cede35a1ab8a1c7a2bb97e377ff56a5958dcdd8",
+  "setFloorOpt": "a29937dc5f453dc42378dbaeea7c1e8e9ca69fc39cdf870a9084826f3c407a9d",
+  "setPaint": "e528576ac3b3498c21ef673a76cb01513217e08d25a151467f050a253759e06f",
+  "settle": "69758a0eecc94211f08219e26d0e5b628f59333a15e49d498cd7f6a89d70b7fc",
+  "sizeRoom": "c2cf69b8e16ba1f693e4df88cf6c0d44fbd147625d5e7e56b3a840f36ba45b22",
+  "snap": "3e1ef337bda475f4c272dccf88c5f66cb1c218bfb1bba1d18f113a52049f5dbc",
+  "stageFrom": "978cbccb2d6d45f334b0373a2b0368b32f954ff6a462b9c3c37d21f21965a76a",
+  "surfName": "da38d55ab106d3236fb692b16b6e581745c294d76516a57432fcdcc90ef700e4",
+  "tags": "ed7de51468a320753808194ab86f659712eb15af9518f3d9f59cc26a8f44b8f9",
+  "toneOf": "457647b36e4ee4b739fbcc5f3fd882bc88f40233af98caa58f08ac8e45d462c3",
+  "tradeOf": "56a01eebec9a7361b0883668416196fafeca15f6d443d82c26fa801eed111110",
+  "trim": "a16b7e9550f0c394d43051b80d76f00785aa131f69451717a5f3dd7bc09a6560",
+  "undo": "28df613076e57efa4b120488757020d50523a16e03caf6710369cb584460cd58",
+  "use": "52d88527a24108812df3bff31411eded22a4a52c0fee79d7f81041e9624822e4"
+ },
+ "facts": {
+  "before": {
+   "asked": [
+    "add a tall plant by the window"
+   ],
+   "floor": "walnut",
+   "floorOpt": {
+    "grout": "match",
+    "lay": "diagonal",
+    "layout": "straight",
+    "size": "12",
+    "texture": "loop",
+    "width": "wide"
+   },
+   "paint": {
+    "7": "#EFEAE0",
+    "8": "#151411",
+    "9": "#4E6B50",
+    "walls": "#C9BBA6"
+   },
+   "staged": true,
+   "turn": 170
+  },
+  "price": {
+   "asks": [
+    "supply",
+    "old",
+    "stairs",
+    "move"
+   ],
+   "lines": [
+    {
+     "label": "Paint the walls, ceiling, trim and doors",
+     "range": [
+      1130,
+      1720
+     ],
+     "sub": "Greige, Warm white, Custom color, Forest, two coats"
+    },
+    {
+     "label": "New floor",
+     "range": [
+      1850,
+      3360
+     ],
+     "sub": "Walnut hardwood, wide plank, about 168 sq ft installed"
+    }
+   ],
+   "size": {
+    "angled_walls": false,
+    "ceiling_ft": 8,
+    "ceiling_texture": "smooth",
+    "ceiling_type": "flat",
+    "closets": 0,
+    "crown_molding": false,
+    "doors": 2,
+    "issues": [
+     {
+      "count": 2,
+      "kind": "hole",
+      "photo": 1,
+      "size": "small",
+      "where": "left wall by the window"
+     },
+     {
+      "count": 1,
+      "kind": "crack",
+      "photo": 1,
+      "size": "medium",
+      "where": "above the door"
+     }
+    ],
+    "length_ft": 14,
+    "notes": "",
+    "shape": "rectangular",
+    "size_basis": "door height",
+    "size_confidence": "medium",
+    "wall_tone": "light",
+    "width_ft": 12,
+    "windows": 1
+   },
+   "total": [
+    2980,
+    5080
+   ],
+   "trade": "general"
+  },
+  "real": {
+   "baked": true,
+   "looks": [
+    {
+     "floor": "walnut",
+     "name": "Navy accent",
+     "paint": {
+      "1": "#2F4058",
+      "walls": "#EFEAE0"
+     }
+    },
+    {
+     "floor": "white",
+     "name": "Soft sky",
+     "paint": {
+      "walls": "#BCD3E0"
+     }
+    },
+    {
+     "floor": "honey",
+     "name": "Deep forest",
+     "paint": {
+      "walls": "#4E6B50"
+     }
+    }
+   ],
+   "spec": {
+    "colors": {
+     "Ceiling": {
+      "hex": "#EFEAE0",
+      "name": "Warm white"
+     },
+     "Doors": {
+      "hex": "#4E6B50",
+      "name": "Forest"
+     },
+     "Trim": {
+      "hex": "#151411",
+      "name": "Custom color"
+     },
+     "Walls": {
+      "hex": "#C9BBA6",
+      "name": "Greige"
+     }
+    },
+    "floor": "walnut",
+    "floorOpt": {
+     "grout": "match",
+     "lay": "diagonal",
+     "layout": "straight",
+     "size": "12",
+     "texture": "loop",
+     "width": "wide"
+    }
+   },
+   "surfaces": [
+    1,
+    2,
+    7,
+    8,
+    9
+   ],
+   "things": [
+    "Blinds 1",
+    "Picture 1"
+   ]
+  },
+  "room": {
+   "aim": 80,
+   "floor": true,
+   "focal": 840,
+   "h": 840,
+   "horizon": 388.4,
+   "looks": [
+    {
+     "floor": "oak",
+     "name": "Light and airy",
+     "paint": {
+      "walls": "#EFEAE0"
+     }
+    },
+    {
+     "floor": "natural",
+     "name": "Calm sage",
+     "paint": {
+      "walls": "#B9C4A7"
+     }
+    },
+    {
+     "floor": "walnut",
+     "name": "Navy accent",
+     "paint": {
+      "1": "#2F4058",
+      "walls": "#EFEAE0"
+     }
+    }
+   ],
+   "surfaces": [
+    1,
+    2,
+    7,
+    8,
+    9
+   ],
+   "things": [
+    "Blinds 1",
+    "Furniture 1",
+    "Picture 1"
+   ],
+   "w": 1120
+  },
+  "things": [
+   [
+    "Blinds 1",
+    335.5,
+    398,
+    1.1,
+    true,
+    false,
+    true
+   ],
+   [
+    "Furniture 1",
+    538.5,
+    747,
+    1,
+    false,
+    true,
+    false
+   ],
+   [
+    "Picture 1",
+    1035.5,
+    358.5,
+    1,
+    false,
+    false,
+    false
+   ]
+  ],
+  "waiting": [
+   [
+    "Walnut hardwood, wide plank",
+    ""
+   ],
+   [
+    "Greige walls",
+    ""
+   ],
+   [
+    "Ceiling: warm white",
+    ""
+   ],
+   [
+    "Trim: custom color",
+    ""
+   ],
+   [
+    "Doors: forest",
+    ""
+   ],
+   [
+    "Blinds 1 moved",
+    ""
+   ],
+   [
+    "Furniture 1 removed",
+    ""
+   ]
+  ]
+ },
+ "messages": {
+  "GET match/sample?peek=1": [
+   "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "POST edit": [
+   "08d81cdd09c7c5abbdc476917b9b25ffc7aa16890d56df19ee89977e8e7a38e6"
+  ],
+  "POST lab/finish": [
+   "66f6696389e68d0969fc274b4e4b046e7a313526dcb8463c3130dee75a78f4de"
+  ],
+  "POST scan": [
+   "733da199d13e3d9a77e9ae2e580e33911492c41b07ce73489b1b1280ab956a5d"
+  ],
+  "POST segment": [
+   "fb7e832943969e1c64d4cbe32015aa17ff647ab03a829fed56063ad1d0eb27e7",
+   "4549feae7547990f9693d34358e39a62d6495842fc079e7abb708a6fe318fb4e"
+  ]
+ },
+ "pictures": [
+  [
+   "as it opens",
+   "2c41f88e604dbc2922b2bc5f6bdc375ab51f9bb1376266664203a3d8fe065ead"
+  ],
+  [
+   "the photo",
+   "23bbd794a95de29392bc506f301a9cce78269974b5966db0d4f7f23c66141472"
+  ],
+  [
+   "all walls navy",
+   "51269958d4046062d0650619bf0da7edee06314985730e0bb02a968aaedaa2bb"
+  ],
+  [
+   "one wall sage",
+   "09ab80fcc06a074b1b8f377b910e8228f37559eb14a015b30d104950c4bb011d"
+  ],
+  [
+   "ceiling, trim and doors",
+   "d98cf264bf12d04ac811931bdf856141c62a21bc78b9d53475f5fb9a2cf93118"
+  ],
+  [
+   "all walls again",
+   "e7bd61a6560caf5575c66e9d9aa3b03a132bbadbba3c5d85855ef7b4e1f8d3a2"
+  ],
+  [
+   "walnut",
+   "f967d184737791b07154281566c4449415653432e76e78e197ac800d928865f7"
+  ],
+  [
+   "walnut herringbone",
+   "8d6aa0bf089de9135cd54df6a0cc511757ccacb6575ffa3f94a457f338bec848"
+  ],
+  [
+   "boards turned",
+   "6d28f2b3f9345b157b43d01ae6e0832e55b8968a5f1239615000766a7c74e2f1"
+  ],
+  [
+   "marble on the diagonal",
+   "21efc0d9df8ba36547591e6ebf0618efe0a5b9f4b44c1c1f4172b47274e56d41"
+  ],
+  [
+   "loop carpet",
+   "3fdd3d6f70d632e52c86c842e20659713c9ac4778ecda6a1b3d76b2ec83074f4"
+  ],
+  [
+   "wide oak",
+   "98c56b7a6c617005290ababbe9568a792940401f1063e9aa759e031227f4f21a"
+  ],
+  [
+   "one thing moved",
+   "ff549eab664fd396380db45b1dfe7ebca548d9a33574fba4af8eb2da01c1fe91"
+  ],
+  [
+   "bigger and flipped",
+   "495f8ea80d885899629213ff987a4c2b83e8da2f51775826732901c188481644"
+  ],
+  [
+   "one thing removed",
+   "4431eb326874ad3082ab3c26c07334536bd1b7ae3207bd9e4b6f0bb73a8286c9"
+  ],
+  [
+   "typed: a floor",
+   "9a5e4534e90c98bb17f3851f126159d7c50480be224d75e3f340683f60d8dbbf"
+  ],
+  [
+   "made real",
+   "638b031a5fd3a181a1452afa757e6f5bea1e3bc0ef161bf0f9965f04d06b83f1"
+  ],
+  [
+   "changed after",
+   "2a377f6d210cf8404c91f111f2f2a9c928516daee0c451f94ad7d232f1cc66a9"
+  ],
+  [
+   "undone to before",
+   "9a5e4534e90c98bb17f3851f126159d7c50480be224d75e3f340683f60d8dbbf"
+  ],
+  [
+   "redone",
+   "638b031a5fd3a181a1452afa757e6f5bea1e3bc0ef161bf0f9965f04d06b83f1"
+  ]
+ ],
+ "tables": {
+  "CAMERA_FT": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d",
+  "COLORS": "5bed7733b6a2c6759c918c754cf382602973e6620c692cfe7f1ff01a92c79aa6",
+  "FLOORS": "d106acf05e22c50d743a76f2d2360a34a6e51d34a00359df01850518b963b774",
+  "FLOOR_DEFAULTS": "d32fd865a8541348b312dffdaac0e2886c39920d40600a75a3496f079d12b902",
+  "FLOOR_OPTIONS": "d3dc3125d25a9ee18ce654a40b69de5017032e124f687714c90dda92b5da244c",
+  "FLOOR_RATES": "143053e2a18991ac650ae891a7f2fe32ec92b8d225ccf5d19cfdfd345a0b8d02",
+  "FURNITURE_FEE": "b70c18a4dacb1313b21554793fe35922579019a79813b1f978ae229b628dbbcf",
+  "IDEAS": "14a093d62ed4d0040e488449fc2f79d3d15059af977f0dd2b0c7d20d61132bfa",
+  "MATERIALS": "cd3000b480b99edd131c7d489a0be73ad71f220ce3a2e09cc0c132fed14d4b03",
+  "OLD_FLOOR": "8945606880f38dcd9db57e82b5a56fcc11d79a0eea1ad60566f972ec3f035f34",
+  "QUESTIONS": "9c2a10180a7e85829c765c749b2f5d4dcc49389f2994d30eb09854c1aa7a9072",
+  "RATE_DEFAULTS": "050cf01a2d96c6ae90536e580f230706d4d87172667fb1530a3446bd04185869",
+  "STAIR_RATES": "3afe086c1b0d929f9451219c80e4176c5b986f906ec010e0d524e7bc3906523c",
+  "STEPS_A_FLIGHT": "3fdba35f04dc8c462986c992bcf875546257113072a909c162f7e470e581e278"
+ }
+}
