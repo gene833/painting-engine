@@ -17,6 +17,7 @@ import tempfile
 os.environ.setdefault("DATABASE_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(prefix="paint-match-"), "match.db"))
 os.environ.setdefault("ADMIN_PASSWORD", "local-owner-password")
 os.environ.setdefault("GOOGLE_PLACES_KEY", "local-google-key-000000000000")
+os.environ.setdefault("GOOGLE_CLIENT_ID", "local-test.apps.googleusercontent.com")      # accounts: Google is stood in for below
 from PIL import Image
 import fake_providers as F, room_scene as scene
 from ai_beta import app as A
@@ -116,6 +117,15 @@ GOOGLE = Google([listing("local-brightside-0001", "Brightside Painting Co", 4.8,
                  listing("local-remodel-000012", "Mercer Home Remodeling", 4.7, 88, at=(40.27, -74.54), types=("general_contractor", "point_of_interest", "establishment"), phone="(609) 555-0191"),
                  listing("local-buildgrp-00013", "Princeton Build Group", 4.8, 51, at=(40.30, -74.60), types=("general_contractor", "establishment"), phone="(609) 555-0192")], zips={z: (40.2590, -74.5240) for z in ("08520", "08998", "08999")})
 _room = Room()
+# Google sign-in, stood in for: the "signed note" is test:<email>, and it is vouched for as Google would
+import time as _time
+from ai_beta import accounts as _accounts
+def _claims(credential):
+    if not str(credential).startswith("test:"):
+        raise _accounts.Refused("Google did not accept that sign-in. Try again.", 401)
+    email = str(credential)[5:]
+    return {"aud": os.environ["GOOGLE_CLIENT_ID"], "iss": "https://accounts.google.com", "exp": int(_time.time()) + 600, "email": email, "email_verified": True, "sub": "g-" + email, "given_name": email.split("@")[0].title()}
+_accounts.google_claims = _claims
 A.requests.post = lambda url, **kw: GOOGLE.post(url, **kw) if "places.googleapis.com" in url else _room.post(url, **kw)
 from tiny_glb import box_glb
 _files = F.file_host({F.GLB_URL: box_glb()})                                         # the lab's 3D model is a plain box here

@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V42" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V43" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -229,3 +229,30 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
         assert name in lock["engine"] and re.search(r"(function|const) " + name + r"\b", page), name
     assert set(lock["messages"]) == {"GET match/sample?peek=1", "POST edit", "POST lab/finish", "POST scan", "POST segment"}
 
+
+
+def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
+    """The account screens (V43): Sign in in the top bar, a sign-in pop-up, Save, and My projects. All of it is hidden
+    until the server says sign-in is connected, and its script only reads the room; it never changes it."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
+    js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
+    assert page.rstrip().endswith('<script src="account.js"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
+    assert '<button type="button" class="chip" id="acctBtn" hidden>Sign in</button>' in page
+    assert page.count('keeprow" hidden>') + page.count('keeprow filmkeep" hidden>') == 2 and page.count('class="chip saveroom"') + page.count('class="chip main saveroom"') == 2 and 'class="chip myprojects"' in page
+    pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<template id="sparkIcon">')]
+    assert 'role="dialog" aria-modal="true" aria-labelledby="acctTitle" hidden>' in pop and 'id="googleBtn"' in pop and "No password to remember." in pop
+    assert 'data-kind="home">My home</button>' in pop and 'data-kind="pro">My business</button>' in pop and 'href="terms.html"' in pop and 'href="privacy.html"' in pop
+    assert 'id="signOut">Sign out</button>' in pop and 'id="acctDelete">Delete my account</button>' in pop and "It cannot be undone." in pop and 'type="password"' not in pop
+    # the script: its own routes, its own header, the session in the browser's keeping; nothing of the engine's is called to change the room
+    assert "API + '/api/account' + path" in js and "'X-Account': token() || mem" in js and "localStorage.setItem(KEY, t)" in js and "https://accounts.google.com/gsi/client" in js
+    for changer in ("setPaint(", "setFloor(", "setFloorOpt(", "act(", "keep(before", "restore(", "call(", "finish(", "say(", "$('code')"):
+        assert changer not in js, changer
+    assert "draw(full.getContext('2d'), false)" in js and "tags().map((g) => g.text)" in js and "priced()" in js and "tradeOf(p)" in js      # what it reads
+    # the server hands the script out, and the image carries it
+    from ai_beta import app as A
+    r = A.app.test_client().get("/account.js")
+    assert r.status_code == 200 and b"const Acct" in r.data and r.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert "account.js /app/" in open(os.path.join(here, "Dockerfile"), encoding="utf-8").read()
+    privacy = open(os.path.join(here, "privacy.html"), encoding="utf-8").read()
+    assert "<h2>If you make an account</h2>" in privacy and "HomeQuoter never sees your Google password." in privacy and "“Delete my account” in My projects" in privacy
