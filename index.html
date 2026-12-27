@@ -331,6 +331,19 @@ html.popping{overflow:hidden}
 @keyframes popUp{from{transform:translateY(48px);opacity:0}}
 @media(min-width:700px){.pop{align-items:center;padding:20px}.pop .box{max-height:min(92vh,780px);padding-bottom:22px;border-radius:28px;box-shadow:0 24px 70px rgba(0,0,0,.35)}}
 @media(prefers-reduced-motion:reduce){.pop,.pop .box{animation:none}}
+/* accounts: the name in the corner, and the list of saved projects */
+.barend{display:flex;align-items:center;gap:12px}
+#googleBtn{display:flex;justify-content:center;min-height:44px;margin-top:18px}
+#acctPop .btn{margin-top:12px}
+.proj{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line)}
+.proj:first-child{margin-top:14px}
+.proj .pic{flex:none;width:104px;height:78px;border-radius:14px;object-fit:cover;background:var(--line)}
+.proj>div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.projname{width:calc(100% + 12px);margin:-4px -6px;padding:4px 6px;border:1px solid transparent;border-radius:8px;background:none;font:inherit;font-size:16px;font-weight:600;letter-spacing:-.01em;color:var(--ink)}
+.projname:hover,.projname:focus{border-color:var(--edge);background:#fff;outline:0}
+.proj small{font-size:13px;line-height:1.35;color:var(--muted)}
+.proj .chip{min-height:32px;padding:3px 12px;font-size:13px}
+.filmkeep{margin-left:auto;flex:none}
 .pickgo{position:sticky;bottom:0;z-index:2;margin:6px -4px 0;padding:16px 4px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(rgba(255,255,255,0),#fff 30%)}
 /* ---------------------------------------------------------------- room to spare: a tablet, a computer
    Three arrangements of the same room screen. A phone (above) is untouched. From 700px wide nothing slides sideways
@@ -400,7 +413,7 @@ html.popping{overflow:hidden}
   #dock{flex:none;padding:12px 20px 16px;border-top:1px solid var(--line);background:#fff}
   #tools .card{margin:0;padding:12px 0;border-radius:0;background:none;box-shadow:none}
   #versionsCard{padding:0}
-  #versionsCard>.secthead,#versionsCard>.fine,#versionsCard>.ideas{display:none}      /* the pictures are under the photo; what stays here is the owner's corner */
+  #versionsCard>.secthead,#versionsCard>.fine,#versionsCard>.ideas,#versionsCard>.keeprow{display:none}      /* the pictures are under the photo; what stays here is the owner's corner */
   #versionsCard details.owner{margin:4px 0 0}
   #dock .card{padding:0}
   #chatCard>.secthead,#sayNote{display:none}
@@ -439,7 +452,7 @@ html.popping{overflow:hidden}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V42</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="barend"><span class="step">Private preview · V43</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -515,7 +528,7 @@ html.popping{overflow:hidden}
         </div>
         <div id="drops"></div>
         <!-- on a wide screen: every picture of this visit in a strip under the photo -->
-        <div class="film" id="film"><div class="filmrow" id="versionStrip" role="group" aria-label="Your pictures"></div><p class="fine" id="filmHint">Every picture you make real is kept here. Click one to go back to it.</p></div>
+        <div class="film" id="film"><div class="filmrow" id="versionStrip" role="group" aria-label="Your pictures"></div><p class="fine" id="filmHint">Every picture you make real is kept here. Click one to go back to it.</p><span class="keeprow filmkeep" hidden><button type="button" class="chip saveroom">Save this room</button></span></div>
         <div class="lip">
           <div class="samplebar" id="sampleBar" hidden><span>This is a sample room.</span><button class="btn small" type="button" id="sampleTry">Try it on your room</button></div>
           <!-- shown while one or more things are picked -->
@@ -623,6 +636,7 @@ html.popping{overflow:hidden}
       <div class="card" id="versionsCard" data-in="versions">
         <div class="secthead"><h3>Versions</h3><span class="now" id="versNow"></span></div>
         <p class="fine" style="margin-top:6px">Your photo and every picture you make real are kept here for this visit. Tap one to go back to it.</p>
+        <div class="chips keeprow" hidden><button type="button" class="chip main saveroom">Save this room</button><button type="button" class="chip myprojects">My projects</button></div>
         <div class="ideas" id="versionList" role="group" aria-label="Your pictures"></div>
         <p class="msg" id="versMsg" role="alert" hidden></p>
         <details class="owner">
@@ -632,7 +646,7 @@ html.popping{overflow:hidden}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V42</p>
+          <p class="fine">Private preview · V43</p>
         </details>
       </div>
       </div>
@@ -745,6 +759,38 @@ html.popping{overflow:hidden}
       <p class="msg" id="contactMsg" role="alert" hidden></p>
       <p class="fine"><span id="proFine">Painters see your first name and town, your picture and the estimate. Your phone or email goes only to the painter you choose. The price is an AI estimate until a painter confirms it, and the agreement for the job is between you and the painter.</span> <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
     </form>
+  </div>
+</div>
+
+<!-- the account: sign in, one question for a new account, then the list of saved projects (account.js) -->
+<div class="pop" id="acctPop" role="dialog" aria-modal="true" aria-labelledby="acctTitle" hidden>
+  <div class="box" id="acctBox" tabindex="-1">
+    <button type="button" class="x" id="acctClose" aria-label="Close">&times;</button>
+    <h3 id="acctTitle">Sign in to HomeQuoter</h3>
+    <div id="acctIn">
+      <p class="note" style="margin-top:8px">Keep your rooms and come back to them on any phone or computer.</p>
+      <div id="googleBtn"></div>
+      <p class="msg" id="acctMsg" role="alert" hidden></p>
+      <p class="fine" style="margin-top:16px">No password to remember. By signing in you agree to the <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>.</p>
+    </div>
+    <div id="acctKind" hidden>
+      <p class="note" style="margin-top:8px">One question, so the app can fit what you need.</p>
+      <button type="button" class="btn outline" data-kind="home">My home</button>
+      <button type="button" class="btn outline" data-kind="pro">My business</button>
+    </div>
+    <div id="acctMine" hidden>
+      <p class="note" id="acctWho" style="margin-top:8px"></p>
+      <div id="projList"></div>
+      <p class="note" id="projNone" style="margin-top:14px" hidden>Nothing saved yet. Open a room and tap Save this room.</p>
+      <p class="fine" style="margin-top:10px">Tap a name to change it. Opening a saved room again is coming next.</p>
+      <p class="msg" id="mineMsg" role="alert" hidden></p>
+      <div class="chips" style="margin-top:16px"><button type="button" class="chip" id="signOut">Sign out</button><button type="button" class="chip" id="acctDelete">Delete my account</button></div>
+      <form id="delForm" hidden>
+        <p class="note" style="margin-top:14px">This deletes your account and everything saved in it. It cannot be undone. Type your email address to confirm.</p>
+        <label class="field">Email<input id="delEmail" type="email" autocomplete="off" required></label>
+        <button class="btn" type="submit">Delete everything</button>
+      </form>
+    </div>
   </div>
 </div>
 
@@ -2855,5 +2901,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
+<script src="account.js"></script>
 </body>
 </html>

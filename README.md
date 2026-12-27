@@ -272,6 +272,23 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**Accounts, the screens (V43).** `account.js`, loaded after the page's own script, with a walk-through in
+`tests/browser_account.py`. It shows only when `/api/account/config` says sign-in is connected.
+
+- *Sign in* sits in the top bar and becomes the person's first name. The pop-up (`#acctPop`) holds Google's
+  button; a new account is asked once whether it is for a home or a business; after that it is My projects.
+- *Save this room* (at the end of the strip under the photo on a wide screen, on the Versions tab on a phone)
+  saves a small picture of the room as it stands, the changes in words and, at the price step, the range.
+  Saving the same room again in one visit brings the same project up to date. Signed out, Save asks for the
+  sign-in and then saves by itself.
+- *My projects* lists what is saved: a name (changed by typing over it), delete with two taps, sign out, and
+  delete my account (by typing the email address).
+- The session is kept in the browser (`localStorage`, `hqAccount`) and sent in `X-Account`. The script reads
+  the room (`draw`, `tags`, `priced`) and never changes it.
+- The server's `Referrer-Policy` is now `strict-origin-when-cross-origin` (the site's name and nothing more),
+  because Google sign-in checks which site is asking. Signing in by emailed code has no screen yet; it
+  comes when an email service is connected.
+
 **Accounts, the server side (V42).** `ai_beta/accounts.py`, with its own checks in `tests/test_accounts.py`.
 Nothing in the app shows it yet; the screens come next.
 

@@ -96,7 +96,7 @@ def headers(resp):
         resp.headers["Vary"] = "Origin"
     resp.headers["Cache-Control"] = "no-store"
     resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"      # the site's name and nothing more: Google sign-in checks which site is asking
     resp.headers["X-Frame-Options"] = "DENY"
     return resp
 
@@ -110,7 +110,7 @@ def classic():
 
 # The main page (index.html) is the visualizer. paint-flow.html is the earlier paint-only customer flow, lab.html an old address that
 # forwards to the main page. In production GitHub Pages serves the pages too.
-@app.get("/<any('status.html', 'job.html', 'admin.html', 'terms.html', 'privacy.html', 'lab.html', 'paint-flow.html', 'match.css', 'estimate.js', 'palette.js'):name>")
+@app.get("/<any('status.html', 'job.html', 'admin.html', 'terms.html', 'privacy.html', 'lab.html', 'paint-flow.html', 'match.css', 'estimate.js', 'palette.js', 'account.js'):name>")
 def match_page(name):
     return send_file(ROOT / name)
 
@@ -121,7 +121,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="42.0", lab=True, matching=match.configured(), accounts=accounts.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="43.0", lab=True, matching=match.configured(), accounts=accounts.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""

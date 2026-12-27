@@ -119,7 +119,10 @@ async def main():
         pg = await ctx.new_page(); errors, sent = [], {}
         pg.on("pageerror", lambda e: errors.append(str(e)))
         def note(req):
-            if "/api/" in req.url:
+            # The lock is on what the page sends to get its pictures, its outlines and its sample room. The account's own
+            # messages (is sign-in connected, who is signed in, a saved project) are not part of that; they have their
+            # own checks in tests/test_accounts.py and tests/browser_account.py.
+            if "/api/" in req.url and "/api/account/" not in req.url:
                 path = req.url.split("/api/", 1)[1]
                 sent.setdefault(req.method + " " + path, []).append(digest(req.post_data_buffer))
         pg.on("request", note)

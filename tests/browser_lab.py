@@ -667,7 +667,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V42')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V43')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -1027,7 +1027,7 @@ async def sample(b):
         await vp.screenshot(path=os.path.join(SHOTS, "lab-13-sample-price.png"))
     await vp.click("#proBtn")
     assert await vp.locator("#intro").is_visible() and not await vp.locator("#stage").is_visible() and await vp.evaluate("[S.sample, S.photo]") == [None, ""]
-    assert set(asked) == {"match/sample"}, asked                                                                 # nothing else was asked of the server: no AI, no code
+    assert set(asked) == {"match/sample", "account/config"}, asked                                               # nothing else was asked of the server: no AI, no code (account/config only asks whether sign-in is connected)
     assert await vp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "sideways overflow"
     # the owner takes the sample room away, and the door no longer offers it
     await pg.click("#sampleDrop"); await pg.wait_for_function("document.getElementById('sampleNote').textContent.includes('removed')")
