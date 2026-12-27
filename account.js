@@ -3,7 +3,7 @@
    furniture, price or matching parts. If accounts are not connected on the server, none of this shows. */
 const Acct = (() => {
   const KEY = 'hqAccount';
-  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], after = null, gsi = null, saved = null, armed = 0, working = false;
+  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], after = null, gsi = null, saved = null, armed = 0, working = false, free = null;
   const token = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   const keep = (t) => { try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) { /* private browsing: signed in for this page only */ } };
   let mem = '';      // the session when the browser will not keep it
@@ -21,9 +21,37 @@ const Acct = (() => {
     return d;
   }
 
+  // ---- free use: when the server allows rooms without an access code, the page's code box (which every AI request
+  //      already sends) carries the session of whoever is signed in, so the server knows whose allowance to count.
+  //      Someone who types an access code keeps it: that is the owner or a tester, with no allowance to count.
+  async function allowance() {
+    try {
+      const res = await fetch(API + '/api/account/allowance', { headers: { 'Authorization': 'Bearer ' + $('code').value.trim() }, signal: AbortSignal.timeout(15000) });
+      free = await res.json();
+    } catch (e) { free = free || null; }
+    const open = !!(free && free.on);
+    FREE_USE = open;
+    if (open && !$('code').dataset.typed) { $('codeField').hidden = true; $('codeLink').hidden = false; }
+    ready();
+    return free;
+  }
+  function pass() {
+    const box = $('code'); if (box.dataset.typed || !(free && free.on)) return;
+    box.value = user ? (token() || mem) : ''; ready();
+  }
+  $('code').addEventListener('input', () => { $('code').dataset.typed = $('code').value.trim() ? '1' : ''; });
+  $('codeLink').onclick = () => { $('codeField').hidden = false; $('codeLink').hidden = true; $('code').focus(); };
+  const used = (pair, one, many) => pair[0] + ' of ' + pair[1] + ' ' + (pair[1] === 1 ? one : many);
+  // a limit was reached: the server's own words are on the screen already; if signing in would give more, open the door to it
+  for (const id of ['setupMsg', 'finishMsg']) new MutationObserver(() => {
+    const text = $(id).textContent;
+    if (!user && cfg.ready && /Sign in for \d+ more/.test(text) && $('acctPop').hidden) { open(); $('acctTitle').textContent = 'Sign in for more'; $('acctWhy').textContent = text; }
+  }).observe($(id), { childList: true, characterData: true, subtree: true });
+
   // ---- what shows where
   const firstName = () => (user.name || user.email.split('@')[0]).split(' ')[0];
   function render() {
+    pass();
     $('acctBtn').hidden = !cfg.ready; $('acctBtn').textContent = user ? firstName() : 'Sign in';
     $('acctBtn').setAttribute('aria-label', user ? 'My projects, signed in as ' + user.email : 'Sign in');
     for (const row of document.querySelectorAll('.keeprow')) row.hidden = !cfg.ready;
@@ -39,7 +67,9 @@ const Acct = (() => {
   function list() {
     $('acctWho').textContent = 'Signed in as ' + user.email + '.';
     $('projNone').hidden = projects.length > 0; $('delForm').hidden = true; note('mineMsg', '');
-    $('codeAsk').hidden = !(projects.some((p) => p.room) && $('code').value.trim().length < 24);      // a room opened on a new visit has no access code yet
+    $('codeAsk').hidden = !(projects.some((p) => p.room) && $('code').value.trim().length < 24) || !!(free && free.on);      // a room opened on a new visit has no access code yet (none is needed once free use is on)
+    $('acctFree').hidden = true;
+    if (free && free.on) allowance().then((f) => { if (f && f.who === 'account' && !$('acctMine').hidden) { $('acctFree').textContent = 'Free use so far: ' + used(f.rooms, 'room', 'rooms') + ' and ' + used(f.pictures, 'AI picture', 'AI pictures') + '.'; $('acctFree').hidden = false; } });
     $('projList').replaceChildren(...projects.map((p) => {
       const row = document.createElement('div'), pic = document.createElement(p.thumb ? 'img' : 'span'), body = document.createElement('div'), name = document.createElement('input'), sub = document.createElement('small'), del = document.createElement('button');
       row.className = 'proj'; row.dataset.id = p.id; pic.className = 'pic'; if (p.thumb) { pic.src = p.thumb; pic.alt = ''; }
@@ -69,7 +99,7 @@ const Acct = (() => {
   function open(then) {
     if (!cfg.ready) return;
     after = typeof then === 'function' ? then : null;
-    note('acctMsg', ''); $('acctPop').hidden = false; document.documentElement.classList.add('popping'); $('acctBox').scrollTop = 0; $('acctBox').focus({ preventScroll: true });
+    note('acctMsg', ''); $('acctWhy').textContent = 'Keep your rooms and come back to them on any phone or computer.'; $('acctPop').hidden = false; document.documentElement.classList.add('popping'); $('acctBox').scrollTop = 0; $('acctBox').focus({ preventScroll: true });
     state(user ? 'mine' : 'in');
     if (!user) showGoogle();
     else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects; render(); }).catch(() => {});
@@ -149,7 +179,7 @@ const Acct = (() => {
       const path = '/projects/' + p.id + '/parts/', idx = await api(path + 'index', null, 'GET'), metas = idx.versions || [], m0 = metas.find((m) => m.first) || metas[0];
       if (!m0) throw Error('This room was not saved whole, so it cannot be opened.');
       const [first, empty] = await Promise.all([api(path + m0.part, null, 'GET'), (idx.parts || []).includes('empty') ? api(path + 'empty', null, 'GET').catch(() => null) : null]);
-      if ($('acctCode').value.trim()) $('code').value = $('acctCode').value.trim();      // for this visit only, as when a new room is made
+      if ($('acctCode').value.trim()) { $('code').value = $('acctCode').value.trim(); $('code').dataset.typed = '1'; }      // for this visit only, as when a new room is made
       S.photo = first.seg.photo;
       await openRoom(first.seg, false, { empty, scan: idx.scan });
       if (m0.geom) { Object.assign(S.pic, m0.geom); S.turn = S.pic.aim; }
@@ -226,9 +256,10 @@ const Acct = (() => {
   // ---- on arrival: is sign-in connected, and is this browser already signed in?
   (async () => {
     try { cfg = await api('/config', null, 'GET'); } catch (e) { return; }
+    await allowance();
     render();
     if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects; } catch (e) { /* not signed in any more */ } render(); }
   })();
 
-  return { open, close, save, withGoogle, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get ready() { return cfg.ready; } };
+  return { open, close, save, withGoogle, allowance, get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get ready() { return cfg.ready; } };
 })();

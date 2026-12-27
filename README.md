@@ -272,6 +272,29 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**Free use in place of the access code (V45).** `ai_beta/allow.py`, with checks in `tests/test_allow.py` and a
+walk-through in `tests/browser_free.py` (run the local server with `FREE_USE=on`).
+
+- *Off until the owner turns it on.* With `FREE_USE=on` in Railway (and the database there to count in),
+  a room can be made without the access code. Without it, everything is as before. `/healthz` reports `free`.
+- *Three kinds of caller*, told apart by the `Authorization` header the page has always sent: the access
+  code (the owner or a tester: no limit but the day's budget); a signed-in account (the code box carries
+  its session); anyone else (a visitor, counted by network address).
+- *The amounts are settings:* `FREE_ROOMS_VISITOR` (1), `FREE_PICTURES_VISITOR` (1), `FREE_ROOMS_ACCOUNT` (3),
+  `FREE_PICTURES_ACCOUNT` (3). A new account starts from what was used at that address as a visitor, so
+  signing in adds to the allowance and does not start it over.
+- *What is counted* is what a person sees: rooms opened and AI pictures made, and only when the request
+  succeeds. The follow-up requests behind a room (the furniture-free picture, the size) and behind an AI
+  picture (its outlines, its furniture-free picture) go by tickets, so they are not counted twice and
+  cannot be asked for on their own. Colors, floors, the price, looking up pros and sending to them are
+  not counted. The older page's routes (`/api/retouch` and the rest) stay behind the access code.
+- *At a limit* the server answers 402 with a sentence the page shows as it is; for a visitor it says how
+  many more signing in gives, and the sign-in opens. There is nothing to buy yet: an account at its limit
+  is told paid packs are coming.
+- `BETA_DAILY_CALLS` still stands over everything, and is the backstop if someone gets round the count
+  (for instance by changing network address).
+- Routes: `GET /api/account/allowance` (what this caller has used), `GET /api/match/admin/free` (the owner page's line).
+
 **Opening a saved room again (V44).** Save now keeps the whole room, and My projects has an Open button
 that brings it back exactly as it was, on any visit, without one request to the AI.
 
