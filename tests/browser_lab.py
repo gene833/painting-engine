@@ -111,6 +111,11 @@ async def looks(pg, shots=None):
     await pg.locator("#choiceRoll .color[title=Butter]").click(); await pg.locator("#floorRoll [data-floor=oak]").click()
     assert await pg.evaluate("[H.length, T.tags()]") == [2, ["Light oak hardwood", "Butter walls"]] and await pg.evaluate("T.fromPhoto()") > 8
     assert await pg.locator("#priceBtn").is_enabled() and await pg.evaluate("getComputedStyle(document.getElementById('priceBtn')).backgroundColor") == "rgb(21, 20, 17)" and await pg.inner_text("#finishBtn .count") == "2"
+    # the two main buttons: on a phone slimmer from top to bottom (V41), side by side across the screen as before; 54px tall anywhere wider
+    real, price = [await pg.locator(q).bounding_box() for q in ("#finishBtn", "#priceBtn")]
+    assert [round(real["height"]), round(price["height"])] == ([44, 44] if phone else [54, 54]) and abs(real["y"] - price["y"]) < 1, (real, price)
+    if phone:
+        assert abs(real["x"] - 16) < 1 and abs(price["x"] + price["width"] - (390 - 16)) < 1 and abs(price["x"] - real["x"] - real["width"] - 8) < 1 and price["width"] > real["width"], (real, price)
     # Versions holds their photo. With changes on top the room is not that picture; a tap on it gives the room as it was taken, and one step to undo.
     await tab(pg, "versions")
     assert await pg.evaluate("T.versions()") == ["Your photo"] and await pg.inner_text("#versNow") == "1 picture"
@@ -662,7 +667,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V40')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V41')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)

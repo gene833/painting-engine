@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V40" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V41" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -220,6 +220,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     card = page[page.index('id="proCard"'):page.index('id="versionsCard"')]
     assert 'id="contactForm"' not in card and '<div class="pickgo" id="pickGo" hidden><button class="btn" type="button" id="pickNext">' in card and ".pickgo{position:sticky;bottom:0;" in page
     assert "$('pickNext').onclick = openContact;" in page and "if (e.key === 'Escape') closeContact();" in page and "if (!n) closeContact();" in page
+    assert "@media(max-width:699px){.action{padding:6px 16px}.action .acts .btn{min-height:44px;" in page      # a phone: the two main buttons are slimmer top to bottom (V41)
     assert "@media(max-width:699px){#tagList{display:none}}" in page and 'id="tagList" aria-label="Changes waiting to be made real"' in page      # a phone: the waiting changes are counted, not listed under the typing box
     # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
     lock = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lock.json")))

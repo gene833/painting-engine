@@ -272,6 +272,9 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**Slimmer main buttons on a phone (V41).** Under 700px wide, Make it real and See my price are 44px tall
+instead of 54, and exactly as wide as before. Anywhere wider they are unchanged.
+
 **Where a reply should go is a pop-up (V40).** The contact details used to open at the foot of the list of
 pros, where they had to be scrolled to. Now the list ends in one button, kept in sight at the foot of the list
 (`#pickGo`, sticky), that opens them as a pop-up (`#contactPop`): a sheet from the bottom on a phone, a box in
