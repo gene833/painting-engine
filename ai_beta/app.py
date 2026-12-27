@@ -11,9 +11,9 @@ from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 from flask import Flask, request, jsonify, send_file
 
 try:
-    from . import refine, match, scan, lab, accounts
+    from . import refine, match, scan, lab, accounts, allow
 except ImportError:  # run as a plain script
-    import refine, match, scan, lab, accounts
+    import refine, match, scan, lab, accounts, allow
 
 ROOT = Path(__file__).resolve().parent.parent
 app = Flask(__name__)
@@ -89,6 +89,7 @@ def cleanup_enabled():
 
 @app.after_request
 def headers(resp):
+    allow.settle(resp.status_code)      # a free room or AI picture is counted once it has succeeded
     if request.headers.get("Origin") == ORIGIN:
         resp.headers["Access-Control-Allow-Origin"] = ORIGIN
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Account"
@@ -121,7 +122,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="44.0", lab=True, matching=match.configured(), accounts=accounts.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="45.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -131,6 +132,11 @@ def authorized():
     secret = os.getenv("BETA_ACCESS_TOKEN", "")
     value = request.headers.get("Authorization", "")
     return len(secret) >= 24 and hmac.compare_digest(value.encode(), ("Bearer " + secret).encode())
+
+def refuse(kind):
+    """None if this caller may make this kind of AI request (see allow.py), else the reply that says why not."""
+    no = allow.check(kind)
+    return error(*no) if no else None
 
 def reserve(units):
     with LOCK:
@@ -707,8 +713,9 @@ def analyze(im, encoded):
 def segmentation():
     if request.method == "OPTIONS":
         return "", 204
-    if not authorized():
-        return error("Private beta access token required", 401)
+    refused = refuse("segment")
+    if refused:
+        return refused
     if not os.getenv("FAL_KEY"):
         return error("Segmentation provider is not configured", 503)
     if not SLOT.acquire(blocking=False):
@@ -800,8 +807,9 @@ def edit():
     """
     if request.method == "OPTIONS":
         return "", 204
-    if not authorized():
-        return error("Private beta access token required", 401)
+    refused = refuse("empty" if (request.get_json(silent=True) or {}).get("empty") is True else "picture")      # the furniture-free picture goes with a room; any other redraw is an AI picture
+    if refused:
+        return refused
     if not (os.getenv("OPENAI_API_KEY") and os.getenv("FAL_KEY")):
         return error("Image editing is not configured", 503)
     if not SLOT.acquire(blocking=False):
@@ -963,11 +971,12 @@ def edit():
 
 
 # Painter matching (its own module): customers send a job file to painters and get replies.
-match.init(app, authorized)
+match.init(app, lambda: allow.check("light") is None)      # looking up and writing to local pros: for anyone once free use is on
 accounts.init(app)
+allow.init(app)
 
 # Room scan (its own module): one look at all the photos to size the room up for the estimate.
-scan.init(app, authorized, reserve)
+scan.init(app, lambda: allow.check("scan") is None, reserve)
 
 # Lab (its own module): try-outs for the next visualizer, on a page apart from the customer flow.
 @app.get("/vendor/model-viewer/model-viewer-umd.min.js")

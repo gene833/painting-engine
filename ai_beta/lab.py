@@ -64,9 +64,10 @@ def init(A):
     """Attach the lab's routes. A is the main app module, whose guards and helpers are reused as they are."""
     app, jsonify, request = A.app, A.jsonify, A.request
 
-    def gate(*keys):
-        if not A.authorized():
-            return A.error("Private beta access token required", 401)
+    def gate(*keys, kind="other"):
+        refused = A.refuse(kind)      # the access code, or free use of this kind of step (allow.py)
+        if refused:
+            return refused
         if not all(os.getenv(k) for k in keys):
             return A.error("That step is not set up on the server", 503)
         return None
@@ -75,7 +76,7 @@ def init(A):
     def lab_3d():
         if request.method == "OPTIONS":
             return "", 204
-        refused = gate("FAL_KEY")
+        refused = gate("FAL_KEY", kind="light")
         if refused:
             return refused
         try:
@@ -120,7 +121,7 @@ def init(A):
     def lab_finish():
         if request.method == "OPTIONS":
             return "", 204
-        refused = gate("OPENAI_API_KEY")
+        refused = gate("OPENAI_API_KEY", kind="picture")
         if refused:
             return refused
         try:

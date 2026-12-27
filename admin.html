@@ -34,6 +34,7 @@
       <button class="btn text small" type="button" id="refresh">Refresh</button>
     </div>
     <p class="msg" id="panelMsg" role="alert" hidden></p>
+    <p class="sub" id="freeLine" style="margin-top:14px" hidden></p>
 
     <div id="tab-painters">
       <div class="row" style="justify-content:space-between;margin-top:18px"><h1 style="margin:0">Pros</h1><button class="btn small" type="button" id="addPainter">Add a pro</button></div>
@@ -121,6 +122,13 @@ async function loadAll() {
   painters = (await call('painters')).painters;      // one call first, so a mistyped password counts once
   jobs = (await call('jobs')).jobs;
   renderPainters(); renderJobs();
+  // free use: how much has been given away, and how many people have run into a limit
+  try {
+    const f = await call('free'), n = (x, one, many) => x + ' ' + (x === 1 ? one : many);
+    const side = (name, s, lim) => name + ': ' + s.count + ' (' + n(s.rooms, 'room', 'rooms') + ', ' + n(s.pictures, 'AI picture', 'AI pictures') + '; ' + s.stopped + ' stopped at a limit of ' + n(lim[0], 'room', 'rooms') + ' and ' + n(lim[1], 'AI picture', 'AI pictures') + ')';
+    $('freeLine').textContent = 'Free use is ' + (f.on ? 'ON' : 'OFF (only the access code works)') + '. ' + side('Visitors', f.visitors, f.visitor) + '. ' + side('Accounts', f.accounts, f.account) + '.';
+    $('freeLine').hidden = false;
+  } catch (e) { $('freeLine').hidden = true; }
 }
 $('refresh').onclick = async () => { try { note('panelMsg', ''); await loadAll(); if (outreach) await loadOutreach(); } catch (err) { note('panelMsg', err.message); } };
 function showTab(name) {

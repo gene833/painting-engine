@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V44" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V45" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -259,3 +259,22 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     assert "account.js /app/" in open(os.path.join(here, "Dockerfile"), encoding="utf-8").read()
     privacy = open(os.path.join(here, "privacy.html"), encoding="utf-8").read()
     assert "<h2>If you make an account</h2>" in privacy and "HomeQuoter never sees your Google password." in privacy and "“Delete my account” in My projects" in privacy
+
+
+def test_free_use_is_the_servers_to_decide_and_the_page_only_follows():
+    """Free use (V45): the page makes a room without an access code only when the server says free use is on; the code
+    box then carries the session of whoever is signed in, through the request the page has always sent."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
+    js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
+    assert "let FREE_USE = false;" in page and "(FREE_USE || $('code').value.trim().length >= 24)" in page                # off until told otherwise
+    assert 'id="codeField"' in page and 'id="codeLink" style="margin-top:10px" hidden>I have an access code</button>' in page
+    assert "'Authorization': 'Bearer ' + $('code').value.trim()" in page                                                  # the request itself is as it always was
+    assert "FREE_USE = open;" in js and "box.value = user ? (token() || mem) : ''; ready();" in js and "if (box.dataset.typed || !(free && free.on)) return;" in js
+    assert "/Sign in for \\d+ more/.test(text)" in js and "API + '/api/account/allowance'" in js
+    server = open(os.path.join(here, "ai_beta", "app.py"), encoding="utf-8").read()
+    assert server.count('refuse("segment")') == 1 and 'refuse("empty" if' in server and "allow.settle(resp.status_code)" in server
+    assert 'def authorized():' in server and server.count("if not authorized():") == 1                                    # the older page's touch-up route stays behind the access code
+    admin = open(os.path.join(here, "admin.html"), encoding="utf-8").read()
+    assert 'id="freeLine"' in admin and "call('free')" in admin
+    assert "<strong>Free use.</strong>" in open(os.path.join(here, "privacy.html"), encoding="utf-8").read()
