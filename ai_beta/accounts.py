@@ -5,11 +5,15 @@ hands us Google's signed note and Google confirms it), or with a six-digit code 
 a session: a long random token that the page keeps and sends back in the X-Account header. Only a hash of it is stored
 here, so the database alone cannot be used to sign in as anyone.
 
-An account has a kind, home or pro, from its first day. A project is what a person keeps: a name, a small picture and
-a short summary of the look, and the room itself in parts (its photo and outlines, the furniture-free picture, each AI
-picture of the visit, and an index saying how they go together), so the page can open it again exactly as it was
-without asking the AI for anything. The server keeps the parts as they are sent and hands them back only to their
-owner; it does not look inside them.
+An account has a kind, home or pro, from its first day. A project is what a person keeps: a name and the rooms of one
+job, up to ten. A room has a name, a small picture and a short summary of the look, and the room itself in parts (its
+photo and outlines, the furniture-free picture, each AI picture of the visit, and an index saying how they go
+together), so the page can open it again exactly as it was without asking the AI for anything. The server keeps the
+parts as they are sent and hands them back only to their owner; it does not look inside them.
+
+Before V46 a project was one room and held that room's parts itself. Such a project is given its room, and its parts
+are moved under it, the first time its owner comes back (see adopt). The old addresses for a project's parts still
+work: they mean the project's first room.
 
 Nothing here touches the photo, color, floor, furniture, price or matching parts.
 """
@@ -30,7 +34,8 @@ CODE_TRIES = 5               # wrong guesses at one code before it is thrown awa
 CODES_PER_EMAIL = 3          # codes one address can ask for in ten minutes
 CODES_PER_HOUR = 120         # for everyone together: a ceiling on what a flood of requests can cost in emails
 MAX_PROJECTS = 60
-MAX_PARTS = 12                        # the index, the furniture-free picture, the photo and up to eight AI pictures, with one to spare
+MAX_ROOMS = 10                        # rooms in one project
+MAX_PARTS = 14                        # of one room: the index, the furniture-free picture, the photo, up to eight AI pictures, the room under moved furniture, with two to spare
 MAX_KEPT = 150 * 1024 * 1024          # what one account's saved rooms may take up, as kept (squeezed)
 PART_NAME = re.compile(r"[a-z0-9]{1,24}")
 KINDS = ("home", "pro")
@@ -84,6 +89,29 @@ parts = sa.Table(
     sa.Column("size", sa.Integer, nullable=False),
     sa.Column("updated_at", sa.DateTime, nullable=False),
     sa.UniqueConstraint("project_id", "name"),
+)
+
+rooms = sa.Table(
+    "rooms", M.md,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("project_id", sa.Integer, sa.ForeignKey("projects.id"), nullable=False, index=True),
+    sa.Column("name", sa.String(60), nullable=False),
+    sa.Column("position", sa.Integer, nullable=False),                       # the order of the rooms in their project: 1, 2, 3 … (a removed room leaves a gap)
+    sa.Column("created_at", sa.DateTime, nullable=False),
+    sa.Column("updated_at", sa.DateTime, nullable=False),
+    sa.Column("summary", sa.JSON, nullable=False),
+    sa.Column("thumb", sa.LargeBinary),
+    sa.UniqueConstraint("project_id", "position"),                           # two requests at once cannot both make "the first room"
+)
+room_parts = sa.Table(
+    "room_parts", M.md,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("room_id", sa.Integer, sa.ForeignKey("rooms.id"), nullable=False, index=True),
+    sa.Column("name", sa.String(24), nullable=False),
+    sa.Column("data", sa.LargeBinary, nullable=False),                        # the part as sent, squeezed
+    sa.Column("size", sa.Integer, nullable=False),
+    sa.Column("updated_at", sa.DateTime, nullable=False),
+    sa.UniqueConstraint("room_id", "name"),
 )
 
 _lock = threading.Lock()
@@ -192,14 +220,21 @@ def user_view(u):
     return {"email": u.email, "name": u.name, "kind": u.kind, "since": M.stamp(u.created_at)}
 
 
-def project_view(p, room=False):
+def room_view(r, whole):
+    """One room as the list shows it. whole: the room itself is kept (its index is there), so it can be opened again."""
+    return {"id": r.id, "name": r.name, "updated": M.stamp(r.updated_at), "summary": r.summary or {}, "whole": bool(whole)}
+
+
+def project_view(p, its_rooms):
+    """A project with its rooms in order. The picture and the summary are its first room's; "room" says whether any
+    of its rooms can be opened again (what pages before V46 look at)."""
     thumb = "data:image/jpeg;base64," + base64.b64encode(p.thumb).decode() if p.thumb else ""
-    return {"id": p.id, "name": p.name, "created": M.stamp(p.created_at), "updated": M.stamp(p.updated_at), "summary": p.summary or {}, "thumb": thumb, "room": bool(room)}
+    return {"id": p.id, "name": p.name, "created": M.stamp(p.created_at), "updated": M.stamp(p.updated_at), "summary": p.summary or {}, "thumb": thumb,
+            "room": any(r["whole"] for r in its_rooms), "rooms": its_rooms}
 
 
-def has_room(conn, pid):
-    """Whether the whole room is kept with this project (its index is there), so it can be opened again."""
-    return conn.execute(sa.select(parts.c.id).where(parts.c.project_id == pid, parts.c.name == "index")).first() is not None
+def clean_room_name(value, default=""):
+    return M.text(value, 60, "A name for the room") or default
 
 
 # ---------------------------------------------------------------- sessions
@@ -246,9 +281,33 @@ def welcome(conn, u, new):
     return jsonify(session=token, new=new, user=user_view(u), projects=list_projects(conn, u.id)), 201 if new else 200
 
 
+def adopt(conn, user_id):
+    """A project saved before V46 was one room and held that room's parts itself. Give each such project its room and
+    move the parts under it. Nothing is lost or rewritten, and a project that has a room is left alone."""
+    for p in conn.execute(sa.select(projects).where(projects.c.user_id == user_id, ~sa.exists().where(rooms.c.project_id == projects.c.id))).all():
+        rid = conn.execute(rooms.insert().values(project_id=p.id, name="Room 1", position=1, created_at=p.created_at, updated_at=p.updated_at, summary=p.summary or {}, thumb=p.thumb)).inserted_primary_key[0]
+        conn.execute(room_parts.insert().from_select(["room_id", "name", "data", "size", "updated_at"],
+                                                     sa.select(sa.literal(rid), parts.c.name, parts.c.data, parts.c.size, parts.c.updated_at).where(parts.c.project_id == p.id)))
+        conn.execute(parts.delete().where(parts.c.project_id == p.id))
+
+
+def rooms_of(conn, project_ids):
+    """{project id: [its rooms, in order, as the list shows them]}"""
+    out = {pid: [] for pid in project_ids}
+    if not project_ids:
+        return out
+    rs = conn.execute(sa.select(rooms.c.id, rooms.c.project_id, rooms.c.name, rooms.c.updated_at, rooms.c.summary).where(rooms.c.project_id.in_(project_ids)).order_by(rooms.c.position, rooms.c.id)).all()
+    whole = {row.room_id for row in conn.execute(sa.select(room_parts.c.room_id).where(room_parts.c.room_id.in_([r.id for r in rs]), room_parts.c.name == "index"))} if rs else set()
+    for r in rs:
+        out[r.project_id].append(room_view(r, r.id in whole))
+    return out
+
+
 def list_projects(conn, user_id):
-    whole = {row.project_id for row in conn.execute(sa.select(parts.c.project_id).join(projects, projects.c.id == parts.c.project_id).where(projects.c.user_id == user_id, parts.c.name == "index"))}
-    return [project_view(p, p.id in whole) for p in conn.execute(sa.select(projects).where(projects.c.user_id == user_id).order_by(projects.c.updated_at.desc(), projects.c.id.desc()))]
+    adopt(conn, user_id)
+    ps = conn.execute(sa.select(projects).where(projects.c.user_id == user_id).order_by(projects.c.updated_at.desc(), projects.c.id.desc())).all()
+    its = rooms_of(conn, [p.id for p in ps])
+    return [project_view(p, its[p.id]) for p in ps]
 
 
 # ---------------------------------------------------------------- the two ways in
@@ -407,7 +466,10 @@ def delete_me():
         u = signed_in(conn)
         if M.clean_email(j.get("confirm")) != u.email:
             raise Refused("Type your email address to confirm")
-        conn.execute(parts.delete().where(parts.c.project_id.in_(sa.select(projects.c.id).where(projects.c.user_id == u.id))))
+        mine = sa.select(projects.c.id).where(projects.c.user_id == u.id)
+        conn.execute(room_parts.delete().where(room_parts.c.room_id.in_(sa.select(rooms.c.id).where(rooms.c.project_id.in_(mine)))))
+        conn.execute(rooms.delete().where(rooms.c.project_id.in_(mine)))
+        conn.execute(parts.delete().where(parts.c.project_id.in_(mine)))
         conn.execute(projects.delete().where(projects.c.user_id == u.id))
         conn.execute(sessions.delete().where(sessions.c.user_id == u.id))
         conn.execute(codes.delete().where(codes.c.email == u.email))
@@ -415,44 +477,81 @@ def delete_me():
     return jsonify(deleted=True)
 
 
-# ---------------------------------------------------------------- projects
+# ---------------------------------------------------------------- projects and their rooms
 def own_project(conn, u, pid):
+    adopt(conn, u.id)
     p = conn.execute(sa.select(projects).where(projects.c.id == pid, projects.c.user_id == u.id)).first()
     if p is None:
         raise Refused("That project was not found", 404)      # the same answer for someone else's project as for none at all
     return p
 
 
+def own_room(conn, u, rid):
+    adopt(conn, u.id)
+    r = conn.execute(sa.select(rooms).join(projects, projects.c.id == rooms.c.project_id).where(rooms.c.id == rid, projects.c.user_id == u.id)).first()
+    if r is None:
+        raise Refused("That room was not found", 404)
+    return r
+
+
+def first_room(conn, pid):
+    return conn.execute(sa.select(rooms).where(rooms.c.project_id == pid).order_by(rooms.c.position, rooms.c.id)).first()
+
+
+def freshen(conn, pid, t):
+    """After a room changes: the project's picture and summary follow its first room, and it counts as just changed."""
+    r, n = first_room(conn, pid), conn.execute(sa.select(sa.func.count()).select_from(rooms).where(rooms.c.project_id == pid)).scalar()
+    conn.execute(projects.update().where(projects.c.id == pid).values(updated_at=t, thumb=r.thumb if r is not None else None, summary=dict(r.summary or {}, rooms=n) if r is not None else {}))
+
+
+def one_project(conn, u, pid):
+    return project_view(own_project(conn, u, pid), rooms_of(conn, [pid])[pid])
+
+
+def room_change(j):
+    """What a request may change about a room: its name, its summary, its small picture."""
+    change = {}
+    if "name" in j:
+        change["name"] = M.text(j.get("name"), 60, "A name for the room", required=True)
+    if "summary" in j:
+        change["summary"] = clean_summary(j.get("summary"))
+    if "thumb" in j:
+        change["thumb"] = clean_thumb(j.get("thumb"))
+    return change
+
+
 @bp.post("/api/account/projects")
 @guarded
 def add_project():
+    """A new project with its first room. room: that room's name."""
     j = request.get_json(silent=True) or {}
     with M.engine().begin() as conn:
         u = signed_in(conn)
         if conn.execute(sa.select(sa.func.count()).select_from(projects).where(projects.c.user_id == u.id)).scalar() >= MAX_PROJECTS:
             raise Refused("That is the most projects one account can keep. Delete one to add another.")
-        t = M.now()
+        t, summary, thumb = M.now(), clean_summary(j.get("summary")), clean_thumb(j.get("thumb"))
         pid = conn.execute(projects.insert().values(user_id=u.id, name=M.text(j.get("name"), 80, "A name for the project", required=True), created_at=t, updated_at=t,
-                                                    summary=clean_summary(j.get("summary")), thumb=clean_thumb(j.get("thumb")))).inserted_primary_key[0]
-        return jsonify(project=project_view(own_project(conn, u, pid), has_room(conn, pid))), 201
+                                                    summary=dict(summary, rooms=1), thumb=thumb)).inserted_primary_key[0]
+        conn.execute(rooms.insert().values(project_id=pid, name=clean_room_name(j.get("room"), "Room 1"), position=1, created_at=t, updated_at=t, summary=summary, thumb=thumb))
+        return jsonify(project=one_project(conn, u, pid)), 201
 
 
 @bp.post("/api/account/projects/<int:pid>")
 @guarded
 def change_project(pid):
+    """Rename a project. A page from before V46 also sends the look and the picture here: they are its first room's."""
     j = request.get_json(silent=True) or {}
     with M.engine().begin() as conn:
         u = signed_in(conn)
         own_project(conn, u, pid)
-        change = {"updated_at": M.now()}
+        t = M.now()
         if "name" in j:
-            change["name"] = M.text(j.get("name"), 80, "A name for the project", required=True)
-        if "summary" in j:
-            change["summary"] = clean_summary(j.get("summary"))
-        if "thumb" in j:
-            change["thumb"] = clean_thumb(j.get("thumb"))
-        conn.execute(projects.update().where(projects.c.id == pid).values(**change))
-        return jsonify(project=project_view(own_project(conn, u, pid), has_room(conn, pid)))
+            conn.execute(projects.update().where(projects.c.id == pid).values(name=M.text(j.get("name"), 80, "A name for the project", required=True), updated_at=t))
+        old = room_change({k: j[k] for k in ("summary", "thumb") if k in j})
+        if old:
+            conn.execute(rooms.update().where(rooms.c.id == first_room(conn, pid).id).values(updated_at=t, **old))
+            freshen(conn, pid, t)
+        return jsonify(project=one_project(conn, u, pid))
 
 
 @bp.post("/api/account/projects/<int:pid>/delete")
@@ -461,53 +560,135 @@ def delete_project(pid):
     with M.engine().begin() as conn:
         u = signed_in(conn)
         own_project(conn, u, pid)
+        conn.execute(room_parts.delete().where(room_parts.c.room_id.in_(sa.select(rooms.c.id).where(rooms.c.project_id == pid))))
+        conn.execute(rooms.delete().where(rooms.c.project_id == pid))
         conn.execute(parts.delete().where(parts.c.project_id == pid))
         conn.execute(projects.delete().where(projects.c.id == pid))
     return jsonify(deleted=True)
 
 
-# ---------------------------------------------------------------- the room itself, in parts
-@bp.post("/api/account/projects/<int:pid>/parts/<name>")
+@bp.post("/api/account/projects/<int:pid>/rooms")
 @guarded
-def keep_part(pid, name):
-    """Keep one part of a saved room, replacing the part of that name. The part called index says which parts make
-    up the room now; any other part of the project is let go when it is saved."""
-    j = request.get_json(silent=True)
-    if not PART_NAME.fullmatch(name) or not isinstance(j, dict) or not j:
-        raise Refused("That part of the room cannot be saved")
-    data, t = gzip.compress(json.dumps(j, separators=(",", ":")).encode(), 5), M.now()
+def add_room(pid):
+    """One more room in a project, after the ones it has."""
+    j = request.get_json(silent=True) or {}
     with M.engine().begin() as conn:
         u = signed_in(conn)
         own_project(conn, u, pid)
-        have = {row.name: row.size for row in conn.execute(sa.select(parts.c.name, parts.c.size).where(parts.c.project_id == pid))}
-        if name not in have and len(have) >= MAX_PARTS:
-            raise Refused("This room has as many pictures saved as it can keep")
-        used = conn.execute(sa.select(sa.func.coalesce(sa.func.sum(parts.c.size), 0)).select_from(parts.join(projects, projects.c.id == parts.c.project_id)).where(projects.c.user_id == u.id)).scalar()
-        if used - have.get(name, 0) + len(data) > MAX_KEPT:
-            raise Refused("Your saved rooms are full. Delete a project to make room for this one.")
-        if name in have:
-            conn.execute(parts.update().where(parts.c.project_id == pid, parts.c.name == name).values(data=data, size=len(data), updated_at=t))
-        else:
-            conn.execute(parts.insert().values(project_id=pid, name=name, data=data, size=len(data), updated_at=t))
-        if name == "index" and isinstance(j.get("parts"), list):
-            keepers = {str(n) for n in j["parts"]} | {"index"}
-            conn.execute(parts.delete().where(parts.c.project_id == pid, parts.c.name.notin_(keepers)))
-        conn.execute(projects.update().where(projects.c.id == pid).values(updated_at=t))
+        n, last = conn.execute(sa.select(sa.func.count(), sa.func.coalesce(sa.func.max(rooms.c.position), 0)).select_from(rooms).where(rooms.c.project_id == pid)).first()
+        if n >= MAX_ROOMS:
+            raise Refused("A project holds up to %d rooms. Start a new project for more." % MAX_ROOMS)
+        t, c = M.now(), room_change({k: j[k] for k in ("summary", "thumb") if k in j})
+        rid = conn.execute(rooms.insert().values(project_id=pid, name=clean_room_name(j.get("name"), "Room %d" % (n + 1)), position=last + 1, created_at=t, updated_at=t,
+                                                 summary=c.get("summary", {}), thumb=c.get("thumb"))).inserted_primary_key[0]
+        freshen(conn, pid, t)
+        return jsonify(room=rid, project=one_project(conn, u, pid)), 201
+
+
+@bp.post("/api/account/rooms/<int:rid>")
+@guarded
+def change_room(rid):
+    j = request.get_json(silent=True) or {}
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        r, t = own_room(conn, u, rid), M.now()
+        conn.execute(rooms.update().where(rooms.c.id == rid).values(updated_at=t, **room_change(j)))
+        freshen(conn, r.project_id, t)
+        return jsonify(room=rid, project=one_project(conn, u, r.project_id))
+
+
+@bp.post("/api/account/rooms/<int:rid>/delete")
+@guarded
+def delete_room(rid):
+    """Take one room out of its project. A project keeps at least one room: to remove the last, delete the project."""
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        r = own_room(conn, u, rid)
+        if conn.execute(sa.select(sa.func.count()).select_from(rooms).where(rooms.c.project_id == r.project_id)).scalar() <= 1:
+            raise Refused("This is the project's only room. To remove it, delete the project in My projects.")
+        conn.execute(room_parts.delete().where(room_parts.c.room_id == rid))
+        conn.execute(rooms.delete().where(rooms.c.id == rid))
+        freshen(conn, r.project_id, M.now())
+        return jsonify(deleted=True, project=one_project(conn, u, r.project_id))
+
+
+# ---------------------------------------------------------------- the room itself, in parts
+def keep(conn, u, r, name, j):
+    """Keep one part of a room, replacing the part of that name. The part called index says which parts make up the
+    room now; any other part of the room is let go when it is saved."""
+    data, t = gzip.compress(json.dumps(j, separators=(",", ":")).encode(), 5), M.now()
+    have = {row.name: row.size for row in conn.execute(sa.select(room_parts.c.name, room_parts.c.size).where(room_parts.c.room_id == r.id))}
+    if name not in have and len(have) >= MAX_PARTS:
+        raise Refused("This room has as many pictures saved as it can keep")
+    used = conn.execute(sa.select(sa.func.coalesce(sa.func.sum(room_parts.c.size), 0)).select_from(room_parts.join(rooms, rooms.c.id == room_parts.c.room_id).join(projects, projects.c.id == rooms.c.project_id))
+                        .where(projects.c.user_id == u.id)).scalar()
+    if used - have.get(name, 0) + len(data) > MAX_KEPT:
+        raise Refused("Your saved rooms are full. Delete a project to make room for this one.")
+    if name in have:
+        conn.execute(room_parts.update().where(room_parts.c.room_id == r.id, room_parts.c.name == name).values(data=data, size=len(data), updated_at=t))
+    else:
+        conn.execute(room_parts.insert().values(room_id=r.id, name=name, data=data, size=len(data), updated_at=t))
+    if name == "index" and isinstance(j.get("parts"), list):
+        keepers = {str(n) for n in j["parts"]} | {"index"}
+        conn.execute(room_parts.delete().where(room_parts.c.room_id == r.id, room_parts.c.name.notin_(keepers)))
+    conn.execute(rooms.update().where(rooms.c.id == r.id).values(updated_at=t))
+    conn.execute(projects.update().where(projects.c.id == r.project_id).values(updated_at=t))
     return jsonify(saved=True, size=len(data))
+
+
+def give(conn, r, name):
+    row = conn.execute(sa.select(room_parts.c.data).where(room_parts.c.room_id == r.id, room_parts.c.name == name)).first()
+    if row is None:
+        raise Refused("That part of the room was not found", 404)
+    return Response(gzip.decompress(row.data), mimetype="application/json")
+
+
+def part_to_keep(name):
+    j = request.get_json(silent=True)
+    if not PART_NAME.fullmatch(name) or not isinstance(j, dict) or not j:
+        raise Refused("That part of the room cannot be saved")
+    return j
+
+
+@bp.post("/api/account/rooms/<int:rid>/parts/<name>")
+@guarded
+def keep_part(rid, name):
+    j = part_to_keep(name)
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        return keep(conn, u, own_room(conn, u, rid), name, j)
+
+
+@bp.get("/api/account/rooms/<int:rid>/parts/<name>")
+@guarded
+def give_part(rid, name):
+    if not PART_NAME.fullmatch(name):
+        raise Refused("That part of the room was not found", 404)
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        return give(conn, own_room(conn, u, rid), name)
+
+
+# a page from before V46 keeps and asks for a project's parts: they are its first room's
+@bp.post("/api/account/projects/<int:pid>/parts/<name>")
+@guarded
+def keep_part_old(pid, name):
+    j = part_to_keep(name)
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        own_project(conn, u, pid)
+        return keep(conn, u, first_room(conn, pid), name, j)
 
 
 @bp.get("/api/account/projects/<int:pid>/parts/<name>")
 @guarded
-def give_part(pid, name):
+def give_part_old(pid, name):
     if not PART_NAME.fullmatch(name):
         raise Refused("That part of the room was not found", 404)
     with M.engine().begin() as conn:
         u = signed_in(conn)
         own_project(conn, u, pid)
-        row = conn.execute(sa.select(parts.c.data).where(parts.c.project_id == pid, parts.c.name == name)).first()
-    if row is None:
-        raise Refused("That part of the room was not found", 404)
-    return Response(gzip.decompress(row.data), mimetype="application/json")
+        return give(conn, first_room(conn, pid), name)
 
 
 def init(app):

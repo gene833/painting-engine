@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V45" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V46" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -237,18 +237,19 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
     js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
-    assert page.rstrip().endswith('<script src="account.js"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
+    assert page.rstrip().endswith('<script src="account.js?v=46"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
     assert '<button type="button" class="chip" id="acctBtn" hidden>Sign in</button>' in page
     assert page.count('keeprow" hidden>') + page.count('keeprow filmkeep" hidden>') == 2 and page.count('class="chip saveroom"') + page.count('class="chip main saveroom"') == 2 and 'class="chip myprojects"' in page
-    pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<template id="sparkIcon">')]
+    pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<!-- a room of a project')]
     assert 'role="dialog" aria-modal="true" aria-labelledby="acctTitle" hidden>' in pop and 'id="googleBtn"' in pop and "No password to remember." in pop
     assert 'data-kind="home">My home</button>' in pop and 'data-kind="pro">My business</button>' in pop and 'href="terms.html"' in pop and 'href="privacy.html"' in pop
     assert 'id="signOut">Sign out</button>' in pop and 'id="acctDelete">Delete my account</button>' in pop and "It cannot be undone." in pop and pop.count('type="password"') == 1 and 'id="acctCode" type="password" autocomplete="off"' in pop
     # the script: its own routes, its own header, the session in the browser's keeping; nothing of the engine's is called to change the room
+    # (since V46 it asks for one thing of the AI, a new room's photo to be read, exactly as the first screen does: see the rooms check below)
     assert "API + '/api/account' + path" in js and "'X-Account': token() || mem" in js and "localStorage.setItem(KEY, t)" in js and "https://accounts.google.com/gsi/client" in js
     for changer in ("setPaint(", "setFloor(", "setFloorOpt(", "act(", "keep(before", "call(", "finish(", "say("):
         assert changer not in js, changer
-    # opening a saved room goes through the page's own doors: openRoom, goVersion and restore, each called once, in openSaved
+    # opening a saved room goes through the page's own doors: openRoom, goVersion and restore, each called once, in enter()
     assert js.count("await openRoom(first.seg, false, { empty, scan: idx.scan });") == 1 and js.count("restore({") == 1 and js.count("goVersion(") == 1
     assert "async function openRoom(seg, sample, saved) {" in page and "if (!sample && !(saved && saved.scan)) sizeRoom(run);" in page
     assert "draw(full.getContext('2d'), false)" in js and "tags().map((g) => g.text)" in js and "priced()" in js and "tradeOf(p)" in js      # what it reads
@@ -259,6 +260,36 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     assert "account.js /app/" in open(os.path.join(here, "Dockerfile"), encoding="utf-8").read()
     privacy = open(os.path.join(here, "privacy.html"), encoding="utf-8").read()
     assert "<h2>If you make an account</h2>" in privacy and "HomeQuoter never sees your Google password." in privacy and "“Delete my account” in My projects" in privacy
+
+
+def test_the_rooms_of_a_project_show_by_name_and_a_room_is_added_the_way_the_first_screen_opens_one():
+    """Rooms in a project (V46): a row of room names (in the top bar on a wide screen, first in the panel on a phone),
+    and a pop-up to add a room or rename or remove one. A room is added from a photo made and read exactly as the
+    first screen does it, after the same yes to the photo being processed. The engine is not touched."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
+    js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
+    row = '<div class="%s" id="%s" role="group" aria-label="Rooms in this project" hidden></div>'
+    bar = page[page.index('<div class="bar">'):page.index("<!-- 1. the door")]
+    assert row % ("roomtabs", "roomTabs") in bar and page.index('<div id="pane">') < page.index(row % ("roomrow", "roomRow")) < page.index('id="changeCard"')
+    pop = page[page.index('<div class="pop" id="roomPop"'):page.index('<template id="sparkIcon">')]
+    assert 'role="dialog" aria-modal="true" aria-labelledby="roomTitle" hidden>' in pop and 'id="roomGo" disabled>Open this room</button>' in pop and 'id="roomRemove">Remove this room</button>' in pop
+    assert '<input type="checkbox" id="roomConsent"><span>I agree to send this photo to OpenAI and Fal.ai for processing.</span>' in pop and "It is not saved." in pop and pop.count('type="password"') == 1
+    # the way in is shut until there is a photo, a yes, and (while the preview is private) the access code
+    assert "$('roomGo').disabled = !(pop && pop.mode === 'add' && pop.photo && $('roomConsent').checked && (FREE_USE || $('code').value.trim().length >= 24))" in js
+    # the photo is made by the page's own picture maker and read by the request the first screen sends; that is all the script asks of the AI
+    assert "S.photo = await photoOf(file);" in page and "pop.photo = await photoOf(file);" in js and "c.toDataURL('image/jpeg', 0.92)" in page
+    assert "const seg = await call('segment', { photo: S.photo });" in page and js.count("callWhenFree(") == 1 and "seg = await callWhenFree('segment', { photo });" in js and js.count("await openRoom(seg, false);") == 1
+    # the page calls the row whenever it draws the screen or leaves the room; the script fills it
+    assert "let roomsHook = null;" in page and page.count("if (roomsHook) roomsHook();") == 2 and "roomsHook = rooms;" in js
+    # nothing new is kept in the browser: still only the session
+    assert js.count("localStorage.setItem(") == 1 and "sessionStorage" not in js and "document.cookie" not in js
+    # a page a browser still holds from before V46 does not run half of this script
+    assert "if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };" in js
+    import json
+    lock = json.load(open(os.path.join(here, "tests", "lock.json")))
+    for name in ("callWhenFree", "segUnits", "stageFrom", "restore", "loadImage"):      # what the script leans on is held fixed
+        assert name in lock["engine"], name
 
 
 def test_free_use_is_the_servers_to_decide_and_the_page_only_follows():

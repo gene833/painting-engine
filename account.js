@@ -1,12 +1,25 @@
-/* Accounts on the page: who is signed in, saving the room into a project, and the list of a person's projects.
-   It talks only to /api/account/… and reads the room that is open; it changes nothing in the photo, color, floor,
-   furniture, price or matching parts. If accounts are not connected on the server, none of this shows. */
+/* Accounts on the page: who is signed in, the projects a person keeps, and the rooms of the project that is open.
+   A project holds the rooms of one job, up to ten. The room that is open is kept in parts, so it can be opened again
+   exactly as it was without asking the AI for anything. Once a room is in a project it is kept again by itself when it
+   has changed, and before it gives way to another room.
+   It talks only to /api/account/… and, for a room added to a project, asks for the new photo to be read exactly as
+   the first screen does. It changes nothing in the photo, color, floor, furniture, price or matching parts.
+   If accounts are not connected on the server, none of this shows. */
 const Acct = (() => {
-  const KEY = 'hqAccount';
-  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], after = null, gsi = null, saved = null, armed = 0, working = false, free = null;
+  if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };      // a page from before V46 that a browser still holds: accounts wait for its next load
+  const KEY = 'hqAccount', MAX_ROOMS = 10, NAMES = ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Dining room', 'Hallway', 'Office', 'Basement'];
+  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
+  // saved: the room that is open, when it is kept: its project, its room there, the room it is (S.raw), the parts the
+  //        server holds, and what it looked like when it was last kept (see mark).
+  // local: the room that is open, when it is not kept yet: its name, and the project it will join (0: a new one).
+  let saved = null, local = { name: '', into: 0 }, next = null, seen = null, pop = null;
+  let every = 15000, tried = 0;      // a kept room that has changed is kept again by itself, this often at most
   const token = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   const keep = (t) => { try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) { /* private browsing: signed in for this page only */ } };
   let mem = '';      // the session when the browser will not keep it
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const tidy = (p) => { if (!Array.isArray(p.rooms)) p.rooms = []; return p; };      // a project always has its list of rooms, whatever the server sent
+  const idle = async () => { for (let i = 0; i < 900 && working; i++) await sleep(100); };      // one thing at a time: a save that is under way is let finish
 
   async function api(path, body, method) {
     const get = method === 'GET';
@@ -56,10 +69,11 @@ const Acct = (() => {
     $('acctBtn').setAttribute('aria-label', user ? 'My projects, signed in as ' + user.email : 'Sign in');
     for (const row of document.querySelectorAll('.keeprow')) row.hidden = !cfg.ready;
     if (!$('acctPop').hidden) state(user ? ($('acctKind').hidden ? 'mine' : 'kind') : 'in');
+    rooms();
   }
   function state(which) {
     $('acctIn').hidden = which !== 'in'; $('acctKind').hidden = which !== 'kind'; $('acctMine').hidden = which !== 'mine';
-    $('acctTitle').textContent = which === 'in' ? (after ? 'Sign in to save your room' : 'Sign in to HomeQuoter') : which === 'kind' ? 'Is this for your home or your business?' : 'My projects';
+    $('acctTitle').textContent = which === 'in' ? (asked ? asked.title : after ? 'Sign in to save your room' : 'Sign in to HomeQuoter') : which === 'kind' ? 'Is this for your home or your business?' : 'My projects';
     if (which === 'mine') list();
   }
   const when = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -79,34 +93,46 @@ const Acct = (() => {
         try { Object.assign(p, (await api('/projects/' + p.id, { name: text })).project); name.value = p.name; note('mineMsg', ''); } catch (e) { name.value = p.name; note('mineMsg', e.message); }
       };
       name.onkeydown = (e) => { if (e.key === 'Enter') name.blur(); };
-      const s = p.summary || {};
-      sub.textContent = [s.colors, s.range ? money(s.range[0]) + ' to ' + money(s.range[1]) : '', 'Saved ' + when(p.updated), p.room ? '' : 'Picture only'].filter(Boolean).join(' · ');
+      const s = p.summary || {}, its = p.rooms || [], many = its.length > 1, first = its.find((r) => r.whole);
+      sub.textContent = (many ? [its.length + ' rooms', 'Saved ' + when(p.updated)]
+                              : [s.colors, s.range ? money(s.range[0]) + ' to ' + money(s.range[1]) : '', 'Saved ' + when(p.updated), p.room ? '' : 'Picture only']).filter(Boolean).join(' · ');
       const acts = document.createElement('span'), go = document.createElement('button'); acts.className = 'chips';
-      go.type = 'button'; go.className = 'chip main'; go.textContent = 'Open'; go.onclick = () => openSaved(p, go);
+      go.type = 'button'; go.className = 'chip main'; go.textContent = 'Open'; go.onclick = () => enter(p, first, 'list', go);
       del.type = 'button'; del.className = 'chip'; del.textContent = 'Delete';
       del.onclick = async () => {
-        if (armed !== p.id) { armed = p.id; del.textContent = 'Tap again to delete'; setTimeout(() => { if (armed === p.id) { armed = 0; del.textContent = 'Delete'; } }, 4000); return; }
+        if (armed !== p.id) { armed = p.id; del.textContent = many ? 'Tap again to delete all ' + its.length + ' rooms' : 'Tap again to delete'; setTimeout(() => { if (armed === p.id) { armed = 0; del.textContent = 'Delete'; } }, 4000); return; }
         armed = 0;
-        try { await api('/projects/' + p.id + '/delete'); projects = projects.filter((q) => q.id !== p.id); if (saved && saved.id === p.id) saved = null; list(); } catch (e) { note('mineMsg', e.message); }
+        try {
+          await api('/projects/' + p.id + '/delete'); projects = projects.filter((q) => q.id !== p.id);
+          if (saved && saved.id === p.id) saved = null;
+          if (local.into === p.id) local.into = 0;
+          list(); rooms();
+        } catch (e) { note('mineMsg', e.message); }
       };
-      if (p.room) acts.append(go);
-      acts.append(del); body.append(name, sub, acts); row.append(pic, body);
+      body.append(name, sub);
+      if (many) {      // a project with several rooms: each by name, to open that one
+        const line = document.createElement('span'); line.className = 'rooms';
+        for (const r of its) line.append(chip(r.name, r.whole ? '' : 'off', null, r.whole ? 'Open ' + r.name : r.name + ', not saved whole', (e) => (r.whole ? enter(p, r, 'list', e.currentTarget) : note('mineMsg', '“' + r.name + '” was not saved whole, so it cannot be opened.'))));
+        body.append(line);
+      }
+      if (first) acts.append(go);
+      acts.append(del); body.append(acts); row.append(pic, body);
       return row;
     }));
   }
 
   // ---- the pop-up
-  function open(then) {
+  function open(then, words) {
     if (!cfg.ready) return;
-    after = typeof then === 'function' ? then : null;
-    note('acctMsg', ''); $('acctWhy').textContent = 'Keep your rooms and come back to them on any phone or computer.'; $('acctPop').hidden = false; document.documentElement.classList.add('popping'); $('acctBox').scrollTop = 0; $('acctBox').focus({ preventScroll: true });
+    after = typeof then === 'function' ? then : null; asked = after && words ? words : null;
+    note('acctMsg', ''); $('acctWhy').textContent = asked ? asked.why : 'Keep your rooms and come back to them on any phone or computer.'; $('acctPop').hidden = false; document.documentElement.classList.add('popping'); $('acctBox').scrollTop = 0; $('acctBox').focus({ preventScroll: true });
     state(user ? 'mine' : 'in');
     if (!user) showGoogle();
-    else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects; render(); }).catch(() => {});
+    else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects.map(tidy); render(); }).catch(() => {});
   }
   function close() {
     if ($('acctPop').hidden) return;
-    $('acctPop').hidden = true; $('acctKind').hidden = true; after = null; document.documentElement.classList.remove('popping');
+    $('acctPop').hidden = true; $('acctKind').hidden = true; after = null; asked = null; document.documentElement.classList.remove('popping');
   }
   function signedIn() {      // after Google, or after the one question a new account is asked
     const then = after; after = null;
@@ -136,120 +162,407 @@ const Acct = (() => {
     try {
       const d = await api('/google', { credential: reply && reply.credential });
       keep(d.session); if (!token()) mem = d.session;
-      user = d.user; projects = d.projects;
+      user = d.user; projects = d.projects.map(tidy);
       if (d.new) { render(); return state('kind'); }
       signedIn();
     } catch (e) { note('acctMsg', e.message); }
   }
 
+  // ---- which room is open, and where it belongs
+  const kept = () => !!(saved && S.raw && saved.of === S.raw);                       // the room that is open is in a project
+  const proj = (id) => projects.find((p) => p.id === id) || null;
+  const home = () => (kept() ? proj(saved.id) : local.into ? proj(local.into) : null);      // the project the open room is in, or will join
+  function put(project) { projects = [tidy(project)].concat(projects.filter((q) => q.id !== project.id)); }
+
+  // The parts of rooms opened in this visit are held, so going back to one is quick. Three rooms at most: a phone
+  // has only so much memory.
+  const cache = new Map(), recent = [];
+  function hold(rid, name, body) {
+    cache.set(rid + '/' + name, body);
+    const i = recent.indexOf(rid); if (i >= 0) recent.splice(i, 1); recent.push(rid);
+    while (recent.length > 3) letGo(recent[0]);
+  }
+  function letGo(rid) { const i = recent.indexOf(rid); if (i >= 0) recent.splice(i, 1); for (const k of [...cache.keys()]) if (k.startsWith(rid + '/')) cache.delete(k); }
+  async function getPart(rid, name) {
+    if (cache.has(rid + '/' + name)) return cache.get(rid + '/' + name);
+    const d = await api('/rooms/' + rid + '/parts/' + name, null, 'GET'); hold(rid, name, d); return d;
+  }
+  async function putPart(rid, name, body) { await api('/rooms/' + rid + '/parts/' + name, body); hold(rid, name, body); }
+
+  // Everything about the open room that is kept, as one line of text: when it differs from the line at the last save,
+  // the room has changed and is kept again.
+  const sprites = new WeakMap(); let spriteN = 0;
+  const spriteId = (c) => { if (!sprites.has(c)) sprites.set(c, { n: ++spriteN, url: '' }); return sprites.get(c).n; };
+  function mark() {
+    const pic = S.pic;
+    return JSON.stringify([pic.id, V.length, S.paint, S.floorKey, S.floorOpt, Math.round(S.turn * 1000), S.turnSet, S.asked, S.spec, S.staged, S.ans, !!(S.raw && S.raw.empty), pic.emptied, !!S.scan && typeof S.scan === 'object',
+      pic.things.map((t) => [t.copy ? 'c' + (t.source || t).id : t.id, t.ax, t.ay, t.grow, t.flip, t.hidden, t.moved, t.sprite === t.cutout ? 0 : spriteId(t.sprite), t.fit])]);
+  }
+  const unsettled = () => !!S.pic && (S.pic.emptying === 'running' || S.scan === 'running');      // the AI is still drawing the room without its furniture, or reading its size
+  async function settle(say) {
+    if (unsettled() && say) flash(say, 95000);
+    for (let t = 0; t < 90000 && unsettled(); t += 500) await sleep(500);
+  }
+
   // ---- the whole room, kept in parts so it can be opened again exactly as it was without asking the AI for anything:
   //      the photo and each AI picture of the visit with their outlines (as the Versions list holds them), the
-  //      furniture-free picture, and an index: which picture was the room, and the colors and floor waiting on it.
-  //      Furniture that was moved or taken out but not made real is not kept.
+  //      furniture-free picture, and an index: which picture was the room, the colors and floor waiting on it, where
+  //      each piece of furniture was put, and what was answered for its price.
   const dataUrl = async (url) => {
     if (typeof url !== 'string' || !url.startsWith('blob:')) return url;
     const blob = await (await fetch(url)).blob();
     return await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(Error('That picture could not be read')); r.readAsDataURL(blob); });
   };
   const jpeg = (img) => { const c = document.createElement('canvas'); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height; c.getContext('2d').drawImage(img, 0, 0); return c.toDataURL('image/jpeg', 0.9); };
-  async function keepRoom(id) {
-    if (S.sample || !S.raw) return false;                             // the sample room is not theirs to keep
-    for (let i = 0; i < 40 && V.some((v) => !v.only && !v.seg); i++) await new Promise((r) => setTimeout(r, 100));      // a picture that has just become the room is still being packed
-    const kept = saved.parts, list = V.slice(0, 1).concat(V.slice(1).slice(-8)), meta = [], path = '/projects/' + id + '/parts/';
-    for (const v of list) {
-      if (!v.only && !v.seg) continue;
-      if (!v.uid) v.uid = 'p' + Math.random().toString(36).slice(2, 12);
-      if (!kept.has(v.uid)) {
-        await api(path + v.uid, v.only ? { img: jpeg(v.img) } : { seg: Object.assign({}, v.seg, { photo: await dataUrl(v.seg.photo), mask: await dataUrl(v.seg.mask), floor: await dataUrl(v.seg.floor) }) });
-        kept.add(v.uid);
-      }
-      meta.push({ part: v.uid, first: !!v.first, baked: !!v.baked, only: !!v.only, label: v.label || '', spec: v.spec || null, geom: v.geom || null, thumb: v.thumb.toDataURL('image/jpeg', 0.72), on: !v.only && v.id === S.pic.id });
+  const canvasOf = async (url) => { const im = await loadImage(url), c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); return c; };
+  // Furniture that was moved, resized, flipped, turned, copied or taken out and not made real: where each piece is now.
+  function furnished() {
+    const out = { staged: !!S.staged, moved: [], copies: [] };
+    const shape = (c) => { spriteId(c); const s = sprites.get(c); if (!s.url) s.url = c.toDataURL('image/png'); return s.url; };      // a piece seen from its 3D model
+    for (const t of S.pic.things) {
+      const turned = t.sprite !== t.cutout, at = { ax: t.ax, ay: t.ay, grow: t.grow, flip: !!t.flip, hidden: !!t.hidden, fit: t.fit, sprite: turned ? shape(t.sprite) : '' };
+      if (t.copy) out.copies.push(Object.assign(at, { of: (t.source || t).id, ax0: t.ax0, ay0: t.ay0, label: t.label }));
+      else if (t.hidden || t.moved || t.grow !== 1 || t.flip || turned) out.moved.push(Object.assign(at, { id: t.id, moved: !!t.moved }));
     }
-    const empty = S.raw.empty, names = meta.map((m) => m.part).concat(empty ? ['empty'] : []);
-    if (empty && !kept.has('empty')) { await api(path + 'empty', empty); kept.add('empty'); }
-    await api(path + 'index', { v: 1, versions: meta, parts: names, scan: S.scan && typeof S.scan === 'object' ? S.scan : null,
-      state: { paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec } });
-    for (const n of [...kept]) if (!names.includes(n)) kept.delete(n);
+    return out;
+  }
+  // …and the same, put back on a picture that has just been read again: the list of things and where each one is, in
+  // the shape restore() takes. It needs the room without its furniture; without it everything stays where it was read.
+  async function refurnish(pic, f) {
+    const own = pic.things.filter((t) => !t.copy), by = new Map(own.map((t) => [t.id, t])), at = new Map(own.map((t) => [t, [t, t.ax0, t.ay0, 1, false, false, false, t.cutout, 1]])), list = own.slice();
+    if (!f || !pic.empty || !((f.moved || []).length || (f.copies || []).length)) return { list, props: list.map((t) => at.get(t)), staged: false };
+    for (const m of f.moved || []) { const t = by.get(m.id); if (t) at.set(t, [t, m.ax, m.ay, m.grow, !!m.flip, !!m.hidden, !!m.moved, m.sprite ? await canvasOf(m.sprite) : t.cutout, m.fit]); }
+    for (const c of f.copies || []) {
+      const src = by.get(c.of); if (!src) continue;
+      const t = Object.assign({}, src, { id: S.next++, copy: true, source: src, box: src.box.slice(), ax0: c.ax0, ay0: c.ay0, label: c.label });
+      list.push(t); at.set(t, [t, c.ax, c.ay, c.grow, !!c.flip, !!c.hidden, true, c.sprite ? await canvasOf(c.sprite) : src.cutout, c.fit]);
+    }
+    return { list, props: list.map((t) => at.get(t)), staged: !!f.staged };
+  }
+  // The room without its furniture, for an AI picture that is the room, in the shape stageFrom() takes (as pack() does
+  // for a picture's outlines). The first photo's is kept as the server sent it, in the part called empty.
+  function packStage(pic) {
+    const st = pic.empty, n = pic.w * pic.h, c = document.createElement('canvas'), x = c.getContext('2d'); c.width = pic.w; c.height = pic.h;
+    const png = (fill) => { const im = new ImageData(pic.w, pic.h), d = im.data; for (let p = 0, k = 0; p < n; p++, k += 4) { fill(d, k, p); d[k + 3] = 255; } x.putImageData(im, 0, 0); return c.toDataURL('image/png'); };
+    x.putImageData(st.px, 0, 0);
+    return { photo: c.toDataURL('image/jpeg', 0.95), mask: png((d, k, p) => { d[k] = st.ids[p]; d[k + 1] = st.cover[p]; }), mask_format: 2, floor: png((d, k, p) => { d[k] = d[k + 1] = d[k + 2] = st.floor[p] ? 255 : 0; }) };
+  }
+  async function keepRoom() {
+    if (S.sample || !S.raw) return false;                             // the sample room is not theirs to keep
+    const rid = saved.room, parts = saved.parts, pic = S.pic, list = V.slice(0, 1).concat(V.slice(1).slice(-8)), meta = [];
+    const there = (v) => !!v.uid && parts.has(v.uid);                 // the server holds this picture already
+    for (let i = 0; i < 40 && V.some((v) => !v.only && !v.seg && !there(v)); i++) await sleep(100);      // a picture that has just become the room is still being packed
+    for (const v of list) {
+      if (!v.only && !v.seg && !there(v)) continue;                   // never packed. One the server holds stays in the room whether or not it has been fetched again in this visit.
+      if (!v.uid) v.uid = 'p' + Math.random().toString(36).slice(2, 12);
+      if (!there(v)) {
+        await putPart(rid, v.uid, v.only ? { img: jpeg(v.img) } : { seg: Object.assign({}, v.seg, { photo: await dataUrl(v.seg.photo), mask: await dataUrl(v.seg.mask), floor: await dataUrl(v.seg.floor) }) });
+        parts.add(v.uid);
+      }
+      meta.push({ part: v.uid, first: !!v.first, baked: !!v.baked, only: !!v.only, label: v.label || '', spec: v.spec || null, geom: v.geom || null, thumb: v.thumb.toDataURL('image/jpeg', 0.72), on: !v.only && v.id === pic.id });
+    }
+    const empty = S.raw.empty, names = meta.map((m) => m.part).concat(empty ? ['empty'] : []), cur = list.find((v) => !v.only && v.id === pic.id);
+    if (empty && !parts.has('empty')) { await putPart(rid, 'empty', empty); parts.add('empty'); }
+    let stage = '';
+    if (cur && !cur.first && cur.uid && pic.emptied && pic.empty && pic.empty !== pic.room) {      // the room is an AI picture whose furniture can be moved: what is under the furniture is kept with it
+      if (!(parts.has('stage') && saved.stage === cur.uid)) { await putPart(rid, 'stage', packStage(pic)); parts.add('stage'); saved.stage = cur.uid; }
+      stage = cur.uid; names.push('stage');
+    }
+    await putPart(rid, 'index', { v: 1, versions: meta, parts: names, scan: S.scan && typeof S.scan === 'object' ? S.scan : null, stage, things: furnished(),
+      state: { paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec, ans: S.ans } });
+    for (const n of [...parts]) if (!names.includes(n)) parts.delete(n);
     return true;
   }
-  async function openSaved(p, btn) {
-    if (working || S.busy) return;
-    working = true; note('mineMsg', ''); btn.textContent = 'Opening…';
+  // The small picture and the few words the list shows for the room as it is now.
+  function look() {
+    const full = document.createElement('canvas'), small = document.createElement('canvas');
+    full.width = S.pic.w; full.height = S.pic.h; draw(full.getContext('2d'), false);
+    small.width = 480; small.height = Math.round(480 * S.pic.h / S.pic.w); small.getContext('2d').drawImage(full, 0, 0, small.width, small.height);
+    const words = tags().map((g) => g.text).join(' · ').slice(0, 200), p = S.step === 'price' ? priced() : null;
+    return { thumb: small.toDataURL('image/jpeg', 0.8), summary: Object.assign({ rooms: 1 }, words ? { colors: words } : {}, p && p.total[1] ? { range: [Math.round(p.total[0]), Math.round(p.total[1])], trade: tradeOf(p) } : {}) };
+  }
+  // Keep the room that is open: again in its own place; or as one more room of the project it is joining; or as the
+  // first room of a new project. Answers { again, whole, why }: whole, when the room itself is kept and can be opened
+  // again; why, the reason when only its picture could be kept.
+  async function store() {
+    const of = S.raw || S.sample || S.pic, was = mark(), body = look(), again = !!(saved && saved.of === of);
+    let d; tried = Date.now();
     try {
-      const path = '/projects/' + p.id + '/parts/', idx = await api(path + 'index', null, 'GET'), metas = idx.versions || [], m0 = metas.find((m) => m.first) || metas[0];
+      d = again ? await api('/rooms/' + saved.room, body)
+        : local.into ? await api('/projects/' + local.into + '/rooms', Object.assign({ name: local.name }, body))
+        : await api('/projects', Object.assign({ name: 'My project, ' + new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), room: local.name }, body));
+    } catch (e) {
+      if (e.status !== 404 || !(again || local.into)) throw e;
+      if (again) saved = null;                                      // that room or project was deleted since: this one is kept as a new project
+      local.into = 0; return store();
+    }
+    if (!again) saved = { id: d.project.id, room: local.into ? d.room : d.project.rooms[0].id, of, parts: new Set(), stage: '', mark: '' };
+    put(d.project);
+    let whole = false, why = '';
+    try { whole = await keepRoom(); } catch (e) { why = e.message; }
+    if (whole) { const p = proj(saved.id), r = p && p.rooms.find((x) => x.id === saved.room); if (r) r.whole = true; if (p) p.room = true; }
+    if (!why) saved.mark = was;
+    return { again, whole, why };
+  }
+  // Save this room: the button.
+  async function save() {
+    if (!cfg.ready || !S.pic || $('stage').hidden) return;
+    if (!user) return open(save);                                   // sign in first, then come straight back to this
+    await idle(); working = true; flash('Saving…', 20000);
+    try {
+      const r = await store();
+      flash(r.why ? 'Saved as a picture. The room itself could not be kept to open again: ' + r.why : r.again ? 'Saved again. My projects has the newest version.' : 'Saved to My projects.', r.why ? 7000 : 0);
+    } catch (e) {
+      working = false;
+      if (e.status === 401) return open(save);
+      flash(e.message, 7000);
+    }
+    working = false; rooms();
+  }
+  // Without being asked: a room that is in a project, or on its way into one, is kept when it has changed.
+  async function quiet(tell) {
+    if (working) return;
+    working = true;
+    try { const r = await store(); if (r.why && tell) flash('This room could not be kept in the project yet: ' + r.why, 7000); }
+    catch (e) {
+      if (e.status >= 400 && e.status < 500 && e.status !== 401 && !kept()) { local.into = 0; flash('This room could not join the project: ' + e.message, 8000); }      // a room too many, or the project is gone: it stays open as a room of its own
+      else if (tell) flash('This room is not saved yet: ' + e.message, 7000);
+    }
+    working = false; rooms();
+  }
+  const calm = () => !!user && !!S.pic && !!S.raw && !S.busy && !S.drag && !$('stage').hidden && $('acctPop').hidden && $('roomPop').hidden && $('waitSheet').hidden;
+  const due = () => (kept() ? mark() !== saved.mark : !!local.into);
+  setInterval(() => { if (every && !working && calm() && Date.now() - tried >= every && due()) quiet(); }, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && every && !working && calm() && due()) quiet(); });      // the page is put away: what has changed is kept now
+  // Before the kept room that is open gives way to another: what the AI is still doing for it is let finish, so it
+  // comes back whole, and it is kept as it is now.
+  async function leave(say) {
+    if (!kept()) return;
+    await settle(say);
+    if (mark() !== saved.mark) { const r = await store(); if (r.why) throw Error(r.why); }
+  }
+  // Back, on the photo of a kept room: it is saved as it is now, and then left. False if it could not be saved.
+  async function leaveNow() {
+    await idle();
+    if (!kept() || mark() === saved.mark) return true;
+    working = true; flash('Saving…', 20000); let ok = true;
+    try { const r = await store(); if (r.why) throw Error(r.why); note('flashMsg', ''); }
+    catch (e) { ok = false; flash('This room could not be saved just now, so it stays open: ' + e.message, 8000); }
+    working = false;
+    return ok;
+  }
+
+  // ---- open a kept room: from My projects, or from the row of rooms
+  async function enter(p, r, how, btn) {
+    if (S.busy || !r) return false;
+    await idle(); working = true; note('mineMsg', ''); rooms();
+    const was = btn ? btn.textContent : ''; if (btn) btn.textContent = 'Opening…';
+    let ok = false, swapped = false;
+    try {
+      try { await leave('Finishing this room first. About a minute.'); } catch (e) { throw Error('The room you are in could not be saved, so it stays open: ' + e.message); }
+      if (how === 'row') flash('Opening ' + r.name + '…', 20000);
+      const idx = await getPart(r.id, 'index'), metas = idx.versions || [], m0 = metas.find((m) => m.first) || metas[0], has = idx.parts || [];
       if (!m0) throw Error('This room was not saved whole, so it cannot be opened.');
-      const [first, empty] = await Promise.all([api(path + m0.part, null, 'GET'), (idx.parts || []).includes('empty') ? api(path + 'empty', null, 'GET').catch(() => null) : null]);
+      const [first, empty] = await Promise.all([getPart(r.id, m0.part), has.includes('empty') ? getPart(r.id, 'empty').catch(() => null) : null]);
       if ($('acctCode').value.trim()) { $('code').value = $('acctCode').value.trim(); $('code').dataset.typed = '1'; }      // for this visit only, as when a new room is made
       S.photo = first.seg.photo;
       await openRoom(first.seg, false, { empty, scan: idx.scan });
+      swapped = true;
       if (m0.geom) { Object.assign(S.pic, m0.geom); S.turn = S.pic.aim; }
       V[0].uid = m0.part;
       let cur = null;
       for (const m of metas) if (m !== m0) {                           // the other pictures of that visit join the list
         const thumb = thumbOf(await loadImage(m.thumb));
-        const v = m.only ? { id: 0, only: true, first: false, img: await loadImage((await api(path + m.part, null, 'GET')).img), label: m.label, thumb, uid: m.part }
+        const v = m.only ? { id: 0, only: true, first: false, img: await loadImage((await getPart(r.id, m.part)).img), label: m.label, thumb, uid: m.part }
                          : { id: -(V.length + 1), baked: m.baked, first: false, only: false, label: m.label, thumb, seg: null, hold: null, spec: m.spec, geom: m.geom, uid: m.part };
         V.push(v); if (m.on && !m.only) cur = v;
       }
-      saved = { id: p.id, of: S.raw, parts: new Set(idx.parts || []) };
-      const fetchSeg = (v) => api(path + v.uid, null, 'GET').then((d) => { if (V.includes(v)) v.seg = d.seg; });
+      saved = { id: p.id, room: r.id, of: S.raw, parts: new Set(has), stage: idx.stage || '', mark: '' };
+      const fetchSeg = (v) => getPart(r.id, v.uid).then((d) => { if (V.includes(v)) v.seg = d.seg; });
       if (cur) { await fetchSeg(cur); await goVersion(cur, 'That picture'); }      // the picture that was the room when it was saved
       for (const v of V) if (!v.only && !v.first && v !== cur) fetchSeg(v).catch(() => {});      // the rest arrive in the background
-      const st = idx.state || {}, pic = S.pic, things = pic.things.filter((t) => !t.copy);      // and the colors and floor that were waiting on it
-      restore({ pic, list: things, props: things.map((t) => [t, t.ax0, t.ay0, 1, false, false, false, t.cutout, 1]), paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || S.floorOpt,
-                turn: typeof st.turn === 'number' ? st.turn : pic.aim, turnSet: !!st.turnSet, asked: st.asked || [], staged: false, spec: st.spec || S.spec });
+      const st = idx.state || {}, pic = S.pic;
+      if (cur && idx.stage === cur.uid && has.includes('stage')) {      // an AI picture whose furniture could be moved: what is under the furniture comes back with it
+        try { const d = await getPart(r.id, 'stage'); pic.empty = await stageFrom(d.photo, d.mask, true, d.floor, pic.w, pic.h); pic.emptied = true; pic.emptying = 'ready'; } catch (e) { /* it is asked for again on first need, as for a new picture */ }
+      }
+      const f = await refurnish(pic, cur || m0.on ? idx.things : null);      // the furniture where it was put, and the colors and floor that were waiting
+      restore({ pic, list: f.list, props: f.props, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || S.floorOpt,
+                turn: typeof st.turn === 'number' ? st.turn : pic.aim, turnSet: !!st.turnSet, asked: st.asked || [], staged: f.staged, spec: st.spec || S.spec });
+      S.ans = Object.assign({}, st.ans);                                // what was answered for this room's price, so it is not asked again
       S.target = 'walls'; H.length = 0; R.length = 0; renderAll();
-      close(); flash('Opened “' + p.name + '”, as you saved it.');
-    } catch (e) { note('mineMsg', e.message); btn.textContent = 'Open'; }
-    working = false;
+      saved.mark = mark();
+      close(); flash(how === 'row' ? r.name + ' is open, as you left it.' : 'Opened “' + (p.rooms.length > 1 ? r.name : p.name) + '”, as you saved it.');
+      ok = true;
+    } catch (e) {
+      if (swapped) saved = null;      // it opened only in part: it is not kept from here, so what the server holds stays as it is
+      if (how === 'row') flash(e.message, 8000); else note('mineMsg', e.message);
+    }
+    if (btn && btn.isConnected) btn.textContent = was;
+    working = false; rooms();
+    return ok;
   }
 
-  // ---- saving the room that is open
-  async function save() {
-    if (!cfg.ready || !S.pic || $('stage').hidden || working) return;
-    if (!user) return open(save);                                   // sign in first, then come straight back to this
-    const full = document.createElement('canvas'), small = document.createElement('canvas'), of = S.raw || S.sample || S.pic;
-    full.width = S.pic.w; full.height = S.pic.h; draw(full.getContext('2d'), false);
-    small.width = 480; small.height = Math.round(480 * S.pic.h / S.pic.w); small.getContext('2d').drawImage(full, 0, 0, small.width, small.height);
-    const words = tags().map((g) => g.text).join(' · ').slice(0, 200), p = S.step === 'price' ? priced() : null;
-    const body = { thumb: small.toDataURL('image/jpeg', 0.8), summary: Object.assign({ rooms: 1 }, words ? { colors: words } : {}, p && p.total[1] ? { range: [Math.round(p.total[0]), Math.round(p.total[1])], trade: tradeOf(p) } : {}) };
-    working = true; flash('Saving…', 20000);
-    try {
-      const again = saved && saved.of === of;                       // the same room, saved again in this visit: the same project, brought up to date
-      const d = await api(again ? '/projects/' + saved.id : '/projects', again ? body : Object.assign({ name: 'My room, ' + new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) }, body));
-      saved = { id: d.project.id, of, parts: again && saved.parts ? saved.parts : new Set() }; projects = [d.project].concat(projects.filter((q) => q.id !== d.project.id));
-      let whole = false, why = '';
-      try { whole = await keepRoom(saved.id); } catch (e) { why = e.message; }
-      projects[0].room = projects[0].room || whole;
-      flash(why ? 'Saved as a picture. The room itself could not be kept to open again: ' + why : again ? 'Saved again. My projects has the newest version.' : 'Saved to My projects.', why ? 7000 : 0);
-    } catch (e) {
-      working = false;
-      if (e.status === 404 && saved) { saved = null; return save(); }      // that project was deleted since: save it as a new one
-      if (e.status === 401) return open(save);
-      flash(e.message, 7000);
-    }
-    working = false;
+  // ---- the row of rooms: the rooms of the project the open room is in, by name, and the way to add one
+  function chip(text, cls, pressed, label, fn) {
+    const b = document.createElement('button'), t = document.createElement('span'); b.type = 'button'; b.className = 'roomchip' + (cls ? ' ' + cls : ''); t.textContent = text; b.append(t);
+    if (pressed !== null) b.setAttribute('aria-pressed', String(pressed));
+    if (pressed) { const i = document.createElement('i'); i.textContent = '···'; i.setAttribute('aria-hidden', 'true'); b.append(i); }      // the room that is open: a tap renames or removes it
+    if (label) b.setAttribute('aria-label', label);
+    b.onclick = fn;
+    return b;
   }
+  function rooms() {
+    if (S.raw !== seen) { seen = S.raw; if (!kept()) local = next || { name: '', into: 0 }; next = null; }      // another room is open now
+    const on = cfg.ready && !!S.pic && !!S.raw && !S.sample && !$('stage').hidden && S.step === 'design';
+    const wide = !narrow.matches, host = $(wide ? 'roomTabs' : 'roomRow'), other = $(wide ? 'roomRow' : 'roomTabs');
+    if (!other.hidden || other.children.length) { other.hidden = true; other.replaceChildren(); other.dataset.sig = ''; }
+    host.hidden = !on;
+    if (!on) { host.replaceChildren(); host.dataset.sig = ''; return; }
+    const p = home(), its = p ? p.rooms : [], here = kept() ? saved.room : 0, stuck = S.busy || working, mine = here ? '' : local.name || 'Room ' + (its.length + 1);
+    const sig = JSON.stringify([here, mine, stuck, its.map((r) => [r.id, r.name, r.whole])]);
+    if (host.dataset.sig === sig) return;
+    const left = host.scrollLeft; host.dataset.sig = sig;
+    const chips = its.map((r) => (r.id === here ? chip(r.name, '', true, r.name + ', the room that is open. Rename or remove it.', () => editRoom(p, r))
+      : chip(r.name, r.whole ? '' : 'off', false, r.whole ? 'Open ' + r.name : r.name + ', not saved whole', () => (r.whole ? enter(p, r, 'row') : editRoom(p, r)))));
+    if (!here) chips.push(chip(mine, '', true, mine + ', the room that is open. Rename it.', () => editRoom(null, null)));
+    if (chips.length < MAX_ROOMS) chips.push(chip('+ Add a room', 'add', null, '', addRoom));
+    for (const b of chips) b.disabled = stuck;
+    host.replaceChildren(...chips); host.scrollLeft = left;
+    const cur = host.querySelector('[aria-pressed=true]');
+    if (cur) { const a = cur.getBoundingClientRect(), b = host.getBoundingClientRect(); if (a.right > b.right - 12 || a.left < b.left) host.scrollLeft += a.left - b.left - 24; }      // the room that is open is in sight
+  }
+
+  // ---- the pop-up for a room: add one, or rename or remove one
+  function showRoom(title, why) {
+    note('roomMsg', ''); $('roomTitle').textContent = title; $('roomWhy').textContent = why; $('roomWhy').hidden = !why;
+    $('roomPop').hidden = false; document.documentElement.classList.add('popping'); $('roomBox').scrollTop = 0; $('roomBox').focus({ preventScroll: true });
+  }
+  function closeRoom() {
+    if ($('roomPop').hidden) return;
+    $('roomPop').hidden = true; pop = null; armed = 0; document.documentElement.classList.remove('popping');
+  }
+  const typedName = () => $('roomName').value.replace(/\s+/g, ' ').trim().slice(0, 60);
+  function nameChips(taken) {      // common names, one tap each; a name the project already has gets a number
+    $('roomNames').replaceChildren(...NAMES.map((n) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = n;
+      b.onclick = () => { let name = n; for (let i = 2; taken.includes(name.toLowerCase()); i++) name = n + ' ' + i; $('roomName').value = name; note('roomMsg', ''); };
+      return b;
+    }));
+  }
+  const gate = () => { $('roomGo').disabled = !(pop && pop.mode === 'add' && pop.photo && $('roomConsent').checked && (FREE_USE || $('code').value.trim().length >= 24)) || S.busy || working; };
+  function editRoom(p, r) {
+    if (S.busy || working) return;
+    const its = p ? p.rooms : [], name = r ? r.name : local.name || 'Room ' + ((home() ? home().rooms.length : 0) + 1), here = !r || (kept() && saved.room === r.id);
+    pop = { mode: 'edit', p, r };
+    $('roomAdd').hidden = true; $('roomEdit').hidden = false; $('roomName').value = name; $('roomName').placeholder = name;
+    nameChips(its.filter((x) => x !== r).map((x) => x.name.toLowerCase()));
+    $('roomRemove').hidden = !(r && its.length > 1); $('roomRemove').textContent = 'Remove this room';
+    showRoom(here ? 'This room' : r.name, r && !r.whole && !here ? 'This room was not saved whole, so it cannot be opened. You can remove it.' : '');
+  }
+  async function addRoom() {
+    if (!cfg.ready || !S.pic || !S.raw || S.sample || S.busy || working) return;
+    if (!user) return open(addRoom, { title: 'Sign in to add a room', why: 'More rooms in one project come with a free account. The room you are in comes with you.' });
+    const p = home(), count = p ? p.rooms.length + (kept() ? 0 : 1) : 1;
+    if (count >= MAX_ROOMS) return flash('A project holds up to ' + MAX_ROOMS + ' rooms. Start a new project for more.', 7000);
+    if (free && free.on) {      // free use: a room added is a room opened, so say now if there are none left
+      const f = await allowance();
+      if (f && f.who === 'account' && f.rooms[0] >= f.rooms[1]) return flash('You have used your ' + f.rooms[1] + ' free room' + (f.rooms[1] === 1 ? '' : 's') + '. More rooms are coming soon as a paid pack. The rooms you have opened still work.', 9000);
+    }
+    pop = { mode: 'add', photo: '' };
+    $('roomAdd').hidden = false; $('roomEdit').hidden = true; $('roomName').value = ''; $('roomName').placeholder = 'Room ' + (count + 1);
+    nameChips((p ? p.rooms.map((x) => x.name.toLowerCase()) : []).concat(kept() ? [] : [(local.name || '').toLowerCase()]));
+    $('roomThumb').hidden = true; $('roomPick').textContent = 'Take or choose a photo';
+    $('roomConsent').checked = $('consent').checked;
+    $('roomCodeField').hidden = FREE_USE || $('code').value.trim().length >= 24; $('roomCode').value = '';
+    gate();
+    showRoom('Add a room', 'Give the next room a name and a photo. It joins this project, and the room you are in stays as it is.');
+  }
+  $('roomClose').onclick = closeRoom;
+  $('roomPop').onclick = (e) => { if (e.target === $('roomPop')) closeRoom(); };
+  $('roomPick').onclick = () => $('roomFile').click();
+  $('roomFile').onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file || !pop || pop.mode !== 'add') return;
+    try { pop.photo = await photoOf(file); $('roomThumb').src = pop.photo; $('roomThumb').hidden = false; $('roomPick').textContent = 'Choose another photo'; note('roomMsg', ''); }
+    catch (err) { note('roomMsg', err.message); }
+    gate();
+  };
+  $('roomConsent').onchange = () => { $('consent').checked = $('roomConsent').checked; ready(); gate(); };      // the same yes as on the first screen
+  $('roomCode').oninput = () => { $('code').value = $('roomCode').value.trim(); $('code').dataset.typed = $('code').value ? '1' : ''; ready(); gate(); };      // for this visit only, as on the first screen
+  $('roomName').onkeydown = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); if (pop && pop.mode === 'edit') $('roomSave').click(); else $('roomName').blur(); };
+  // Add a room: the room being left is kept whole first, then the new photo is read as on the first screen, and the
+  // new room opens and joins the project.
+  $('roomGo').onclick = async () => {
+    if (!pop || pop.mode !== 'add' || !pop.photo || $('roomGo').disabled || S.busy || working) return;
+    const photo = pop.photo, name = typedName(), help = $('waitSheet').querySelector('.help'), helpWas = help.textContent;
+    working = true; S.busy = true; $('roomPop').hidden = true; document.documentElement.classList.remove('popping');
+    ready(); waiting(true); $('waitPhoto').src = photo; rooms();
+    let failed = null;
+    try {
+      if (unsettled()) help.textContent = 'Finishing the room you were in, then finding the walls, trim, floor and furniture in this one. A minute or two.';
+      await settle();
+      if (!kept() || mark() !== saved.mark) { const r = await store(); if (r.why) throw Error('The room you are in could not be saved, so another cannot be added yet: ' + r.why); }
+      const pid = saved.id, seg = await callWhenFree('segment', { photo });
+      log('Found walls, floor and things', seg._seconds, segUnits(seg));
+      $('waitBar').style.width = '100%';
+      next = { name, into: pid }; S.photo = photo;
+      await openRoom(seg, false);
+    } catch (e) { failed = e; next = null; }
+    help.textContent = helpWas; S.busy = false; working = false; waiting(false); ready();
+    if (failed) {      // the pop-up comes back with the photo still chosen and the reason in words
+      renderAll(); pop = { mode: 'add', photo }; $('roomName').value = name; gate(); showRoom('Add a room', ''); return note('roomMsg', failed.message);
+    }
+    pop = null;
+    await quiet(true);      // the new room joins the project now; its furniture-free picture and its size follow when they are in
+  };
+  $('roomSave').onclick = async () => {
+    if (!pop || pop.mode !== 'edit') return;
+    const name = typedName(), r = pop.r;
+    if (!name) return note('roomMsg', 'Type a name for the room.');
+    if (!r) { local.name = name; closeRoom(); return rooms(); }
+    try { put((await api('/rooms/' + r.id, { name })).project); closeRoom(); rooms(); }
+    catch (e) { note('roomMsg', e.message); }
+  };
+  $('roomRemove').onclick = async () => {
+    if (!pop || !pop.r || working) return;
+    const r = pop.r, b = $('roomRemove');
+    if (armed !== 'r' + r.id) { armed = 'r' + r.id; b.textContent = 'Tap again to remove ' + r.name; setTimeout(() => { if (armed === 'r' + r.id) { armed = 0; b.textContent = 'Remove this room'; } }, 4000); return; }
+    armed = 0;
+    try {
+      const d = await api('/rooms/' + r.id + '/delete'), here = kept() && saved.room === r.id;
+      put(d.project); letGo(r.id); closeRoom();
+      if (!here) { rooms(); return flash(r.name + ' is removed from this project.'); }
+      saved = null;                                                   // the room that was open is gone: the project's first room opens in its place
+      const to = d.project.rooms.find((x) => x.whole);
+      if (!to || !(await enter(d.project, to, 'row'))) { showSetup(true); scrollTo(0, 0); }
+    } catch (e) { note('roomMsg', e.message); }
+  };
 
   // ---- wiring
+  roomsHook = rooms;
+  for (const id of ['roomTabs', 'roomRow']) $(id).addEventListener('wheel', (e) => {      // with a mouse: the wheel moves along a row of names that is longer than its place
+    const host = $(id); if (host.scrollWidth <= host.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    host.scrollLeft += e.deltaY; e.preventDefault();
+  }, { passive: false });
   $('acctBtn').onclick = () => open();
   $('acctClose').onclick = close;
   $('acctPop').onclick = (e) => { if (e.target === $('acctPop')) close(); };
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') { close(); closeRoom(); } });
   for (const b of document.querySelectorAll('.saveroom')) b.onclick = save;
   for (const b of document.querySelectorAll('.myprojects')) b.onclick = () => open();
   for (const b of document.querySelectorAll('#acctKind [data-kind]')) b.onclick = async () => {
     try { user = (await api('/me', { kind: b.dataset.kind })).user; } catch (e) { /* it stays a home account; the question can be asked again later */ }
     $('acctKind').hidden = true; signedIn();
   };
+  const gone = () => { keep(''); mem = ''; user = null; projects = []; saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; close(); render(); };
   $('signOut').onclick = async () => {
     try { await api('/signout'); } catch (e) { /* signed out on this device either way */ }
-    keep(''); mem = ''; user = null; projects = []; saved = null; close(); render(); flash('Signed out.');
+    gone(); flash('Signed out.');
   };
   $('acctDelete').onclick = () => { $('delForm').hidden = !$('delForm').hidden; $('delEmail').value = ''; note('mineMsg', ''); if (!$('delForm').hidden) $('delEmail').focus(); };
   $('delForm').onsubmit = async (e) => {
     e.preventDefault();
-    try { await api('/delete', { confirm: $('delEmail').value }); keep(''); mem = ''; user = null; projects = []; saved = null; close(); render(); flash('Your account and everything saved in it are deleted.', 7000); }
+    try { await api('/delete', { confirm: $('delEmail').value }); gone(); flash('Your account and everything saved in it are deleted.', 7000); }
     catch (err) { note('mineMsg', err.message); }
   };
 
@@ -258,8 +571,9 @@ const Acct = (() => {
     try { cfg = await api('/config', null, 'GET'); } catch (e) { return; }
     await allowance();
     render();
-    if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects; } catch (e) { /* not signed in any more */ } render(); }
+    if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects.map(tidy); } catch (e) { /* not signed in any more */ } render(); }
   })();
 
-  return { open, close, save, withGoogle, allowance, get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get ready() { return cfg.ready; } };
+  return { open, close, save, withGoogle, allowance, kept, leave: leaveNow, rooms, get every() { return every; }, set every(ms) { every = ms; },
+           get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get ready() { return cfg.ready; } };
 })();

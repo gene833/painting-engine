@@ -1,4 +1,4 @@
-"""Checks for accounts: signing in with Google or an emailed code, sessions, and the projects a person keeps.
+"""Checks for accounts: signing in with Google or an emailed code, sessions, and the projects and rooms a person keeps.
 On a throwaway database, with Google and the email service stood in for."""
 import base64, datetime, io, os, sys, time
 import numpy as np
@@ -151,13 +151,14 @@ def test_projects_are_kept_changed_and_deleted_and_only_by_their_owner(c):
     assert c.post("/api/account/projects", json={"name": "Bad", "thumb": "data:image/jpeg;base64,AAAA"}, headers=dana).status_code == 422
     assert c.post("/api/account/projects", json={"name": "Bad", "thumb": "https://example.com/x.jpg"}, headers=dana).status_code == 422
     second = c.post("/api/account/projects", json={"name": "Shore condo"}, headers=dana).get_json()["project"]
-    assert second["thumb"] == "" and second["summary"] == {} and second["room"] is False
+    assert second["thumb"] == "" and second["summary"] == {"rooms": 1} and second["room"] is False
+    assert [(r["name"], r["whole"], r["summary"]) for r in second["rooms"]] == [("Room 1", False, {})] and p["rooms"][0]["summary"]["colors"] == "Sage walls"      # a project starts with one room
     assert [q["name"] for q in c.get("/api/account/me", headers=dana).get_json()["projects"]] == ["Shore condo", "Maple Street house"]      # the newest first
     assert c.get("/api/account/me", headers=eve).get_json()["projects"] == []
     for path, body in (("/api/account/projects/%d" % p["id"], {"name": "Mine now"}), ("/api/account/projects/%d/delete" % p["id"], {})):
         assert c.post(path, json=body, headers=eve).status_code == 404                           # someone else's project is "not found", the same as none
     r = c.post("/api/account/projects/%d" % p["id"], json={"name": "Maple Street", "summary": {"colors": "Navy walls"}}, headers=dana).get_json()["project"]
-    assert r["name"] == "Maple Street" and r["summary"] == {"colors": "Navy walls"} and r["thumb"] == p["thumb"]
+    assert r["name"] == "Maple Street" and r["summary"] == {"colors": "Navy walls", "rooms": 1} and r["thumb"] == p["thumb"] and r["rooms"][0]["summary"] == {"colors": "Navy walls"}
     assert [q["name"] for q in c.get("/api/account/me", headers=dana).get_json()["projects"]][0] == "Maple Street"                           # a change brings it to the top
     assert c.post("/api/account/projects/%d/delete" % second["id"], headers=dana).get_json() == {"deleted": True}
     assert c.post("/api/account/projects/%d/delete" % second["id"], headers=dana).status_code == 404
@@ -186,7 +187,7 @@ def test_the_accounts_tables_join_a_database_that_was_made_before_them(tmp_path,
     assert "users" not in sa.inspect(old).get_table_names()
     monkeypatch.setenv("DATABASE_URL", url); M._engine = None
     try:
-        assert {"users", "sessions", "login_codes", "projects", "project_parts", "painters", "jobs"} <= set(sa.inspect(M.engine()).get_table_names())
+        assert {"users", "sessions", "login_codes", "projects", "project_parts", "rooms", "room_parts", "painters", "jobs"} <= set(sa.inspect(M.engine()).get_table_names())
     finally:
         M._engine = None
 
@@ -227,19 +228,20 @@ def test_an_email_goes_through_the_email_service_or_is_refused(monkeypatch):
 
 def test_a_saved_room_is_kept_in_parts_and_given_back_only_to_its_owner(c, monkeypatch):
     dana, _ = google(c, "dana@example.com"); eve, _ = google(c, "eve@example.com")
-    pid = c.post("/api/account/projects", json={"name": "Maple Street"}, headers=dana).get_json()["project"]["id"]
-    path = "/api/account/projects/%d/parts/" % pid
+    made = c.post("/api/account/projects", json={"name": "Maple Street"}, headers=dana).get_json()["project"]
+    pid, rid = made["id"], made["rooms"][0]["id"]
+    path = "/api/account/rooms/%d/parts/" % rid
     photo = {"seg": {"photo": picture((640, 480)), "objects": [{"id": 1, "kind": "furniture"}], "mask_format": 2}}
     assert c.post(path + "p0", json=photo, headers=dana).get_json()["saved"] is True
     assert c.post(path + "empty", json={"photo": picture((640, 480))}, headers=dana).status_code == 200 and c.post(path + "pold", json={"seg": {"photo": "x"}}, headers=dana).status_code == 200
     assert c.get("/api/account/me", headers=dana).get_json()["projects"][0]["room"] is False               # not a whole room until its index is there
     index = {"v": 1, "versions": [{"part": "p0", "first": True}], "state": {"paint": {"walls": "#B9C4A7"}, "floorKey": "natural"}, "scan": None, "parts": ["p0", "empty"]}
     assert c.post(path + "index", json=index, headers=dana).status_code == 200
-    assert c.get("/api/account/me", headers=dana).get_json()["projects"][0]["room"] is True
+    assert c.get("/api/account/me", headers=dana).get_json()["projects"][0]["room"] is True and c.get("/api/account/me", headers=dana).get_json()["projects"][0]["rooms"][0]["whole"] is True
     assert c.get(path + "index", headers=dana).get_json() == index and c.get(path + "p0", headers=dana).get_json() == photo      # given back exactly as sent
     assert c.get(path + "pold", headers=dana).status_code == 404                                           # the index named the parts of the room: the rest were let go
     with M.engine().connect() as conn:
-        rows = {r.name: r for r in conn.execute(sa.select(AC.parts))}
+        rows = {r.name: r for r in conn.execute(sa.select(AC.room_parts))}
     assert set(rows) == {"p0", "empty", "index"} and rows["p0"].data[:2] == b"\x1f\x8b" and rows["p0"].size == len(rows["p0"].data)      # kept squeezed
     # a part is replaced by saving it again; names are plain; what is sent must be an object
     assert c.post(path + "p0", json={"seg": {"photo": "again"}}, headers=dana).status_code == 200 and c.get(path + "p0", headers=dana).get_json() == {"seg": {"photo": "again"}}
@@ -259,12 +261,116 @@ def test_a_saved_room_is_kept_in_parts_and_given_back_only_to_its_owner(c, monke
     r = c.post(path + "q1", json={"big": "y" * 4000 + os.urandom(3000).hex()}, headers=dana)
     assert r.status_code == 422 and "saved rooms are full" in r.get_json()["error"]
     # deleting the project, or the account, takes the parts with it
-    other = c.post("/api/account/projects", json={"name": "Shore condo"}, headers=dana).get_json()["project"]["id"]
+    other = c.post("/api/account/projects", json={"name": "Shore condo"}, headers=dana).get_json()["project"]["rooms"][0]["id"]
     monkeypatch.setattr(AC, "MAX_KEPT", 150 * 1024 * 1024)
-    assert c.post("/api/account/projects/%d/parts/index" % other, json={"v": 1}, headers=dana).status_code == 200
+    assert c.post("/api/account/rooms/%d/parts/index" % other, json={"v": 1}, headers=dana).status_code == 200
     assert c.post("/api/account/projects/%d/delete" % pid, headers=dana).get_json() == {"deleted": True} and c.get(path + "index", headers=dana).status_code == 404
     with M.engine().connect() as conn:
-        assert [r.project_id for r in conn.execute(sa.select(AC.parts))] == [other]
+        assert [r.room_id for r in conn.execute(sa.select(AC.room_parts))] == [other] and [r.id for r in conn.execute(sa.select(AC.rooms))] == [other]
     assert c.post("/api/account/delete", json={"confirm": "dana@example.com"}, headers=dana).get_json() == {"deleted": True}
     with M.engine().connect() as conn:
-        assert conn.execute(sa.select(sa.func.count()).select_from(AC.parts)).scalar() == 0 and conn.execute(sa.select(sa.func.count()).select_from(AC.projects)).scalar() == 0
+        assert [conn.execute(sa.select(sa.func.count()).select_from(t)).scalar() for t in (AC.room_parts, AC.rooms, AC.parts, AC.projects)] == [0, 0, 0, 0]
+
+
+def test_a_project_holds_up_to_ten_rooms_each_kept_on_its_own(c, monkeypatch):
+    dana, _ = google(c, "dana@example.com"); eve, _ = google(c, "eve@example.com")
+    p = c.post("/api/account/projects", json={"name": "Maple Street", "room": "  Living   room ", "thumb": picture(), "summary": {"colors": "Sage walls"}}, headers=dana).get_json()["project"]
+    pid, living = p["id"], p["rooms"][0]["id"]
+    assert [r["name"] for r in p["rooms"]] == ["Living room"] and p["summary"] == {"colors": "Sage walls", "rooms": 1}
+    # one more room goes after the ones that are there; with no name it is numbered
+    r = c.post("/api/account/projects/%d/rooms" % pid, json={"name": "Bedroom", "summary": {"colors": "Navy walls", "range": [900, 1500]}, "thumb": picture((800, 600), "PNG")}, headers=dana)
+    bed, q = r.get_json()["room"], r.get_json()["project"]
+    assert r.status_code == 201 and [(x["id"], x["name"]) for x in q["rooms"]] == [(living, "Living room"), (bed, "Bedroom")] and q["rooms"][1]["summary"] == {"colors": "Navy walls", "range": [900, 1500]}
+    assert q["summary"] == {"colors": "Sage walls", "rooms": 2} and q["thumb"] == p["thumb"]                 # the project's picture and look stay its first room's
+    third = c.post("/api/account/projects/%d/rooms" % pid, json={}, headers=dana).get_json()
+    assert [x["name"] for x in third["project"]["rooms"]] == ["Living room", "Bedroom", "Room 3"]
+    assert c.post("/api/account/projects/%d/rooms" % pid, json={"name": "x" * 61}, headers=dana).status_code == 422
+    # each room keeps its own parts under the same names
+    for rid, color in ((living, "#B9C4A7"), (bed, "#2F4058")):
+        assert c.post("/api/account/rooms/%d/parts/p0" % rid, json={"seg": {"photo": color}}, headers=dana).status_code == 200
+        assert c.post("/api/account/rooms/%d/parts/index" % rid, json={"v": 1, "parts": ["p0"], "state": {"paint": {"walls": color}}}, headers=dana).status_code == 200
+    assert c.get("/api/account/rooms/%d/parts/index" % living, headers=dana).get_json()["state"] == {"paint": {"walls": "#B9C4A7"}}
+    assert c.get("/api/account/rooms/%d/parts/p0" % bed, headers=dana).get_json() == {"seg": {"photo": "#2F4058"}}
+    rooms = c.get("/api/account/me", headers=dana).get_json()["projects"][0]["rooms"]
+    assert [(x["name"], x["whole"]) for x in rooms] == [("Living room", True), ("Bedroom", True), ("Room 3", False)]
+    # a room is renamed, and its look and picture brought up to date; the first room's are the project's
+    r = c.post("/api/account/rooms/%d" % bed, json={"name": "Main bedroom"}, headers=dana).get_json()
+    assert r["room"] == bed and [x["name"] for x in r["project"]["rooms"]] == ["Living room", "Main bedroom", "Room 3"] and r["project"]["rooms"][1]["summary"] == {"colors": "Navy walls", "range": [900, 1500]}
+    assert c.post("/api/account/rooms/%d" % bed, json={"name": " "}, headers=dana).status_code == 422
+    r = c.post("/api/account/rooms/%d" % living, json={"summary": {"colors": "Clay walls"}, "thumb": picture((640, 640))}, headers=dana).get_json()["project"]
+    assert r["summary"] == {"colors": "Clay walls", "rooms": 3} and r["thumb"] != p["thumb"] and r["name"] == "Maple Street"
+    # someone else, or no one, finds nothing there
+    for h in (eve, {}):
+        for path, body in (("/api/account/projects/%d/rooms" % pid, {"name": "Den"}), ("/api/account/rooms/%d" % bed, {"name": "Mine"}), ("/api/account/rooms/%d/delete" % bed, {}), ("/api/account/rooms/%d/parts/p0" % bed, {"a": 1})):
+            assert c.post(path, json=body, headers=h).status_code in (401, 404), path
+        assert c.get("/api/account/rooms/%d/parts/index" % bed, headers=h).status_code in (401, 404)
+    # a room is taken out with its parts; the first room going makes the next one the project's picture; the last room stays
+    r = c.post("/api/account/rooms/%d/delete" % living, headers=dana).get_json()
+    assert r["deleted"] is True and [x["name"] for x in r["project"]["rooms"]] == ["Main bedroom", "Room 3"] and r["project"]["summary"] == {"colors": "Navy walls", "range": [900, 1500], "rooms": 2}
+    assert c.get("/api/account/rooms/%d/parts/index" % living, headers=dana).status_code == 404 and c.get("/api/account/rooms/%d/parts/index" % bed, headers=dana).status_code == 200
+    with M.engine().connect() as conn:
+        assert {row.room_id for row in conn.execute(sa.select(AC.room_parts))} == {bed}
+    assert c.post("/api/account/rooms/%d/delete" % third["room"], headers=dana).status_code == 200
+    r = c.post("/api/account/rooms/%d/delete" % bed, headers=dana)
+    assert r.status_code == 422 and "only room" in r.get_json()["error"]
+    # a room added after one was removed still goes last, and ten is the most
+    names = [c.post("/api/account/projects/%d/rooms" % pid, json={"name": "Room %s" % ch}, headers=dana).status_code for ch in "abcdefghi"]
+    assert names == [201] * 9 and [x["name"] for x in c.get("/api/account/me", headers=dana).get_json()["projects"][0]["rooms"]] == ["Main bedroom"] + ["Room %s" % ch for ch in "abcdefghi"]
+    r = c.post("/api/account/projects/%d/rooms" % pid, json={"name": "One too many"}, headers=dana)
+    assert r.status_code == 422 and "up to 10 rooms" in r.get_json()["error"]
+    # what an account may keep is counted over all its rooms together
+    with M.engine().connect() as conn:
+        kept = conn.execute(sa.select(sa.func.sum(AC.room_parts.c.size))).scalar()
+    monkeypatch.setattr(AC, "MAX_KEPT", kept + 100)
+    other = c.get("/api/account/me", headers=dana).get_json()["projects"][0]["rooms"][1]["id"]
+    r = c.post("/api/account/rooms/%d/parts/p0" % other, json={"big": os.urandom(3000).hex()}, headers=dana)
+    assert r.status_code == 422 and "saved rooms are full" in r.get_json()["error"]
+
+
+def test_a_project_saved_before_rooms_is_given_its_room_and_keeps_everything(c):
+    dana, _ = google(c, "dana@example.com"); eve, _ = google(c, "eve@example.com")
+    t = M.now() - datetime.timedelta(days=2)
+    index = {"v": 1, "versions": [{"part": "p0", "first": True}], "parts": ["p0", "empty"], "state": {"paint": {"walls": "#B9C4A7"}}}
+    with M.engine().begin() as conn:      # as V45 left it: the project holds the room's parts itself, and there are no rooms
+        uid = {u.email: u.id for u in conn.execute(sa.select(AC.users))}
+        thumb = AC.clean_thumb(picture())
+        old = conn.execute(AC.projects.insert().values(user_id=uid["dana@example.com"], name="My room, Dec 26", created_at=t, updated_at=t, summary={"colors": "Sage walls", "rooms": 1}, thumb=thumb)).inserted_primary_key[0]
+        bare = conn.execute(AC.projects.insert().values(user_id=uid["dana@example.com"], name="Picture only", created_at=t, updated_at=t - datetime.timedelta(hours=1), summary={}, thumb=None)).inserted_primary_key[0]
+        hers = conn.execute(AC.projects.insert().values(user_id=uid["eve@example.com"], name="Eve's", created_at=t, updated_at=t, summary={}, thumb=None)).inserted_primary_key[0]
+        for name, body in (("index", index), ("p0", {"seg": {"photo": "the photo"}}), ("empty", {"photo": "bare"})):
+            data = AC.gzip.compress(AC.json.dumps(body).encode())
+            conn.execute(AC.parts.insert().values(project_id=old, name=name, data=data, size=len(data), updated_at=t))
+    ps = c.get("/api/account/me", headers=dana).get_json()["projects"]
+    assert [(p["name"], p["room"], [(r["name"], r["whole"]) for r in p["rooms"]]) for p in ps] == [("My room, Dec 26", True, [("Room 1", True)]), ("Picture only", False, [("Room 1", False)])]
+    assert ps[0]["summary"] == {"colors": "Sage walls", "rooms": 1} and ps[0]["rooms"][0]["summary"] == {"colors": "Sage walls", "rooms": 1} and ps[0]["thumb"].startswith("data:image/jpeg") and ps[0]["updated"] == M.stamp(t)
+    rid = ps[0]["rooms"][0]["id"]
+    assert c.get("/api/account/rooms/%d/parts/index" % rid, headers=dana).get_json() == index and c.get("/api/account/rooms/%d/parts/p0" % rid, headers=dana).get_json() == {"seg": {"photo": "the photo"}}
+    with M.engine().connect() as conn:      # moved, not copied; someone else's project waits for its own owner
+        assert [r.project_id for r in conn.execute(sa.select(AC.parts))] == [] and sorted(r.name for r in conn.execute(sa.select(AC.room_parts))) == ["empty", "index", "p0"]
+        assert [r.project_id for r in conn.execute(sa.select(AC.rooms).order_by(AC.rooms.c.id))] == [old, bare]
+    assert c.get("/api/account/me", headers=dana).get_json()["projects"] == ps                    # coming back again changes nothing
+    with M.engine().connect() as conn:
+        assert conn.execute(sa.select(sa.func.count()).select_from(AC.rooms)).scalar() == 2
+    assert [len(p["rooms"]) for p in c.get("/api/account/me", headers=eve).get_json()["projects"]] == [1]
+    # it also happens when the first thing asked for is the room itself, by its old address
+    with M.engine().begin() as conn:
+        late = conn.execute(AC.projects.insert().values(user_id=uid["dana@example.com"], name="Older still", created_at=t, updated_at=t, summary={}, thumb=None)).inserted_primary_key[0]
+        data = AC.gzip.compress(b'{"v":1}')
+        conn.execute(AC.parts.insert().values(project_id=late, name="index", data=data, size=len(data), updated_at=t))
+    assert c.get("/api/account/projects/%d/parts/index" % late, headers=dana).get_json() == {"v": 1}
+
+
+def test_a_page_from_before_rooms_still_saves_and_opens_its_room(c):
+    """The page and the server go live a few minutes apart, and a browser may hold the older page for a while: the
+    addresses that page uses for a project's parts mean the project's first room."""
+    dana, _ = google(c, "dana@example.com")
+    p = c.post("/api/account/projects", json={"name": "My room, Dec 27", "thumb": picture(), "summary": {"rooms": 1, "colors": "Sage walls"}}, headers=dana).get_json()["project"]
+    old = "/api/account/projects/%d/parts/" % p["id"]
+    assert c.post(old + "p0", json={"seg": {"photo": "x"}}, headers=dana).get_json()["saved"] is True and c.post(old + "index", json={"v": 1, "parts": ["p0"]}, headers=dana).status_code == 200
+    q = c.get("/api/account/me", headers=dana).get_json()["projects"][0]
+    assert q["room"] is True and q["rooms"][0]["whole"] is True
+    assert c.get(old + "index", headers=dana).get_json() == c.get("/api/account/rooms/%d/parts/index" % q["rooms"][0]["id"], headers=dana).get_json() == {"v": 1, "parts": ["p0"]}
+    c.post("/api/account/projects/%d/rooms" % p["id"], json={"name": "Bedroom"}, headers=dana)
+    assert c.get(old + "p0", headers=dana).get_json() == {"seg": {"photo": "x"}}                     # still the first room, with a second one there
+    r = c.post("/api/account/projects/%d" % p["id"], json={"summary": {"rooms": 1, "colors": "Navy walls"}, "thumb": picture((640, 640))}, headers=dana).get_json()["project"]
+    assert r["rooms"][0]["summary"]["colors"] == "Navy walls" and r["summary"] == {"colors": "Navy walls", "rooms": 2} and r["thumb"] != p["thumb"]

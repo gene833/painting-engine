@@ -344,6 +344,29 @@ html.popping{overflow:hidden}
 .proj small{font-size:13px;line-height:1.35;color:var(--muted)}
 .proj .chip{min-height:32px;padding:3px 12px;font-size:13px}
 .filmkeep{margin-left:auto;flex:none}
+/* the rooms of one project, by name: on a phone the first line of the panel, on a wide screen in the top bar. The room
+   that is open is the dark one; a tap on another opens it, and the last one adds a room. */
+.roomrow,.roomtabs{display:flex;align-items:center;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}      /* more names than fit: the row scrolls, and fades where it goes on */
+.roomrow::-webkit-scrollbar,.roomtabs::-webkit-scrollbar{display:none}
+.roomrow{margin:0 -20px;padding:2px 20px 6px}
+main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while furniture is picked on a phone, its buttons have the room */
+.roomtabs{flex:1;margin:0 4px 0 14px;padding:3px}
+.roomchip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:34px;max-width:220px;padding:4px 13px;border-radius:999px;border:1px solid #DDDCD6;background:#fff;font-size:13.5px;font-weight:500;color:var(--ink);white-space:nowrap;transition:transform .14s cubic-bezier(.23,1,.32,1)}
+.roomchip>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.roomchip:active{transform:scale(.96)}
+.roomchip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.roomchip>i{font-style:normal;font-weight:600;letter-spacing:1px;opacity:.6}
+.roomchip.add,.roomchip.off{border-style:dashed;border-color:var(--edge);color:var(--muted)}
+.roomchip:disabled{opacity:.55;cursor:default}
+.proj .roomchip{min-height:30px;padding:3px 11px;font-size:13px}
+.proj .rooms{display:flex;flex-wrap:wrap;gap:6px}
+#roomPop .btn{margin-top:12px}
+#roomPop .chips{margin-top:0}
+#roomPop .chip{min-height:34px;padding:4px 12px;font-size:13.5px}
+#roomPop .field{margin-bottom:10px}
+#roomPop .thumb{max-height:150px;margin-top:14px}
+#roomAdd,#roomEdit{margin-top:6px}
 .pickgo{position:sticky;bottom:0;z-index:2;margin:6px -4px 0;padding:16px 4px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(rgba(255,255,255,0),#fff 30%)}
 /* ---------------------------------------------------------------- room to spare: a tablet, a computer
    Three arrangements of the same room screen. A phone (above) is untouched. From 700px wide nothing slides sideways
@@ -452,7 +475,7 @@ html.popping{overflow:hidden}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="barend"><span class="step">Private preview · V45</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V46</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -559,6 +582,8 @@ html.popping{overflow:hidden}
     <div class="right" id="tools" hidden>
       <!-- the part of the panel that scrolls on a wide screen -->
       <div id="pane">
+      <!-- the rooms of this project, and the way to add one (account.js). On a wide screen they are in the top bar. -->
+      <div class="roomrow" id="roomRow" role="group" aria-label="Rooms in this project" hidden></div>
       <!-- Colors & floor: paint for each part of the room, then the floor, both always showing -->
       <div class="card" id="changeCard" data-in="change">
         <div id="paintSect">
@@ -647,7 +672,7 @@ html.popping{overflow:hidden}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V45</p>
+          <p class="fine">Private preview · V46</p>
         </details>
       </div>
       </div>
@@ -784,7 +809,7 @@ html.popping{overflow:hidden}
       <p class="fine" id="acctFree" style="margin-top:8px" hidden></p>
       <div id="projList"></div>
       <p class="note" id="projNone" style="margin-top:14px" hidden>Nothing saved yet. Open a room and tap Save this room.</p>
-      <p class="fine" style="margin-top:10px">Tap a name to change it. Open brings a room back as you saved it.</p>
+      <p class="fine" style="margin-top:10px">Tap a project’s name to change it. Open, or a room’s name, brings that room back as you saved it.</p>
       <label class="field" id="codeAsk" style="margin-top:12px" hidden>Access code<input id="acctCode" type="password" autocomplete="off" placeholder="Private preview code"><span class="hint">Needed for new AI pictures and for sending to pros in a room you open. It is not saved.</span></label>
       <p class="msg" id="mineMsg" role="alert" hidden></p>
       <div class="chips" style="margin-top:16px"><button type="button" class="chip" id="signOut">Sign out</button><button type="button" class="chip" id="acctDelete">Delete my account</button></div>
@@ -794,6 +819,31 @@ html.popping{overflow:hidden}
         <button class="btn" type="submit">Delete everything</button>
       </form>
     </div>
+  </div>
+</div>
+
+<!-- a room of a project: add one (its name and its photo), or rename or remove one (account.js) -->
+<div class="pop" id="roomPop" role="dialog" aria-modal="true" aria-labelledby="roomTitle" hidden>
+  <div class="box" id="roomBox" tabindex="-1">
+    <button type="button" class="x" id="roomClose" aria-label="Close">&times;</button>
+    <h3 id="roomTitle">Add a room</h3>
+    <p class="note" id="roomWhy" style="margin-top:8px"></p>
+    <label class="field" style="margin-top:14px">Room name<input id="roomName" type="text" maxlength="60" autocomplete="off" enterkeyhint="done"></label>
+    <div class="chips" id="roomNames" role="group" aria-label="Common room names"></div>
+    <div id="roomAdd">
+      <img class="thumb" id="roomThumb" alt="The photo of the new room" hidden>
+      <button class="btn plain" type="button" id="roomPick">Take or choose a photo</button>
+      <input id="roomFile" type="file" accept="image/*" hidden>
+      <label class="field" id="roomCodeField" style="margin-top:14px" hidden>Access code<input id="roomCode" type="password" autocomplete="off" placeholder="Private preview code"><span class="hint">Needed to open a new room. It is not saved.</span></label>
+      <label class="check"><input type="checkbox" id="roomConsent"><span>I agree to send this photo to OpenAI and Fal.ai for processing.</span></label>
+      <button class="btn" type="button" id="roomGo" disabled>Open this room</button>
+      <p class="fine">It takes about half a minute. The room you are in is saved first, so you can come back to it.</p>
+    </div>
+    <div id="roomEdit" hidden>
+      <button class="btn" type="button" id="roomSave">Save the name</button>
+      <div class="chips" style="margin-top:14px"><button type="button" class="chip" id="roomRemove">Remove this room</button></div>
+    </div>
+    <p class="msg" id="roomMsg" role="alert" hidden></p>
   </div>
 </div>
 
@@ -1052,20 +1102,26 @@ hero(matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0); heroPlay(t
 $('startBtn').onclick = () => $('library').click();      // on a phone this offers the camera or the photo library
 $('takeBtn').onclick = () => $('camera').click();
 $('pickBtn').onclick = () => $('library').click();
-async function takeFile(file) {
-  if (!file) return;
-  if (!file.type.startsWith('image/')) return note(S.photo ? 'setupMsg' : 'doorMsg', 'That file is not a picture.');
+// A photo as it is sent: no wider or taller than 1280, as a JPEG.
+async function photoOf(file) {
+  if (!file.type.startsWith('image/')) throw Error('That file is not a picture.');
   const url = URL.createObjectURL(file);
   try {
     const im = await loadImage(url), k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
     c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     if (Math.min(c.width, c.height) < 128) throw Error('That photo is too small.');
     c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-    S.photo = c.toDataURL('image/jpeg', 0.92);
+    return c.toDataURL('image/jpeg', 0.92);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function takeFile(file) {
+  if (!file) return;
+  try {
+    S.photo = await photoOf(file);
     $('thumb').src = S.photo; $('thumb').hidden = false; note('setupMsg', ''); note('doorMsg', '');
     door('photo'); scrollTo(0, 0);
   } catch (e) { note(S.photo ? 'setupMsg' : 'doorMsg', e.message); }
-  finally { URL.revokeObjectURL(url); ready(); }
+  finally { ready(); }
 }
 $('camera').onchange = (e) => { takeFile(e.target.files[0]); e.target.value = ''; };
 $('library').onchange = (e) => { takeFile(e.target.files[0]); e.target.value = ''; };
@@ -1077,20 +1133,25 @@ function door(at) {
   document.documentElement.classList.toggle('inroom', room);
   heroPlay(at === 'door');
   if (!room) { $('viewerCard').hidden = true; $('tabBar').hidden = true; S.run++; }      // anything still running in the background is for the old photo
+  if (roomsHook) roomsHook();
 }
 function showSetup(on) { if (on) { S.photo = ''; S.sample = null; $('thumb').hidden = true; } door(on ? 'door' : 'room'); }
-// Back, on the photo. From the price it returns to the room. From the room it leaves for a new photo, and since the
-// room is not kept, it asks for a second tap first.
+// Back, on the photo. From the price it returns to the room. From the room it leaves for a new photo, and it asks
+// for a second tap first: a room that is not in a project is not kept. One that is, is saved as it is now.
 let leaveAt = -1e9;
-$('againBtn').onclick = () => {
+$('againBtn').onclick = async () => {
   if (S.busy) return;
   if (S.step !== 'design') return goStep('design');      // from the price, or from a question beside the room
-  if (performance.now() - leaveAt > 7000) { leaveAt = performance.now(); return flash('Tap the arrow again to start over with a new photo. This room is not kept.'); }
-  leaveAt = -1e9; showSetup(true); scrollTo(0, 0);
+  const kept = roomsHook && Acct.kept();
+  if (performance.now() - leaveAt > 7000) { leaveAt = performance.now(); return flash(kept ? 'Tap the arrow again to leave this room. It is saved in My projects.' : 'Tap the arrow again to start over with a new photo. This room is not kept.'); }
+  leaveAt = -1e9;
+  if (kept && !(await Acct.leave())) return;      // it could not be saved just now: the words say so, and the room stays
+  showSetup(true); scrollTo(0, 0);
 };
 $('backDoor').onclick = () => { showSetup(true); scrollTo(0, 0); };
 $('sampleTry').onclick = () => { showSetup(true); scrollTo(0, 0); };
 let FREE_USE = false;      // set by account.js when the server says a room can be made without an access code
+let roomsHook = null;      // set by account.js: draws the row of rooms. Called whenever the screen is drawn.
 const ready = () => { $('buildBtn').disabled = S.busy || !(S.photo && $('consent').checked && (FREE_USE || $('code').value.trim().length >= 24)); };
 $('consent').onchange = ready; $('code').oninput = ready;
 
@@ -2274,6 +2335,7 @@ function renderAll() {
   setTab(S.tab); $('tabBar').hidden = $('stage').hidden || S.step === 'price';
   syncVersions();
   renderStep(); renderVersions(); renderChange(); renderLib(); renderThingBar(); renderTags(); renderPrice(); render();
+  if (roomsHook) roomsHook();
 }
 // The changes that are waiting, each with an × to take it back; and the two main buttons. Make it real shows when a
 // change is waiting or words are typed, and always on Ask (on a computer Ask is always in view).
@@ -2907,6 +2969,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js"></script>
+<script src="account.js?v=46"></script>
 </body>
 </html>

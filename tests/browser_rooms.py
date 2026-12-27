@@ -1,0 +1,272 @@
+"""Rooms in a project, in a real browser, against the local stand-in server (tests/run_local.py, where Google is
+stood in for: the "signed note" is test:<email>). The row of rooms, adding a room (sign-in first for a visitor),
+going from room to room with each one exactly as it was left and nothing asked of the AI, furniture that was moved
+and not made real, a kept room saving itself, renaming and removing a room, and My projects with its rooms.
+
+    python tests/run_local.py &        then        python tests/browser_rooms.py [folder for screenshots]
+"""
+import asyncio, os, sys
+from playwright.async_api import async_playwright
+
+BASE = "http://localhost:8765/"; CODE = "local-test-access-code-000000"
+ROOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "room.jpg")
+SHOTS = sys.argv[1] if len(sys.argv) > 1 else ""
+GOOGLE = "Acct.withGoogle({ credential: 'test:%s' })"
+CHIPS = "[...document.querySelectorAll('#%s .roomchip')].map((b) => b.querySelector('span').textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))"
+SUM = "(() => { const c = document.createElement('canvas'); c.width = S.pic.w; c.height = S.pic.h; const x = c.getContext('2d', { willReadFrequently: true }); draw(x, false); const d = x.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s = (Math.imul(s, 31) + d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7) >>> 0; return s; })()"
+STATE = "({ ans: S.ans, paint: S.paint, floor: S.floorKey, opt: S.floorOpt, turn: Math.round(S.turn * 1000), tags: tags().map((g) => g.text), baked: !!S.pic.baked, staged: S.staged, versions: V.map((v) => [!!v.first, !!v.only, v.label || '']), scan: S.scan, total: priced().total, size: [S.pic.w, S.pic.h], things: S.pic.things.map((t) => [t.label, Math.round(t.ax), Math.round(t.ay), t.grow, t.flip, t.hidden, t.copy]) })"
+KEEP = "(() => { const c = document.createElement('canvas'); c.width = S.pic.w; c.height = S.pic.h; const x = c.getContext('2d', { willReadFrequently: true }); draw(x, false); window.__was = x.getImageData(0, 0, c.width, c.height).data; return window.__was.length; })()"
+DIFF = "(() => { const c = document.createElement('canvas'); c.width = S.pic.w; c.height = S.pic.h; const x = c.getContext('2d', { willReadFrequently: true }); draw(x, false); const d = x.getImageData(0, 0, c.width, c.height).data, w = window.__was; if (!w || w.length !== d.length) return 999; let s = 0, worst = 0; for (let i = 0; i < d.length; i++) { const k = Math.abs(d[i] - w[i]); s += k; if (k > worst) worst = k; } return [s / d.length, worst]; })()"
+AI = {"POST segment", "POST edit", "POST scan", "POST lab/finish", "POST retouch"}
+
+
+async def shot(pg, name):
+    if SHOTS:
+        os.makedirs(SHOTS, exist_ok=True); await pg.wait_for_timeout(450); await pg.screenshot(path=os.path.join(SHOTS, name + ".png"))
+
+
+async def open_room(pg):
+    await pg.set_input_files("#library", ROOM)
+    await pg.wait_for_selector("#setup:not([hidden])"); await pg.fill("#code", CODE); await pg.check("#consent"); await pg.click("#buildBtn")
+    await pg.wait_for_selector("#stage:not([hidden])", timeout=60000)
+    await pg.wait_for_function("S.pic && S.pic.emptying === 'ready' && !!S.scan && S.scan !== 'running'", timeout=60000)
+
+
+async def toast(pg, text):
+    await pg.wait_for_function("document.getElementById('toast').classList.contains('on') && document.getElementById('toast').textContent.includes(%r)" % text, timeout=30000)
+
+
+async def added(pg, rooms):
+    """The new room is open and has joined the project, which now has this many rooms, every one kept whole."""
+    await pg.wait_for_function("document.getElementById('waitSheet').hidden && Acct.kept() && Acct.projects[0] && Acct.projects[0].rooms.length === %d && Acct.projects[0].rooms.every((r) => r.whole)" % rooms, timeout=90000)
+    await pg.wait_for_function("S.pic.emptying === 'ready' && !!S.scan && S.scan !== 'running' && !S.busy", timeout=60000)
+
+
+def watch(pg):
+    asked, sent = [], []
+    pg.on("request", lambda r: asked.append(r.method + " " + r.url.split("/api/", 1)[1].split("?")[0]) if "/api/" in r.url and "/api/account/" not in r.url else None)
+    pg.on("request", lambda r: sent.append(r.url.rsplit("/", 1)[1]) if "/parts/" in r.url and r.method == "POST" else None)
+    return asked, sent
+
+
+async def phone(b):
+    ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e))); asked, sent = watch(pg)
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    assert not await pg.locator("#roomTabs").is_visible() and not await pg.locator("#roomRow").is_visible()      # no room, no row
+    await open_room(pg); await pg.wait_for_timeout(600)
+    # a visitor's room: its name, dark, and the way to add another. First in the panel, right under the photo, on every tab.
+    assert await pg.evaluate(CHIPS % "roomRow") == ["Room 1*", "+ Add a room"] and not await pg.locator("#roomTabs").is_visible()
+    row, stage, card = [await pg.locator(q).bounding_box() for q in ("#roomRow", "#stage", "#changeCard")]
+    assert stage["y"] + stage["height"] - 2 <= row["y"] and row["y"] + row["height"] <= card["y"] + 1 and row["height"] <= 46, (row, stage, card)
+    assert (await pg.locator("#roomRow .roomchip").first.bounding_box())["height"] >= 34 and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for tab in ("ask", "versions", "change"):
+        await pg.tap("#tabBar [data-tab=%s]" % tab); assert await pg.locator("#roomRow").is_visible(), tab
+    await shot(pg, "rooms-1-row")
+    # the room that is open is renamed from its own name: a tap, a common name, Save. No account is needed for that.
+    await pg.tap("#roomRow .roomchip[aria-pressed=true]"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    assert await pg.inner_text("#roomTitle") == "This room" and await pg.input_value("#roomName") == "Room 1" and not await pg.locator("#roomRemove").is_visible() and not await pg.locator("#roomAdd").is_visible()
+    await pg.locator("#roomNames .chip", has_text="Kitchen").tap(); assert await pg.input_value("#roomName") == "Kitchen"
+    await shot(pg, "rooms-2-this-room")
+    await pg.tap("#roomSave")
+    assert not await pg.locator("#roomPop").is_visible() and await pg.evaluate(CHIPS % "roomRow") == ["Kitchen*", "+ Add a room"] and not await pg.evaluate("document.documentElement.classList.contains('popping')")
+    await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); setFloor('natural'); renderAll(); })()")
+    await pg.evaluate("document.getElementById('priceBtn').click()")      # the questions for its price are answered once: they come back with the room
+    for _ in range(6):
+        if await pg.is_hidden("#askCard"): break
+        await pg.locator("#askList .opt").first.tap(); await pg.wait_for_timeout(500)
+    await pg.wait_for_function("S.step === 'price'"); await pg.evaluate("goStep('design')")
+    assert len(await pg.evaluate("Object.keys(S.ans)")) >= 3
+    # adding a room takes an account: the sign-in says why, and when it is done the pop-up for the new room is there
+    await pg.tap("#roomRow .roomchip.add"); await pg.wait_for_selector("#acctPop:not([hidden])")
+    assert await pg.inner_text("#acctTitle") == "Sign in to add a room" and "More rooms in one project come with a free account" in await pg.inner_text("#acctWhy") and not await pg.locator("#roomPop").is_visible()
+    await pg.evaluate(GOOGLE % "rosa@example.com"); await pg.wait_for_selector("#acctKind:not([hidden])"); await pg.tap("#acctKind [data-kind=home]")
+    await pg.wait_for_selector("#roomPop:not([hidden])")
+    assert not await pg.locator("#acctPop").is_visible() and await pg.inner_text("#roomTitle") == "Add a room" and "It joins this project" in await pg.inner_text("#roomWhy")
+    assert await pg.locator("#roomAdd").is_visible() and not await pg.locator("#roomEdit").is_visible() and await pg.get_attribute("#roomName", "placeholder") == "Room 2"
+    # it waits for a photo and for the same yes as the first screen (already given in this visit, so it is ticked); the access code is already typed
+    assert await pg.is_disabled("#roomGo") and await pg.is_checked("#roomConsent") and not await pg.locator("#roomCodeField").is_visible() and not await pg.locator("#roomThumb").is_visible()
+    await pg.locator("#roomNames .chip", has_text="Kitchen").tap(); assert await pg.input_value("#roomName") == "Kitchen 2"      # a name the project has gets a number
+    await pg.locator("#roomNames .chip", has_text="Bedroom").tap(); assert await pg.input_value("#roomName") == "Bedroom"
+    await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])")
+    assert not await pg.is_disabled("#roomGo") and await pg.inner_text("#roomPick") == "Choose another photo"
+    await pg.uncheck("#roomConsent"); assert await pg.is_disabled("#roomGo") and not await pg.is_checked("#consent")
+    await pg.check("#roomConsent"); assert not await pg.is_disabled("#roomGo") and await pg.is_checked("#consent")
+    await shot(pg, "rooms-3-add-a-room")
+    was, look = await pg.evaluate(STATE), await pg.evaluate(SUM)
+    asked.clear(); sent.clear()
+    await pg.tap("#roomGo"); await pg.wait_for_selector("#waitSheet:not([hidden])")
+    assert not await pg.locator("#roomPop").is_visible() and (await pg.get_attribute("#waitPhoto", "src")).startswith("data:image/jpeg")
+    await added(pg, 2)
+    # the room that was left is kept whole (its photo, its furniture-free picture, its index) before the new photo is read; then the new room joins
+    assert sent[:3] == [sent[0], "empty", "index"] and sent[0].startswith("p") and asked[0] == "POST segment" and sorted(set(asked)) == ["POST edit", "POST scan", "POST segment"], (sent, asked)
+    p = (await pg.evaluate("Acct.projects"))[0]
+    assert p["name"].startswith("My project, ") and [(r["name"], r["whole"]) for r in p["rooms"]] == [("Kitchen", True), ("Bedroom", True)] and "Sage walls" in p["rooms"][0]["summary"]["colors"]
+    assert await pg.evaluate(CHIPS % "roomRow") == ["Kitchen", "Bedroom*", "+ Add a room"] and await pg.evaluate("[tags().length, H.length, S.step]") == [0, 0, "design"]
+    await pg.evaluate("(() => { setPaint('walls', '#2F4058'); renderAll(); })()")
+    await shot(pg, "rooms-4-two-rooms")
+    # back to the first room with a tap: exactly as it was left, to the pixel, and nothing asked of the AI. The room left behind is kept as it is now.
+    bed, bedlook = await pg.evaluate(STATE), await pg.evaluate(SUM)
+    asked.clear(); sent.clear()
+    await pg.locator("#roomRow .roomchip").first.tap(); await toast(pg, "Kitchen is open, as you left it.")
+    assert await pg.evaluate(STATE) == was and await pg.evaluate(SUM) == look and not (set(asked) & AI), (asked, was)
+    assert await pg.evaluate("[S.pic.emptying, S.pic.emptied, typeof S.scan, H.length, R.length]") == ["ready", True, "object", 0, 0] and await pg.evaluate(CHIPS % "roomRow") == ["Kitchen*", "Bedroom", "+ Add a room"]
+    assert "index" in sent, sent                                                                                    # the bedroom, with its navy walls
+    asked.clear()
+    await pg.locator("#roomRow .roomchip").nth(1).tap(); await toast(pg, "Bedroom is open, as you left it.")
+    assert await pg.evaluate(STATE) == bed and await pg.evaluate(SUM) == bedlook and not (set(asked) & AI), asked
+    # a new visit: My projects shows the project with its rooms by name, and a room's name opens that room
+    await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 1 && Acct.projects[0].rooms.length === 2"); asked.clear()
+    await pg.tap("#acctBtn"); await pg.wait_for_selector("#projList .proj")
+    assert "2 rooms" in await pg.inner_text("#projList .proj small") and await pg.evaluate("[...document.querySelectorAll('#projList .rooms .roomchip')].map((b) => b.textContent)") == ["Kitchen", "Bedroom"]
+    assert await pg.inner_text("#projList .proj .chip.main") == "Open" and await pg.locator("#codeAsk").is_visible()
+    await shot(pg, "rooms-5-my-projects")
+    await pg.fill("#acctCode", CODE); await pg.locator("#projList .rooms .roomchip").nth(1).tap(); await toast(pg, "Opened “Bedroom”, as you saved it.")
+    assert await pg.evaluate(STATE) == bed and await pg.evaluate(SUM) == bedlook and not (set(asked) & AI) and await pg.evaluate(CHIPS % "roomRow") == ["Kitchen", "Bedroom*", "+ Add a room"]
+    # a room is removed with two taps from its own pop-up; the project's first room opens in its place. The last room has no Remove.
+    await pg.tap("#roomRow .roomchip[aria-pressed=true]"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    assert await pg.locator("#roomRemove").is_visible() and await pg.inner_text("#roomRemove") == "Remove this room"
+    await pg.tap("#roomRemove"); assert await pg.inner_text("#roomRemove") == "Tap again to remove Bedroom" and await pg.evaluate("Acct.projects[0].rooms.length") == 2
+    await pg.tap("#roomRemove"); await toast(pg, "Kitchen is open, as you left it.")
+    assert await pg.evaluate(CHIPS % "roomRow") == ["Kitchen*", "+ Add a room"] and await pg.evaluate("Acct.projects[0].rooms.map((r) => r.name)") == ["Kitchen"] and await pg.evaluate(STATE) == was
+    await pg.tap("#roomRow .roomchip[aria-pressed=true]"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    assert not await pg.locator("#roomRemove").is_visible()
+    # a kept room is renamed on the server, and an empty name is not taken
+    await pg.fill("#roomName", "   "); await pg.tap("#roomSave"); assert "Type a name" in await pg.inner_text("#roomMsg")
+    await pg.fill("#roomName", "Kitchen and pantry"); await pg.keyboard.press("Enter"); await pg.wait_for_function("Acct.projects[0].rooms[0].name === 'Kitchen and pantry'")
+    assert await pg.evaluate(CHIPS % "roomRow") == ["Kitchen and pantry*", "+ Add a room"] and not await pg.locator("#roomPop").is_visible()
+    # the price is one step on: the row steps aside there, and Back on a kept room says it is saved
+    await pg.evaluate("document.getElementById('priceBtn').click()")
+    await pg.wait_for_function("S.step === 'price'"); assert not await pg.locator("#roomRow").is_visible() and await pg.is_hidden("#askCard")      # straight to the price: nothing is asked twice
+    await pg.evaluate("goStep('design')"); assert await pg.locator("#roomRow").is_visible()
+    await pg.tap("#againBtn"); await toast(pg, "Tap the arrow again to leave this room. It is saved in My projects.")
+    await pg.tap("#againBtn"); await pg.wait_for_selector("#intro:not([hidden])")
+    assert not await pg.locator("#roomRow").is_visible() and await pg.evaluate("Acct.projects[0].rooms[0].whole") is True
+    assert errs == [], errs
+    await ctx.close()
+
+
+async def computer(b):
+    ctx = await b.new_context(viewport={"width": 1440, "height": 800}); pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e))); asked, sent = watch(pg)
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    await pg.evaluate(GOOGLE % "theo@example.com"); await pg.wait_for_function("Acct.user")
+    await open_room(pg); await pg.wait_for_timeout(600)
+    # on a wide screen the rooms are in the top bar, between the name and the account; the panel has no row, and nothing scrolls
+    assert await pg.evaluate(CHIPS % "roomTabs") == ["Room 1*", "+ Add a room"] and not await pg.locator("#roomRow").is_visible()
+    tabs, brand, acct, photo = [await pg.locator(q).bounding_box() for q in ("#roomTabs", ".bar .brand", "#acctBtn", ".photo")]
+    assert tabs["y"] + tabs["height"] <= photo["y"] + 1 and brand["x"] + brand["width"] < tabs["x"] and tabs["x"] + tabs["width"] <= acct["x"] and await pg.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    # furniture that is moved, turned round, copied and taken out, and not made real, stays that way: here on the photo itself
+    n = await pg.evaluate("S.pic.things.length"); assert n >= 3, n
+    await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); const t = S.pic.things; S.sel = [t[0]]; document.getElementById('biggerBtn').click(); S.sel = [t[0]]; document.getElementById('flipBtn').click(); S.sel = [t[0]]; document.getElementById('copyBtn').click(); dropThings([t[1]]); S.sel = []; renderAll(); })()")
+    # …and one seen from another side, as "See it in 3D" leaves it: its own picture in place of the cut-out
+    await pg.evaluate("(() => { const u = S.pic.things[2], c = document.createElement('canvas'); c.width = u.cutout.width; c.height = Math.max(8, Math.round(u.cutout.height * 0.8)); const x = c.getContext('2d'); x.fillStyle = '#7A4B2A'; x.fillRect(2, 2, c.width - 4, c.height - 4); act(() => { u.sprite = c; u.fit = u.cutout.height / c.height; }, true); })()")
+    was, look = await pg.evaluate(STATE), await pg.evaluate(SUM)
+    assert was["staged"] and len(was["things"]) == n + 1 and any("copy" in t[0] for t in was["things"]) and any("removed" in g for g in was["tags"]) and any("moved" in g for g in was["tags"]) and any("turned" in g for g in was["tags"]), was
+    # signed in already: Add a room goes straight to the pop-up; a second room joins a project made for the two
+    await pg.click("#roomTabs .roomchip.add"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    box = await pg.locator("#roomBox").bounding_box(); assert abs(box["x"] + box["width"] / 2 - 720) < 2 and box["width"] <= 520
+    await pg.fill("#roomName", "Home office"); await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])")
+    await shot(pg, "rooms-6-computer-add")
+    await pg.click("#roomGo"); await added(pg, 2)
+    assert await pg.evaluate(CHIPS % "roomTabs") == ["Room 1", "Home office*", "+ Add a room"] and await pg.evaluate("document.documentElement.scrollHeight <= innerHeight")
+    await shot(pg, "rooms-7-computer")
+    asked.clear()
+    await pg.locator("#roomTabs .roomchip").first.click(); await toast(pg, "Room 1 is open, as you left it.")
+    assert await pg.evaluate(STATE) == was and await pg.evaluate(SUM) == look and not (set(asked) & AI), (asked, await pg.evaluate(STATE), was)
+    # the furniture can still be put back, one change at a time, as before it was left
+    await pg.evaluate("document.querySelector('#tagList button').click()"); assert len((await pg.evaluate(STATE))["tags"]) == len(was["tags"]) - 1
+    await pg.evaluate("undo()"); assert await pg.evaluate(STATE) == was and await pg.evaluate(SUM) == look
+    # …and on an AI picture: the room under its furniture is kept with it, so nothing is asked of the AI to bring it back
+    await pg.evaluate("say('add a tall plant by the window')"); await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
+    await pg.evaluate("(() => { S.sel = [S.pic.things[0]]; document.getElementById('biggerBtn').click(); })()")
+    await pg.wait_for_function("S.pic.emptying === 'ready'", timeout=90000)
+    await pg.evaluate("(() => { const t = S.pic.things[0]; S.sel = [t]; document.getElementById('biggerBtn').click(); S.sel = [t]; document.getElementById('flipBtn').click(); setPaint('walls', '#2F4058'); S.sel = []; renderAll(); })()")
+    ai = await pg.evaluate(STATE); await pg.evaluate(KEEP)
+    assert ai["baked"] and ai["staged"] and any("moved" in g for g in ai["tags"]) and "Navy walls" in ai["tags"], ai
+    sent.clear(); await pg.locator("#roomTabs .roomchip").nth(1).click(); await toast(pg, "Home office is open, as you left it.")
+    assert "stage" in sent and "index" in sent, sent
+    asked.clear(); await pg.locator("#roomTabs .roomchip").first.click(); await toast(pg, "Room 1 is open, as you left it.")
+    diff = await pg.evaluate(DIFF)
+    assert await pg.evaluate(STATE) == ai and diff[0] < 0.6 and not (set(asked) & AI), (diff, asked)      # the same room; the picture under the furniture was kept as a JPEG, so a hair's difference
+    assert await pg.evaluate("[S.pic.emptying, S.pic.emptied, S.staged]") == ["ready", True, True]
+    await shot(pg, "rooms-8-ai-picture-back")
+    # a picture the server holds stays in the room when it is saved again, whether or not it has been fetched again in this visit
+    uids = await pg.evaluate("V.map((v) => v.uid)"); assert len(uids) == 2 and all(uids), uids
+    await pg.evaluate("(() => { V[0].seg = null; setPaint(3, '#EFEAE0'); renderAll(); })()")
+    sent.clear(); await pg.click("#film .saveroom"); await toast(pg, "Saved again.")
+    again = await pg.evaluate("fetch(API + '/api/account/rooms/' + Acct.saved.room + '/parts/index', { headers: { 'X-Account': localStorage.getItem('hqAccount') } }).then((r) => r.json())")
+    assert sent == ["index"] and [m["part"] for m in again["versions"]] == uids and set(uids) <= set(again["parts"]), (sent, again["parts"])
+    assert await pg.evaluate("fetch(API + '/api/account/rooms/' + Acct.saved.room + '/parts/' + V[0].uid, { headers: { 'X-Account': localStorage.getItem('hqAccount') } }).then((r) => r.status)") == 200
+    await pg.evaluate("(() => { delete S.paint[3]; renderAll(); })()")
+    # a kept room saves itself when it has changed: no tap on Save
+    await pg.evaluate("Acct.every = 1200"); sent.clear()
+    await pg.evaluate("(() => { setPaint('walls', '#B9785A'); renderAll(); })()")
+    for _ in range(40):
+        if "index" in sent: break
+        await pg.wait_for_timeout(250)
+    assert sent == ["index"], sent
+    saved = await pg.evaluate("fetch(API + '/api/account/rooms/' + Acct.saved.room + '/parts/index', { headers: { 'X-Account': localStorage.getItem('hqAccount') } }).then((r) => r.json())")
+    assert saved["state"]["paint"]["walls"].upper() == "#B9785A" and saved["things"]["staged"] is True and len(saved["things"]["moved"]) == 1 and saved["stage"] and len(saved["versions"]) == 2, saved["state"]
+    await pg.wait_for_timeout(2600); assert sent == ["index"], sent                                                # and not again while nothing changes
+    await pg.evaluate("Acct.every = 0")
+    # ten rooms is the most: the way to add one goes when the project is full
+    await pg.evaluate("(async () => { for (let i = 3; i <= 10; i++) await fetch(API + '/api/account/projects/' + Acct.saved.id + '/rooms', { method: 'POST', headers: { 'X-Account': localStorage.getItem('hqAccount'), 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Spare room ' + i }) }); })()")
+    await pg.click("#acctBtn"); await pg.wait_for_function("Acct.projects[0].rooms.length === 10"); await pg.wait_for_timeout(300)
+    assert "10 rooms" in await pg.inner_text("#projList .proj small") and await pg.locator("#projList .rooms .roomchip").count() == 10
+    await shot(pg, "rooms-9-ten-rooms")
+    # a room that was never saved whole cannot be opened: the list says so, and its name in the row offers to remove it
+    await pg.locator("#projList .rooms .roomchip").nth(4).click(); await pg.wait_for_selector("#mineMsg:not([hidden])"); assert "was not saved whole" in await pg.inner_text("#mineMsg")
+    await pg.keyboard.press("Escape")
+    chips = await pg.evaluate(CHIPS % "roomTabs")
+    assert len(chips) == 10 and "+ Add a room" not in chips and chips[0] == "Room 1*" and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    await pg.locator("#roomTabs .roomchip").nth(4).click(); await pg.wait_for_selector("#roomPop:not([hidden])")
+    assert await pg.inner_text("#roomTitle") == "Spare room 5" and "was not saved whole" in await pg.inner_text("#roomWhy") and await pg.locator("#roomRemove").is_visible()
+    await pg.click("#roomRemove"); await pg.click("#roomRemove"); await toast(pg, "Spare room 5 is removed from this project.")
+    chips = await pg.evaluate(CHIPS % "roomTabs")
+    assert len(chips) == 10 and chips[-1] == "+ Add a room" and "Spare room 5" not in chips and await pg.evaluate("[Acct.kept(), Acct.projects[0].rooms.length]") == [True, 9]
+    # deleting the project from My projects takes every room; the room that is open stays open, as a room of its own again
+    await pg.click("#acctBtn"); await pg.wait_for_selector("#projList .proj")
+    await pg.locator("#projList .proj .chip:not(.main)").first.click(); assert "delete all 9 rooms" in await pg.locator("#projList .proj .chip:not(.main)").first.inner_text()
+    await pg.locator("#projList .proj .chip:not(.main)").first.click(); await pg.wait_for_function("Acct.projects.length === 0")
+    await pg.keyboard.press("Escape")
+    assert await pg.evaluate("Acct.kept()") is False and await pg.evaluate(CHIPS % "roomTabs") == ["Room 1*", "+ Add a room"]
+    assert errs == [], errs
+    await ctx.close()
+
+
+async def trouble(b):
+    """When the new photo cannot be read, the pop-up comes back with the photo still chosen and the reason in words,
+    and the room that was open is still open and kept."""
+    ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    await pg.evaluate(GOOGLE % "uma@example.com"); await pg.wait_for_function("Acct.user")
+    await open_room(pg); await pg.wait_for_timeout(500)
+    await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); renderAll(); })()")
+    await pg.route("**/api/segment", lambda route: route.fulfill(status=402, content_type="application/json", body='{"error": "You have used your 3 free rooms. More rooms are coming soon as a paid pack. The rooms you have opened still work."}'))
+    await pg.tap("#roomRow .roomchip.add"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    await pg.fill("#roomName", "Den"); await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])")
+    await pg.tap("#roomGo"); await pg.wait_for_selector("#roomMsg:not([hidden])", timeout=30000)
+    assert "You have used your 3 free rooms" in await pg.inner_text("#roomMsg") and await pg.locator("#roomThumb").is_visible() and await pg.input_value("#roomName") == "Den" and not await pg.is_disabled("#roomGo")
+    assert not await pg.locator("#waitSheet").is_visible() and await pg.evaluate("[S.busy, Acct.kept(), tags().map((g) => g.text).join()]") == [False, True, "Sage walls"]
+    p = (await pg.evaluate("Acct.projects"))[0]
+    assert [(r["name"], r["whole"]) for r in p["rooms"]] == [("Room 1", True)], p["rooms"]                           # the room they were in is kept; no half-made room is left behind
+    await pg.tap("#roomClose"); assert await pg.evaluate(CHIPS % "roomRow") == ["Room 1*", "+ Add a room"]
+    # with the way clear again, the same tap adds the room
+    await pg.unroute("**/api/segment")
+    await pg.tap("#roomRow .roomchip.add"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])"); await pg.tap("#roomGo"); await added(pg, 2)
+    assert await pg.evaluate(CHIPS % "roomRow") == ["Room 1", "Room 2*", "+ Add a room"]
+    assert errs == [], errs
+    await ctx.close()
+
+
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch()
+        await phone(b); await computer(b); await trouble(b)
+        await b.close()
+    print("rooms: ok")
+
+asyncio.run(main())
