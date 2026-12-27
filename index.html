@@ -452,7 +452,7 @@ html.popping{overflow:hidden}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="barend"><span class="step">Private preview · V43</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="barend"><span class="step">Private preview · V44</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -646,7 +646,7 @@ html.popping{overflow:hidden}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V43</p>
+          <p class="fine">Private preview · V44</p>
         </details>
       </div>
       </div>
@@ -782,7 +782,8 @@ html.popping{overflow:hidden}
       <p class="note" id="acctWho" style="margin-top:8px"></p>
       <div id="projList"></div>
       <p class="note" id="projNone" style="margin-top:14px" hidden>Nothing saved yet. Open a room and tap Save this room.</p>
-      <p class="fine" style="margin-top:10px">Tap a name to change it. Opening a saved room again is coming next.</p>
+      <p class="fine" style="margin-top:10px">Tap a name to change it. Open brings a room back as you saved it.</p>
+      <label class="field" id="codeAsk" style="margin-top:12px" hidden>Access code<input id="acctCode" type="password" autocomplete="off" placeholder="Private preview code"><span class="hint">Needed for new AI pictures and for sending to pros in a room you open. It is not saved.</span></label>
       <p class="msg" id="mineMsg" role="alert" hidden></p>
       <div class="chips" style="margin-top:16px"><button type="button" class="chip" id="signOut">Sign out</button><button type="button" class="chip" id="acctDelete">Delete my account</button></div>
       <form id="delForm" hidden>
@@ -1153,19 +1154,21 @@ function waiting(on) {
 }
 const segUnits = (seg) => ((seg.quality && seg.quality.wall_attempts) || [1]).length + 15;
 // Start on a room: their own (seg is the server's reading of their photo) or the sample room.
-async function openRoom(seg, sample) {
+// saved: a room of the person's own that was kept with its furniture-free picture and its size, so neither is asked of the AI again
+async function openRoom(seg, sample, saved) {
   const pic = await readPicture(seg, false);
   H.length = 0; R.length = 0; forget();
   Object.assign(S, { first: pic.canvas, step: 'design', ans: {}, askAt: 0, spec: { colors: {}, floor: '', floorOpt: null }, looks: [], look: -1, view: 'room',
-                     sample: sample ? seg : null, scan: sample ? seg.scan || 'failed' : null,
-                     raw: sample ? null : { seg: { photo: seg.photo, mask: seg.mask, mask_format: seg.mask_format, floor: seg.floor, object_map: seg.object_map, objects: seg.objects || [] }, empty: null } });
+                     sample: sample ? seg : null, scan: sample ? seg.scan || 'failed' : saved && saved.scan ? saved.scan : null,
+                     raw: sample ? null : { seg: { photo: seg.photo, mask: seg.mask, mask_format: seg.mask_format, floor: seg.floor, object_map: seg.object_map, objects: seg.objects || [] }, empty: saved && saved.empty ? saved.empty : null } });
   Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('proCard').hidden = true; $('pickStep').hidden = true; $('talk').replaceChildren();
   S.busy = false; use(pic);
+  if (saved && saved.empty) { try { await reEmpty(pic); } catch (err) { /* it will be asked for again, as for a new room */ } }
   S.ideas = []; S.tab = 'change'; S.floorMore = false;       // the room opens as the photo itself, with nothing changed
   door('room'); renderAll(); scrollTo(0, 0);
   // The rest carries on in the background: the room is already usable for floors and colors.
   const run = ++S.run;
-  emptyRoom(pic); if (!sample) sizeRoom(run);
+  emptyRoom(pic); if (!sample && !(saved && saved.scan)) sizeRoom(run);
   render();
   // what can be done, and, while the furniture-free picture is on its way, that the furniture needs about a minute
   flash(pic.emptying === 'running' && !sample ? 'Tap a wall or the floor to change it. Furniture will be ready to move in about a minute.' : 'Tap a wall, the floor or a piece of furniture to change it.', 7000);
