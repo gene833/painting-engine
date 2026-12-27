@@ -55,6 +55,24 @@ async def main():
             await pg.locator("#askList .opt").first.tap(); await pg.wait_for_timeout(500)
         await pg.wait_for_function("S.step === 'price'"); await pg.tap("#proBtn"); await pg.fill("#zip", "08997"); await pg.tap("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])", timeout=20000)
         assert await pg.locator("#googleList .pickrow").count() >= 1
+        # a room added to the project is a room opened: it counts toward the account's three, and at three the way to add one says so in the server's words
+        await pg.evaluate("goStep('design')")
+        for n in (2, 3):
+            await pg.tap("#roomRow .roomchip.add"); await pg.wait_for_selector("#roomPop:not([hidden])")
+            assert not await pg.locator("#roomCodeField").is_visible() and await pg.is_checked("#roomConsent")                # no access code is asked for: the session is what the request carries
+            await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])"); await pg.tap("#roomGo")
+            await pg.wait_for_function("document.getElementById('waitSheet').hidden && Acct.kept() && Acct.projects[0] && Acct.projects[0].rooms.length === %d && Acct.projects[0].rooms.every((r) => r.whole)" % n, timeout=90000)
+            await pg.wait_for_function("S.pic.emptying === 'ready' && S.pic.emptied === true && typeof S.scan === 'object' && !!S.scan", timeout=60000)      # its furniture-free picture and its size came with it
+            assert (await pg.evaluate("Acct.allowance()"))["rooms"] == [n, 3]
+        await pg.tap("#roomRow .roomchip.add")
+        await pg.wait_for_function("document.getElementById('toast').classList.contains('on') && document.getElementById('toast').textContent === 'You have used your 3 free rooms. More rooms are coming soon as a paid pack. The rooms you have opened still work.'", timeout=15000)
+        assert not await pg.locator("#roomPop").is_visible() and await pg.evaluate("[...document.querySelectorAll('#roomRow .roomchip')].map((b) => b.querySelector('span').textContent)") == ["Room 1", "Room 2", "Room 3", "+ Add a room"]
+        if SHOTS:
+            await pg.screenshot(path=os.path.join(SHOTS, "free-4-three-rooms.png"))
+        # going between the rooms that are open costs nothing: the first one comes back with nothing asked of the AI
+        asked = []; pg.on("request", lambda r: asked.append(r.url) if "/api/" in r.url and "/api/account/" not in r.url and r.method == "POST" else None)
+        await pg.locator("#roomRow .roomchip").first.tap(); await pg.wait_for_function("document.getElementById('toast').textContent.includes('Room 1 is open, as you left it.')", timeout=30000)
+        assert asked == [] and (await pg.evaluate("Acct.allowance()"))["rooms"] == [3, 3] and await pg.evaluate("[!!S.pic.baked, V.length, typeof S.scan]") == [True, 3, "object"]      # its second AI picture is the room, as it was
         # the owner or a tester can still type the access code: then nothing is counted
         await pg.goto(BASE); await pg.wait_for_function("Acct.ready && Acct.free && Acct.free.on"); await pg.set_input_files("#library", ROOM); await pg.wait_for_selector("#setup:not([hidden])")
         await pg.tap("#codeLink"); assert await pg.locator("#codeField").is_visible()

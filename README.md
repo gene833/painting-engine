@@ -272,6 +272,46 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**Rooms in a project (V46).** A project holds the rooms of one job, up to ten. `ai_beta/accounts.py`
+(tables `rooms` and `room_parts`) and `account.js`, with checks in `tests/test_accounts.py` and a walk-through
+in `tests/browser_rooms.py`. This is the first of three passes: the price and the request to pros are still
+for the room that is open (one price for the project, and one request to pros, come next).
+
+- *The row of rooms.* The rooms of the open room's project by name: in the top bar on a wide screen
+  (`#roomTabs`), first in the panel on a phone or an upright tablet (`#roomRow`). The dark one is open; a tap
+  on another opens it; a tap on the dark one renames or removes it; the last one adds a room. It shows only
+  while the room is being changed (not on the price), and not for the sample room.
+- *Adding a room* takes an account (the sign-in says so, then carries on). The pop-up asks for a name and a
+  photo, with the same yes to the photo being processed as the first screen (they follow each other), and
+  the access code only if none is typed yet. The photo is made by the page's own `photoOf()` and read by
+  the request the first screen sends (`callWhenFree('segment', { photo })`); that is the only thing the
+  script asks of the AI. Under free use it counts as a room opened, and at the limit the tap says so.
+- *Nothing is paid for twice.* Before a room gives way to another, what the AI is still doing for it (its
+  furniture-free picture, its size) is let finish and the room is kept whole; the server runs one such
+  request at a time anyway, so the new photo could not be read sooner. Going back to a room asks the AI for
+  nothing: it is read from its kept parts (held in the page for the last three rooms, so it is quick).
+- *A kept room saves itself:* when it has changed, at most every 15 seconds, and before it is left by the
+  row or by Back. Save this room is still there. `mark()` is the one line of text that says whether it has
+  changed. A picture the server already holds stays in the room's index whether or not it was fetched
+  again in this visit.
+- *Furniture that was moved and not made real is kept now*, with resizing, flipping, copies, 3D turns and
+  removals: `furnished()` writes where each piece is into the index and `refurnish()` hands it to
+  `restore()`. On the photo it comes back to the pixel. For an AI picture the room under the furniture is
+  kept too (the part called `stage`, as a JPEG at 95, so it differs by a hair). Each room's price answers
+  are kept as well.
+- *Older saved rooms.* Before V46 a project was one room and held its parts itself (`project_parts`). The
+  first time its owner comes back, `adopt()` gives it a room called Room 1 and moves the parts under it;
+  nothing is rewritten. The old addresses (`/projects/<id>/parts/<name>`) still work and mean the
+  project's first room, for a page a browser still holds. Both were run against PostgreSQL 16 with a room
+  saved by the V45 code.
+- *The project's picture and summary* in My projects are its first room's. My projects lists a project's
+  rooms by name; each opens that room.
+- Limits: 10 rooms to a project, 14 parts to a room, 150 MB to an account (all its rooms together).
+- Routes: `POST /api/account/projects/<id>/rooms`, `POST /api/account/rooms/<id>` (name, summary, picture),
+  `POST /api/account/rooms/<id>/delete` (not the last room), `POST|GET /api/account/rooms/<id>/parts/<name>`.
+- The engine is not touched: the lock holds. `takeFile()` now makes its picture through `photoOf()`, the
+  same lines moved into a function of their own.
+
 **Free use in place of the access code (V45).** `ai_beta/allow.py`, with checks in `tests/test_allow.py` and a
 walk-through in `tests/browser_free.py` (run the local server with `FREE_USE=on`).
 

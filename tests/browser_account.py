@@ -11,6 +11,7 @@ BASE = "http://localhost:8765/"; CODE = "local-test-access-code-000000"
 ROOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "room.jpg")
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else ""
 GOOGLE = "Acct.withGoogle({ credential: 'test:%s' })"
+QUIET = "Acct.every = 0"      # these checks count what a tap on Save sends; a kept room saving itself is checked in browser_rooms.py
 
 
 async def shot(pg, name):
@@ -32,7 +33,7 @@ async def toast(pg, text):
 async def phone(b):
     ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
-    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready"); await pg.evaluate(QUIET)
     # the first screen: Sign in, top right. The pop-up says what an account is for and asks for no password.
     assert await pg.inner_text("#acctBtn") == "Sign in" and await pg.locator("#acctBtn").is_visible() and not await pg.locator("#acctPop").is_visible()
     await pg.tap("#acctBtn")
@@ -59,7 +60,7 @@ async def phone(b):
     await shot(pg, "acct-3-versions-tab")
     await pg.tap("#versionsCard .saveroom"); await toast(pg, "Saved to My projects.")
     p = await pg.evaluate("Acct.projects")
-    assert len(p) == 1 and p[0]["name"].startswith("My room, ") and p[0]["summary"]["rooms"] == 1 and "Sage walls" in p[0]["summary"]["colors"] and "range" not in p[0]["summary"] and p[0]["thumb"].startswith("data:image/jpeg;base64,")
+    assert len(p) == 1 and p[0]["name"].startswith("My project, ") and [r["name"] for r in p[0]["rooms"]] == ["Room 1"] and p[0]["summary"]["rooms"] == 1 and "Sage walls" in p[0]["summary"]["colors"] and "range" not in p[0]["summary"] and p[0]["thumb"].startswith("data:image/jpeg;base64,")
     # the same room saved again is the same project, brought up to date
     await pg.evaluate("(() => { setPaint('walls', '#2F4058'); renderAll(); })()")
     await pg.tap("#versionsCard .saveroom"); await toast(pg, "Saved again.")
@@ -89,7 +90,7 @@ async def phone(b):
     s = (await pg.evaluate("Acct.projects"))[0]["summary"]
     assert len(s["range"]) == 2 and 0 < s["range"][0] < s["range"][1] and s["trade"] == "general", s
     # coming back later: still signed in, the projects still there
-    await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 2")
+    await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 2"); await pg.evaluate(QUIET)
     assert await pg.inner_text("#acctBtn") == "Dana"
     # a project is deleted with two taps; the account, by typing the email address
     await pg.tap("#acctBtn"); await pg.wait_for_selector("#projList .proj")
@@ -111,7 +112,7 @@ async def phone(b):
 async def computer(b):
     ctx = await b.new_context(viewport={"width": 1440, "height": 800}); pg = await ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
-    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready"); await pg.evaluate(QUIET)
     await pg.evaluate(GOOGLE % "fay@example.com"); await pg.wait_for_function("Acct.user")
     await open_room(pg); await pg.wait_for_timeout(600)
     await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); renderAll(); })()")
@@ -142,12 +143,12 @@ async def reopen(b):
     pg.on("request", lambda r: asked.append(r.method + " " + r.url.split("/api/", 1)[1].split("?")[0]) if "/api/" in r.url and "/api/account/" not in r.url else None)
     pg.on("request", lambda r: sent.append(r.url.rsplit("/", 1)[1]) if "/parts/" in r.url and r.method == "POST" else None)
     async def again():      # a new visit: the page is loaded afresh, My projects is opened, and the room is opened from it
-        await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 1"); asked.clear(); sent.clear()
+        await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 1"); await pg.evaluate(QUIET); asked.clear(); sent.clear()
         await pg.click("#acctBtn"); await pg.wait_for_selector("#projList .proj .chip.main")
         assert await pg.inner_text("#projList .proj .chip.main") == "Open" and await pg.locator("#codeAsk").is_visible() and "Picture only" not in await pg.inner_text("#projList .proj small")
         await pg.fill("#acctCode", CODE); await pg.click("#projList .proj .chip.main"); await toast(pg, "Opened")
         assert await pg.locator("#stage").is_visible() and not await pg.locator("#acctPop").is_visible() and await pg.evaluate("[S.step, H.length, R.length, S.busy]") == ["design", 0, 0, False]
-    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready"); await pg.evaluate(QUIET)
     await pg.evaluate(GOOGLE % "gil@example.com"); await pg.wait_for_function("Acct.user"); await pg.keyboard.press("Escape")
     await open_room(pg); await pg.wait_for_timeout(600)
     # 1. saved on the photo itself, with a wall color and a floor waiting
