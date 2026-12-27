@@ -6,14 +6,17 @@ a session: a long random token that the page keeps and sends back in the X-Accou
 here, so the database alone cannot be used to sign in as anyone.
 
 An account has a kind, home or pro, from its first day. A project is what a person keeps: a name, a small picture and
-a short summary of the look. (The whole room, to open again exactly as it was, comes with the next pass.)
+a short summary of the look, and the room itself in parts (its photo and outlines, the furniture-free picture, each AI
+picture of the visit, and an index saying how they go together), so the page can open it again exactly as it was
+without asking the AI for anything. The server keeps the parts as they are sent and hands them back only to their
+owner; it does not look inside them.
 
 Nothing here touches the photo, color, floor, furniture, price or matching parts.
 """
-import base64, binascii, datetime, hashlib, hmac, io, os, secrets, threading, time
+import base64, binascii, datetime, gzip, hashlib, hmac, io, json, os, re, secrets, threading, time
 
 import requests
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 from PIL import Image
 import sqlalchemy as sa
 
@@ -27,6 +30,9 @@ CODE_TRIES = 5               # wrong guesses at one code before it is thrown awa
 CODES_PER_EMAIL = 3          # codes one address can ask for in ten minutes
 CODES_PER_HOUR = 120         # for everyone together: a ceiling on what a flood of requests can cost in emails
 MAX_PROJECTS = 60
+MAX_PARTS = 12                        # the index, the furniture-free picture, the photo and up to eight AI pictures, with one to spare
+MAX_KEPT = 150 * 1024 * 1024          # what one account's saved rooms may take up, as kept (squeezed)
+PART_NAME = re.compile(r"[a-z0-9]{1,24}")
 KINDS = ("home", "pro")
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 
@@ -67,6 +73,17 @@ projects = sa.Table(
     sa.Column("updated_at", sa.DateTime, nullable=False),
     sa.Column("summary", sa.JSON, nullable=False),
     sa.Column("thumb", sa.LargeBinary),
+)
+
+parts = sa.Table(
+    "project_parts", M.md,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("project_id", sa.Integer, sa.ForeignKey("projects.id"), nullable=False, index=True),
+    sa.Column("name", sa.String(24), nullable=False),
+    sa.Column("data", sa.LargeBinary, nullable=False),                        # the part as sent, squeezed
+    sa.Column("size", sa.Integer, nullable=False),
+    sa.Column("updated_at", sa.DateTime, nullable=False),
+    sa.UniqueConstraint("project_id", "name"),
 )
 
 _lock = threading.Lock()
@@ -175,9 +192,14 @@ def user_view(u):
     return {"email": u.email, "name": u.name, "kind": u.kind, "since": M.stamp(u.created_at)}
 
 
-def project_view(p):
+def project_view(p, room=False):
     thumb = "data:image/jpeg;base64," + base64.b64encode(p.thumb).decode() if p.thumb else ""
-    return {"id": p.id, "name": p.name, "created": M.stamp(p.created_at), "updated": M.stamp(p.updated_at), "summary": p.summary or {}, "thumb": thumb}
+    return {"id": p.id, "name": p.name, "created": M.stamp(p.created_at), "updated": M.stamp(p.updated_at), "summary": p.summary or {}, "thumb": thumb, "room": bool(room)}
+
+
+def has_room(conn, pid):
+    """Whether the whole room is kept with this project (its index is there), so it can be opened again."""
+    return conn.execute(sa.select(parts.c.id).where(parts.c.project_id == pid, parts.c.name == "index")).first() is not None
 
 
 # ---------------------------------------------------------------- sessions
@@ -225,7 +247,8 @@ def welcome(conn, u, new):
 
 
 def list_projects(conn, user_id):
-    return [project_view(p) for p in conn.execute(sa.select(projects).where(projects.c.user_id == user_id).order_by(projects.c.updated_at.desc(), projects.c.id.desc()))]
+    whole = {row.project_id for row in conn.execute(sa.select(parts.c.project_id).join(projects, projects.c.id == parts.c.project_id).where(projects.c.user_id == user_id, parts.c.name == "index"))}
+    return [project_view(p, p.id in whole) for p in conn.execute(sa.select(projects).where(projects.c.user_id == user_id).order_by(projects.c.updated_at.desc(), projects.c.id.desc()))]
 
 
 # ---------------------------------------------------------------- the two ways in
@@ -384,6 +407,7 @@ def delete_me():
         u = signed_in(conn)
         if M.clean_email(j.get("confirm")) != u.email:
             raise Refused("Type your email address to confirm")
+        conn.execute(parts.delete().where(parts.c.project_id.in_(sa.select(projects.c.id).where(projects.c.user_id == u.id))))
         conn.execute(projects.delete().where(projects.c.user_id == u.id))
         conn.execute(sessions.delete().where(sessions.c.user_id == u.id))
         conn.execute(codes.delete().where(codes.c.email == u.email))
@@ -410,7 +434,7 @@ def add_project():
         t = M.now()
         pid = conn.execute(projects.insert().values(user_id=u.id, name=M.text(j.get("name"), 80, "A name for the project", required=True), created_at=t, updated_at=t,
                                                     summary=clean_summary(j.get("summary")), thumb=clean_thumb(j.get("thumb")))).inserted_primary_key[0]
-        return jsonify(project=project_view(own_project(conn, u, pid))), 201
+        return jsonify(project=project_view(own_project(conn, u, pid), has_room(conn, pid))), 201
 
 
 @bp.post("/api/account/projects/<int:pid>")
@@ -428,7 +452,7 @@ def change_project(pid):
         if "thumb" in j:
             change["thumb"] = clean_thumb(j.get("thumb"))
         conn.execute(projects.update().where(projects.c.id == pid).values(**change))
-        return jsonify(project=project_view(own_project(conn, u, pid)))
+        return jsonify(project=project_view(own_project(conn, u, pid), has_room(conn, pid)))
 
 
 @bp.post("/api/account/projects/<int:pid>/delete")
@@ -437,8 +461,53 @@ def delete_project(pid):
     with M.engine().begin() as conn:
         u = signed_in(conn)
         own_project(conn, u, pid)
+        conn.execute(parts.delete().where(parts.c.project_id == pid))
         conn.execute(projects.delete().where(projects.c.id == pid))
     return jsonify(deleted=True)
+
+
+# ---------------------------------------------------------------- the room itself, in parts
+@bp.post("/api/account/projects/<int:pid>/parts/<name>")
+@guarded
+def keep_part(pid, name):
+    """Keep one part of a saved room, replacing the part of that name. The part called index says which parts make
+    up the room now; any other part of the project is let go when it is saved."""
+    j = request.get_json(silent=True)
+    if not PART_NAME.fullmatch(name) or not isinstance(j, dict) or not j:
+        raise Refused("That part of the room cannot be saved")
+    data, t = gzip.compress(json.dumps(j, separators=(",", ":")).encode(), 5), M.now()
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        own_project(conn, u, pid)
+        have = {row.name: row.size for row in conn.execute(sa.select(parts.c.name, parts.c.size).where(parts.c.project_id == pid))}
+        if name not in have and len(have) >= MAX_PARTS:
+            raise Refused("This room has as many pictures saved as it can keep")
+        used = conn.execute(sa.select(sa.func.coalesce(sa.func.sum(parts.c.size), 0)).select_from(parts.join(projects, projects.c.id == parts.c.project_id)).where(projects.c.user_id == u.id)).scalar()
+        if used - have.get(name, 0) + len(data) > MAX_KEPT:
+            raise Refused("Your saved rooms are full. Delete a project to make room for this one.")
+        if name in have:
+            conn.execute(parts.update().where(parts.c.project_id == pid, parts.c.name == name).values(data=data, size=len(data), updated_at=t))
+        else:
+            conn.execute(parts.insert().values(project_id=pid, name=name, data=data, size=len(data), updated_at=t))
+        if name == "index" and isinstance(j.get("parts"), list):
+            keepers = {str(n) for n in j["parts"]} | {"index"}
+            conn.execute(parts.delete().where(parts.c.project_id == pid, parts.c.name.notin_(keepers)))
+        conn.execute(projects.update().where(projects.c.id == pid).values(updated_at=t))
+    return jsonify(saved=True, size=len(data))
+
+
+@bp.get("/api/account/projects/<int:pid>/parts/<name>")
+@guarded
+def give_part(pid, name):
+    if not PART_NAME.fullmatch(name):
+        raise Refused("That part of the room was not found", 404)
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        own_project(conn, u, pid)
+        row = conn.execute(sa.select(parts.c.data).where(parts.c.project_id == pid, parts.c.name == name)).first()
+    if row is None:
+        raise Refused("That part of the room was not found", 404)
+    return Response(gzip.decompress(row.data), mimetype="application/json")
 
 
 def init(app):

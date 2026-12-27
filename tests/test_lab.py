@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V43" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V44" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -243,11 +243,14 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<template id="sparkIcon">')]
     assert 'role="dialog" aria-modal="true" aria-labelledby="acctTitle" hidden>' in pop and 'id="googleBtn"' in pop and "No password to remember." in pop
     assert 'data-kind="home">My home</button>' in pop and 'data-kind="pro">My business</button>' in pop and 'href="terms.html"' in pop and 'href="privacy.html"' in pop
-    assert 'id="signOut">Sign out</button>' in pop and 'id="acctDelete">Delete my account</button>' in pop and "It cannot be undone." in pop and 'type="password"' not in pop
+    assert 'id="signOut">Sign out</button>' in pop and 'id="acctDelete">Delete my account</button>' in pop and "It cannot be undone." in pop and pop.count('type="password"') == 1 and 'id="acctCode" type="password" autocomplete="off"' in pop
     # the script: its own routes, its own header, the session in the browser's keeping; nothing of the engine's is called to change the room
     assert "API + '/api/account' + path" in js and "'X-Account': token() || mem" in js and "localStorage.setItem(KEY, t)" in js and "https://accounts.google.com/gsi/client" in js
-    for changer in ("setPaint(", "setFloor(", "setFloorOpt(", "act(", "keep(before", "restore(", "call(", "finish(", "say(", "$('code')"):
+    for changer in ("setPaint(", "setFloor(", "setFloorOpt(", "act(", "keep(before", "call(", "finish(", "say("):
         assert changer not in js, changer
+    # opening a saved room goes through the page's own doors: openRoom, goVersion and restore, each called once, in openSaved
+    assert js.count("await openRoom(first.seg, false, { empty, scan: idx.scan });") == 1 and js.count("restore({") == 1 and js.count("goVersion(") == 1
+    assert "async function openRoom(seg, sample, saved) {" in page and "if (!sample && !(saved && saved.scan)) sizeRoom(run);" in page
     assert "draw(full.getContext('2d'), false)" in js and "tags().map((g) => g.text)" in js and "priced()" in js and "tradeOf(p)" in js      # what it reads
     # the server hands the script out, and the image carries it
     from ai_beta import app as A

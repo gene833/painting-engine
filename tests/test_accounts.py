@@ -151,7 +151,7 @@ def test_projects_are_kept_changed_and_deleted_and_only_by_their_owner(c):
     assert c.post("/api/account/projects", json={"name": "Bad", "thumb": "data:image/jpeg;base64,AAAA"}, headers=dana).status_code == 422
     assert c.post("/api/account/projects", json={"name": "Bad", "thumb": "https://example.com/x.jpg"}, headers=dana).status_code == 422
     second = c.post("/api/account/projects", json={"name": "Shore condo"}, headers=dana).get_json()["project"]
-    assert second["thumb"] == "" and second["summary"] == {}
+    assert second["thumb"] == "" and second["summary"] == {} and second["room"] is False
     assert [q["name"] for q in c.get("/api/account/me", headers=dana).get_json()["projects"]] == ["Shore condo", "Maple Street house"]      # the newest first
     assert c.get("/api/account/me", headers=eve).get_json()["projects"] == []
     for path, body in (("/api/account/projects/%d" % p["id"], {"name": "Mine now"}), ("/api/account/projects/%d/delete" % p["id"], {})):
@@ -186,7 +186,7 @@ def test_the_accounts_tables_join_a_database_that_was_made_before_them(tmp_path,
     assert "users" not in sa.inspect(old).get_table_names()
     monkeypatch.setenv("DATABASE_URL", url); M._engine = None
     try:
-        assert {"users", "sessions", "login_codes", "projects", "painters", "jobs"} <= set(sa.inspect(M.engine()).get_table_names())
+        assert {"users", "sessions", "login_codes", "projects", "project_parts", "painters", "jobs"} <= set(sa.inspect(M.engine()).get_table_names())
     finally:
         M._engine = None
 
@@ -223,3 +223,48 @@ def test_an_email_goes_through_the_email_service_or_is_refused(monkeypatch):
         monkeypatch.setattr(AC.requests, "post", lambda url, **kw: Reply(403))
         with pytest.raises(M.Refused) as e: AC.send_email("a@example.com", "Hi", "Body")
         assert e.value.code == 503
+
+
+def test_a_saved_room_is_kept_in_parts_and_given_back_only_to_its_owner(c, monkeypatch):
+    dana, _ = google(c, "dana@example.com"); eve, _ = google(c, "eve@example.com")
+    pid = c.post("/api/account/projects", json={"name": "Maple Street"}, headers=dana).get_json()["project"]["id"]
+    path = "/api/account/projects/%d/parts/" % pid
+    photo = {"seg": {"photo": picture((640, 480)), "objects": [{"id": 1, "kind": "furniture"}], "mask_format": 2}}
+    assert c.post(path + "p0", json=photo, headers=dana).get_json()["saved"] is True
+    assert c.post(path + "empty", json={"photo": picture((640, 480))}, headers=dana).status_code == 200 and c.post(path + "pold", json={"seg": {"photo": "x"}}, headers=dana).status_code == 200
+    assert c.get("/api/account/me", headers=dana).get_json()["projects"][0]["room"] is False               # not a whole room until its index is there
+    index = {"v": 1, "versions": [{"part": "p0", "first": True}], "state": {"paint": {"walls": "#B9C4A7"}, "floorKey": "natural"}, "scan": None, "parts": ["p0", "empty"]}
+    assert c.post(path + "index", json=index, headers=dana).status_code == 200
+    assert c.get("/api/account/me", headers=dana).get_json()["projects"][0]["room"] is True
+    assert c.get(path + "index", headers=dana).get_json() == index and c.get(path + "p0", headers=dana).get_json() == photo      # given back exactly as sent
+    assert c.get(path + "pold", headers=dana).status_code == 404                                           # the index named the parts of the room: the rest were let go
+    with M.engine().connect() as conn:
+        rows = {r.name: r for r in conn.execute(sa.select(AC.parts))}
+    assert set(rows) == {"p0", "empty", "index"} and rows["p0"].data[:2] == b"\x1f\x8b" and rows["p0"].size == len(rows["p0"].data)      # kept squeezed
+    # a part is replaced by saving it again; names are plain; what is sent must be an object
+    assert c.post(path + "p0", json={"seg": {"photo": "again"}}, headers=dana).status_code == 200 and c.get(path + "p0", headers=dana).get_json() == {"seg": {"photo": "again"}}
+    for bad in ("P0", "p-0", "x" * 25, "..%2Findex"):
+        assert c.post(path + bad, json={"a": 1}, headers=dana).status_code in (404, 422), bad
+    assert c.post(path + "p1", json=[1, 2], headers=dana).status_code == 422 and c.post(path + "p1", json={}, headers=dana).status_code == 422
+    # someone else, or no one: nothing is given or taken
+    for h in (eve, {}):
+        assert c.get(path + "index", headers=h).status_code in (401, 404) and c.post(path + "p0", json={"a": 1}, headers=h).status_code in (401, 404)
+    assert c.get(path + "p0", headers=dana).get_json() == {"seg": {"photo": "again"}}
+    # limits: so many parts to a room, so much kept for an account
+    for n in range(AC.MAX_PARTS - 3):
+        assert c.post(path + "q%d" % n, json={"a": n}, headers=dana).status_code == 200
+    r = c.post(path + "onemore", json={"a": 1}, headers=dana)
+    assert r.status_code == 422 and "as many pictures" in r.get_json()["error"] and c.post(path + "q0", json={"a": "replaced"}, headers=dana).status_code == 200
+    monkeypatch.setattr(AC, "MAX_KEPT", sum(r.size for r in rows.values()))
+    r = c.post(path + "q1", json={"big": "y" * 4000 + os.urandom(3000).hex()}, headers=dana)
+    assert r.status_code == 422 and "saved rooms are full" in r.get_json()["error"]
+    # deleting the project, or the account, takes the parts with it
+    other = c.post("/api/account/projects", json={"name": "Shore condo"}, headers=dana).get_json()["project"]["id"]
+    monkeypatch.setattr(AC, "MAX_KEPT", 150 * 1024 * 1024)
+    assert c.post("/api/account/projects/%d/parts/index" % other, json={"v": 1}, headers=dana).status_code == 200
+    assert c.post("/api/account/projects/%d/delete" % pid, headers=dana).get_json() == {"deleted": True} and c.get(path + "index", headers=dana).status_code == 404
+    with M.engine().connect() as conn:
+        assert [r.project_id for r in conn.execute(sa.select(AC.parts))] == [other]
+    assert c.post("/api/account/delete", json={"confirm": "dana@example.com"}, headers=dana).get_json() == {"deleted": True}
+    with M.engine().connect() as conn:
+        assert conn.execute(sa.select(sa.func.count()).select_from(AC.parts)).scalar() == 0 and conn.execute(sa.select(sa.func.count()).select_from(AC.projects)).scalar() == 0

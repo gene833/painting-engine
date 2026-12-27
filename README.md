@@ -272,6 +272,24 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**Opening a saved room again (V44).** Save now keeps the whole room, and My projects has an Open button
+that brings it back exactly as it was, on any visit, without one request to the AI.
+
+- *What is kept*, as parts under the project (`project_parts`, squeezed, given back only to their owner,
+  at most 12 parts to a room and 150 MB to an account): the photo and each AI picture of the visit with their
+  outlines, exactly as the Versions list already holds them (`pack()`); the furniture-free picture
+  (`S.raw.empty`); and an index: which picture was the room, the colors and floor waiting on it, the room's
+  size for the price, and a small picture of each version. The first photo and the last eight AI pictures
+  are kept. Saving again sends only what is new.
+- *Opening* (`openSaved` in `account.js`) goes through the page's own doors and changes none of them:
+  `openRoom(seg, false, saved)` (its new third argument hands over the kept furniture-free picture and
+  size, so `emptyRoom` and `sizeRoom` have nothing to ask the AI), `goVersion` for the picture that was the
+  room, and `restore` for what was waiting on it. The other pictures arrive in the background.
+- *Not kept:* furniture that was moved or taken out but not made real, and the list of things to undo.
+- *The access code* is still needed for new AI pictures and for sending to pros in a room opened on a new
+  visit; My projects asks for it then (it goes into the page's usual box and is not saved).
+- Routes: `POST|GET /api/account/projects/<id>/parts/<name>`.
+
 **Accounts, the screens (V43).** `account.js`, loaded after the page's own script, with a walk-through in
 `tests/browser_account.py`. It shows only when `/api/account/config` says sign-in is connected.
 
