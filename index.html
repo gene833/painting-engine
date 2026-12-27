@@ -261,6 +261,8 @@ input[type=range]{width:100%;accent-color:var(--brand)}
 .btn .count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
 @media(max-width:899px),(orientation:portrait){.acts .btn{padding:8px 6px}}
 @media(max-width:389px){.acts .btn{gap:5px;font-size:15px}.acts #priceBtn{flex:1 1 0;font-size:16px}}      /* a small phone: both buttons still on one line each */
+/* a phone: the two main buttons are slimmer from top to bottom (44px, not 54) and exactly as wide as before */
+@media(max-width:699px){.action{padding:6px 16px}.action .acts .btn{min-height:44px;padding:4px 6px;border-radius:15px}.action .acts .btn .count{min-width:20px;height:20px;border-radius:10px;font-size:12px}}
 /* the questions before the price: a screen of their own on a phone, a panel on a desktop; one question at a time */
 html.asking{overflow:hidden}
 .sheet{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;background:var(--bg)}
@@ -437,7 +439,7 @@ html.popping{overflow:hidden}
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V40</span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><span class="step">Private preview · V41</span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -630,7 +632,7 @@ html.popping{overflow:hidden}
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V40</p>
+          <p class="fine">Private preview · V41</p>
         </details>
       </div>
       </div>
