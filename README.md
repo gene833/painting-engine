@@ -272,6 +272,26 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**Accounts, the server side (V42).** `ai_beta/accounts.py`, with its own checks in `tests/test_accounts.py`.
+Nothing in the app shows it yet; the screens come next.
+
+- *Who a person is.* No passwords. A person shows an email address is theirs with Google (the page hands the
+  server Google's signed note, and Google's own library checks it: the signature, that it was made for this
+  app, its date and its issuer), or with a six-digit code emailed to them (ten minutes, one use, five wrong
+  tries, three codes per address in ten minutes). Either way they get a session: a long random token the
+  page sends back in the `X-Account` header. Only a hash of it is stored. A session lasts sixty days from its
+  last use.
+- *An account has a kind*, `home` or `pro`, from its first day.
+- *Projects.* A name, a small picture and a short summary of the look, kept under the account; changed and
+  deleted only by their owner. (The whole room, to open again, comes with the next pass.)
+- *Routes.* `GET /api/account/config`, `POST /api/account/google`, `POST /api/account/code`,
+  `POST /api/account/code/check`, `GET|POST /api/account/me`, `POST /api/account/signout`,
+  `POST /api/account/delete`, `POST /api/account/projects`, `POST /api/account/projects/<id>`,
+  `POST /api/account/projects/<id>/delete`.
+- *Switches.* Accounts use the database that matching already uses (`DATABASE_URL`). Google sign-in is on
+  when `GOOGLE_CLIENT_ID` is set; email sign-in when `EMAIL_KEY` and `EMAIL_FROM` are set (the email goes
+  through Resend, which only sends from a domain you own). `/healthz` reports both under `accounts`.
+
 **Slimmer main buttons on a phone (V41).** Under 700px wide, Make it real and See my price are 44px tall
 instead of 54, and exactly as wide as before. Anywhere wider they are unchanged.
 

@@ -11,9 +11,9 @@ from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 from flask import Flask, request, jsonify, send_file
 
 try:
-    from . import refine, match, scan, lab
+    from . import refine, match, scan, lab, accounts
 except ImportError:  # run as a plain script
-    import refine, match, scan, lab
+    import refine, match, scan, lab, accounts
 
 ROOT = Path(__file__).resolve().parent.parent
 app = Flask(__name__)
@@ -91,7 +91,7 @@ def cleanup_enabled():
 def headers(resp):
     if request.headers.get("Origin") == ORIGIN:
         resp.headers["Access-Control-Allow-Origin"] = ORIGIN
-        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Account"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, OPTIONS"
         resp.headers["Vary"] = "Origin"
     resp.headers["Cache-Control"] = "no-store"
@@ -121,7 +121,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="41.0", lab=True, matching=match.configured(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="42.0", lab=True, matching=match.configured(), accounts=accounts.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -964,6 +964,7 @@ def edit():
 
 # Painter matching (its own module): customers send a job file to painters and get replies.
 match.init(app, authorized)
+accounts.init(app)
 
 # Room scan (its own module): one look at all the photos to size the room up for the estimate.
 scan.init(app, authorized, reserve)
