@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V47" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V48" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -245,7 +245,7 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
     js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
-    assert page.rstrip().endswith('<script src="account.js?v=47"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
+    assert page.rstrip().endswith('<script src="account.js?v=48"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
     assert '<button type="button" class="chip" id="acctBtn" hidden>Sign in</button>' in page
     assert page.count('keeprow" hidden>') + page.count('keeprow filmkeep" hidden>') == 2 and page.count('class="chip saveroom"') + page.count('class="chip main saveroom"') == 2 and 'class="chip myprojects"' in page
     pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<!-- a room of a project')]
@@ -298,6 +298,33 @@ def test_the_rooms_of_a_project_show_by_name_and_a_room_is_added_the_way_the_fir
     lock = json.load(open(os.path.join(here, "tests", "lock.json")))
     for name in ("callWhenFree", "segUnits", "stageFrom", "restore", "loadImage"):      # what the script leans on is held fixed
         assert name in lock["engine"], name
+
+
+def test_one_price_for_the_project_uses_the_pages_own_sums_and_asks_the_jobs_questions_once():
+    """One price for the project (V48). The price screen has a place for the project's rooms and their total, which
+    account.js fills through a hook. A room that is not open is priced by the page's own priced(), unchanged and under
+    lock, run on what is kept of that room. On the way to a price, a question that already has an answer is not shown."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
+    js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
+    card = page[page.index('id="priceCard"'):page.index('id="proCard"')]
+    assert '<h3 id="priceTitle">Price for this look</h3>' in card and card.index('id="priceNote"') < card.index('<div id="projPrice" hidden>') < card.index('id="proBtn"')
+    assert '<div id="projLines"></div>' in card and 'id="projNote"' in card
+    assert "let priceHook = null;" in page and page.count("if (priceHook) priceHook();") == 1 and "roomsHook = rooms; priceHook = projectPrice;" in js
+    # the sums are the page's: priced() and what it leans on are under lock, and the script only calls them
+    import json
+    lock = json.load(open(os.path.join(here, "tests", "lock.json")))
+    for name in ("priced", "asking", "lookSpec", "surfName", "estimate", "floorRate", "tradeOf", "priceLines"):
+        assert name in lock["engine"], name
+    for table in ("QUESTIONS", "RATE_DEFAULTS", "FLOOR_RATES", "STAIR_RATES", "OLD_FLOOR", "FURNITURE_FEE"):
+        assert table in lock["tables"], table
+    assert "const p = priced(), asks = asking();" in js and "} finally { Object.assign(S, was); }" in js      # the open room's own colors, floor, size and answers are always put back
+    assert "function priced(" not in js and "estimate(" not in js and "RATE" not in js
+    # what is asked once for the job, and what is asked for each room
+    assert "if (asks.includes('supply') && ans.supply) j.supply = ans.supply;" in js and "j.stairsRoom = rid;" in js and "surfaces: pic.surfaces.slice()," in js
+    # questions: on the way to the price the next one is the next without an answer; "Change my answers" goes through them all
+    assert "const next = S.askAll ? (S.askAt < list.length - 1 ? S.askAt + 1 : -1) : list.findIndex((q, i) => i > S.askAt && !S.ans[q]);" in page
+    assert "S.askAt = at; S.askAll = false; goStep('ask');" in page and "$('askAgain').onclick = () => { S.askAt = 0; S.askAll = true; goStep('ask'); };" in page
 
 
 def test_free_use_is_the_servers_to_decide_and_the_page_only_follows():

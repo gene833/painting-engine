@@ -4,6 +4,9 @@
    has changed, and before it gives way to another room.
    It talks only to /api/account/… and, for a room added to a project, asks for the new photo to be read exactly as
    the first screen does. It changes nothing in the photo, color, floor, furniture, price or matching parts.
+   The price is for the whole project (V48): what is asked once for the job (who buys the paint, the stairs) is kept
+   with the project and worked into each room's answers, and the price screen lists every room with what it could
+   cost and the total. A room that is not open is priced by the page's own priced(), run on what is kept of that room.
    If accounts are not connected on the server, none of this shows. */
 const Acct = (() => {
   if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };      // a page from before V46 that a browser still holds: accounts wait for its next load
@@ -177,12 +180,18 @@ const Acct = (() => {
   // The parts of rooms opened in this visit are held, so going back to one is quick. Three rooms at most: a phone
   // has only so much memory.
   const cache = new Map(), recent = [];
+  // What the price of a room is worked out from (its colors, floor, size and answers) is held for every room of the
+  // visit: it is small, and the price screen needs it for rooms that are not open.
+  const lean = new Map(), asking4 = new Set();
+  const slim = (idx) => ({ state: idx.state || {}, scan: idx.scan || null, surfaces: Array.isArray(idx.surfaces) ? idx.surfaces : null });
   function hold(rid, name, body) {
+    if (name === 'index') lean.set(rid, slim(body));
     cache.set(rid + '/' + name, body);
     const i = recent.indexOf(rid); if (i >= 0) recent.splice(i, 1); recent.push(rid);
     while (recent.length > 3) letGo(recent[0]);
   }
   function letGo(rid) { const i = recent.indexOf(rid); if (i >= 0) recent.splice(i, 1); for (const k of [...cache.keys()]) if (k.startsWith(rid + '/')) cache.delete(k); }
+  function forgetRoom(rid) { letGo(rid); lean.delete(rid); }
   async function getPart(rid, name) {
     if (cache.has(rid + '/' + name)) return cache.get(rid + '/' + name);
     const d = await api('/rooms/' + rid + '/parts/' + name, null, 'GET'); hold(rid, name, d); return d;
@@ -202,6 +211,74 @@ const Acct = (() => {
   async function settle(say) {
     if (unsettled() && say) flash(say, 95000);
     for (let t = 0; t < 90000 && unsettled(); t += 500) await sleep(500);
+  }
+
+  // ---- one price for the project. Two of the questions are about the whole job and are asked once: who buys the
+  //      paint, and whether stairs get the new floor. Their answers are kept with the project (its "job") and worked
+  //      into each room's own answers, so a room does not ask them again. The stairs are counted once, with the room
+  //      where they were said. The old floor and the furniture are asked for each room.
+  const same = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
+  function effective(ans, job, rid) {      // a room's answers with the job's worked in
+    const a = Object.assign({}, ans), j = job || {};
+    if (j.supply !== undefined) a.supply = j.supply;
+    if (j.stairs === undefined) { if (j.seen) delete a.stairs; }                     // not said yet for this job (or the room they were counted with is gone): it is asked
+    else a.stairs = +j.stairs && j.stairsRoom !== rid ? '0' : String(j.stairs);      // counted with another room: none here
+    return a;
+  }
+  function capture(job, ans, rid, asks) {      // what the answers given in a room say about the whole job
+    const j = Object.assign({}, job, { seen: 1 });      // seen: this job's answers are kept here from now on, not in each room
+    if (asks.includes('supply') && ans.supply) j.supply = ans.supply;
+    if (asks.includes('stairs')) {
+      if (ans.stairs === undefined) { /* not answered here yet */ }
+      else if (+ans.stairs) { j.stairs = String(ans.stairs); j.stairsRoom = rid; }
+      else if (!+j.stairs || j.stairsRoom === rid) { j.stairs = '0'; delete j.stairsRoom; }
+    } else if (j.stairsRoom === rid) { delete j.stairs; delete j.stairsRoom; }      // this room gets no new floor any more: the stairs are asked about again where one does
+    return j;
+  }
+  // A room that is not open, priced from what is kept of it. The page's own sums do it: its colors, floor, size and
+  // answers stand in for the open room's for the length of one call, and are put back.
+  function priceOf(k, ans) {
+    const st = k.state || {}, was = { pic: S.pic, paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, spec: S.spec, ans: S.ans, scan: S.scan };
+    try {
+      Object.assign(S, { pic: { surfaces: k.surfaces || [1, 2, 3, 4, 5, 6] }, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || was.floorOpt,
+                         spec: st.spec || { colors: {}, floor: '', floorOpt: null }, ans, scan: k.scan });
+      const p = priced(), asks = asking();
+      return { total: p.total.slice(), any: !!(p.paint || p.floor), open: asks.filter((q) => !ans[q]).length };
+    } finally { Object.assign(S, was); }
+  }
+  // Under the price of the room that is open: every room of the project with what it could cost, and the total.
+  function projectPrice() {
+    const box = $('projPrice'), p = kept() ? proj(saved.id) : null, on = !!p && p.rooms.length > 1 && S.step === 'price';
+    const me = p && p.rooms.find((r) => r.id === saved.room);
+    $('priceTitle').textContent = p && p.rooms.length > 1 && me ? 'Price for ' + me.name : 'Price for this look';
+    box.hidden = !on; if (!on) return;
+    const job = capture(p.job || {}, S.ans, saved.room, asking()), host = $('projLines'), sum = [0, 0]; let done = 0;
+    host.replaceChildren();
+    for (const r of p.rooms) {
+      const here = r.id === saved.room, k = lean.get(r.id), row = document.createElement(here || !r.whole ? 'div' : 'button'), a = document.createElement('div'), sub = document.createElement('small');
+      let words = '', range = null;
+      if (here) { const mine = priced(); if (mine.paint || mine.floor) range = mine.total; else words = 'Nothing picked yet'; }
+      else if (!r.whole) words = 'Not saved yet';
+      else if (!k) { words = 'Adding it up…'; fetchLean(r.id); }
+      else if (k.failed) words = 'Could not be read';
+      else { const x = priceOf(k, effective(k.state.ans, job, r.id)); if (!x.any) words = 'Nothing picked yet'; else if (x.open) words = 'Not priced yet'; else range = x.total; }
+      row.className = 'priceline roomline' + (here ? ' here' : '') + (!here && !r.whole ? ' off' : ''); a.textContent = r.name; if (here) { sub.textContent = 'This room'; a.append(sub); }
+      const b = document.createElement(range ? 'b' : 'span'); if (!range) b.className = 'wait';
+      b.textContent = range ? money(range[0]) + ' – ' + money(range[1]) : words; row.append(a, b);
+      if (row.tagName === 'BUTTON') { row.type = 'button'; row.setAttribute('aria-label', r.name + ': ' + b.textContent + '. Open its price.'); row.onclick = () => enter(p, r, 'price'); }
+      if (range) { sum[0] += range[0]; sum[1] += range[1]; done++; }
+      host.append(row);
+    }
+    const total = document.createElement('div'), t = document.createElement('div'), ts = document.createElement('small'), tb = document.createElement('b'), all = done === p.rooms.length;
+    total.className = 'priceline total'; t.textContent = all ? 'Project total' : 'Total so far'; ts.textContent = all ? p.rooms.length + ' rooms' : done + ' of ' + p.rooms.length + ' rooms priced'; t.append(ts);
+    tb.textContent = done ? money(sum[0]) + ' – ' + money(sum[1]) : '–'; total.append(t, tb); host.append(total);
+    $('projNote').textContent = (all ? '' : 'Tap a room to price it. ') + 'For now a request to pros covers the room that is open.';
+  }
+  async function fetchLean(rid) {      // a room not opened in this visit: the small part of it the price needs
+    if (asking4.has(rid)) return; asking4.add(rid);
+    try { lean.set(rid, slim(await api('/rooms/' + rid + '/parts/index', null, 'GET'))); } catch (e) { lean.set(rid, { failed: true, state: {} }); }
+    asking4.delete(rid);
+    if (S.step === 'price' && S.pic) renderPrice();
   }
 
   // ---- the whole room, kept in parts so it can be opened again exactly as it was without asking the AI for anything:
@@ -268,7 +345,7 @@ const Acct = (() => {
       if (!(parts.has('stage') && saved.stage === cur.uid)) { await putPart(rid, 'stage', packStage(pic)); parts.add('stage'); saved.stage = cur.uid; }
       stage = cur.uid; names.push('stage');
     }
-    await putPart(rid, 'index', { v: 1, versions: meta, parts: names, scan: S.scan && typeof S.scan === 'object' ? S.scan : null, stage, things: furnished(),
+    await putPart(rid, 'index', { v: 1, versions: meta, parts: names, scan: S.scan && typeof S.scan === 'object' ? S.scan : null, stage, things: furnished(), surfaces: pic.surfaces.slice(),
       state: { paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec, ans: S.ans } });
     for (const n of [...parts]) if (!names.includes(n)) parts.delete(n);
     return true;
@@ -298,6 +375,10 @@ const Acct = (() => {
     }
     if (!again) saved = { id: d.project.id, room: local.into ? d.room : d.project.rooms[0].id, of, parts: new Set(), stage: '', mark: '' };
     put(d.project);
+    if (S.raw) {      // what this room's answers say about the whole job is kept with the project
+      const job = capture(d.project.job || {}, S.ans, saved.room, asking());
+      if (!same(job, d.project.job)) put((await api('/projects/' + saved.id, { job })).project);      // (if this does not go through, neither does the save: it is tried again)
+    }
     let whole = false, why = '';
     try { whole = await keepRoom(); } catch (e) { why = e.message; }
     if (whole) { const p = proj(saved.id), r = p && p.rooms.find((x) => x.id === saved.room); if (r) r.whole = true; if (p) p.room = true; }
@@ -360,7 +441,7 @@ const Acct = (() => {
     let ok = false, swapped = false;
     try {
       try { await leave('Finishing this room first. About a minute.'); } catch (e) { throw Error('The room you are in could not be saved, so it stays open: ' + e.message); }
-      if (how === 'row') flash('Opening ' + r.name + '…', 20000);
+      if (how !== 'list') flash('Opening ' + r.name + '…', 20000);
       const idx = await getPart(r.id, 'index'), metas = idx.versions || [], m0 = metas.find((m) => m.first) || metas[0], has = idx.parts || [];
       if (!m0) throw Error('This room was not saved whole, so it cannot be opened.');
       const [first, empty] = await Promise.all([getPart(r.id, m0.part), has.includes('empty') ? getPart(r.id, 'empty').catch(() => null) : null]);
@@ -389,17 +470,19 @@ const Acct = (() => {
       const f = await refurnish(pic, cur || m0.on ? idx.things : null);      // the furniture where it was put, and the colors and floor that were waiting
       restore({ pic, list: f.list, props: f.props, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || S.floorOpt,
                 turn: typeof st.turn === 'number' ? st.turn : pic.aim, turnSet: !!st.turnSet, asked: st.asked || [], staged: f.staged, spec: st.spec || S.spec });
-      S.ans = Object.assign({}, st.ans);                                // what was answered for this room's price, so it is not asked again
+      S.ans = effective(st.ans, (proj(p.id) || p).job, r.id);          // what was answered for this room's price, and for the whole job, so it is not asked again
+      if (!Array.isArray(idx.surfaces)) saved.mark = '';                // kept before V48: it is kept once more, with what its price is worked out from
       S.target = 'walls'; H.length = 0; R.length = 0; renderAll();
-      saved.mark = mark();
-      close(); flash(how === 'row' ? r.name + ' is open, as you left it.' : 'Opened “' + (p.rooms.length > 1 ? r.name : p.name) + '”, as you saved it.');
+      if (Array.isArray(idx.surfaces)) saved.mark = mark();
+      close(); flash(how === 'list' ? 'Opened “' + (p.rooms.length > 1 ? r.name : p.name) + '”, as you saved it.' : r.name + ' is open, as you left it.');
       ok = true;
     } catch (e) {
       if (swapped) saved = null;      // it opened only in part: it is not kept from here, so what the server holds stays as it is
-      if (how === 'row') flash(e.message, 8000); else note('mineMsg', e.message);
+      if (how === 'list') note('mineMsg', e.message); else flash(e.message, 8000);
     }
     if (btn && btn.isConnected) btn.textContent = was;
     working = false; rooms();
+    if (ok && how === 'price' && !$('priceBtn').disabled) $('priceBtn').click();      // asked for from the list of rooms under the price: on to this room's price, by way of any question it still has (a room with nothing picked stays on the room)
     return ok;
   }
 
@@ -413,7 +496,11 @@ const Acct = (() => {
     return b;
   }
   function rooms() {
-    if (S.raw !== seen) { seen = S.raw; if (!kept()) local = next || { name: '', into: 0 }; next = null; }      // another room is open now
+    if (S.raw !== seen) {      // another room is open now
+      seen = S.raw; if (!kept()) local = next || { name: '', into: 0 }; next = null;
+      const into = !kept() && local.into ? proj(local.into) : null;
+      if (into && S.raw) S.ans = effective(S.ans, into.job, 0);      // a new room of a project: what was answered for the whole job is answered here too
+    }
     const on = cfg.ready && !!S.pic && !!S.raw && !S.sample && !$('stage').hidden && S.step === 'design';
     const wide = !narrow.matches, host = $(wide ? 'roomTabs' : 'roomRow'), other = $(wide ? 'roomRow' : 'roomTabs');
     if (!other.hidden || other.children.length) { other.hidden = true; other.replaceChildren(); other.dataset.sig = ''; }
@@ -532,7 +619,8 @@ const Acct = (() => {
     armed = 0;
     try {
       const d = await api('/rooms/' + r.id + '/delete'), here = kept() && saved.room === r.id;
-      put(d.project); letGo(r.id); closeRoom();
+      put(d.project); forgetRoom(r.id); closeRoom();
+      if (kept() && saved.room !== r.id) { S.ans = effective(S.ans, d.project.job, saved.room); renderAll(); }      // if the stairs were counted with the room that went, they are asked about again
       if (!here) { rooms(); return flash(r.name + ' is removed from this project.'); }
       saved = null;                                                   // the room that was open is gone: the project's first room opens in its place
       const to = d.project.rooms.find((x) => x.whole);
@@ -541,7 +629,7 @@ const Acct = (() => {
   };
 
   // ---- wiring
-  roomsHook = rooms;
+  roomsHook = rooms; priceHook = projectPrice;
   for (const id of ['roomTabs', 'roomRow']) $(id).addEventListener('wheel', (e) => {      // with a mouse: the wheel moves along a row of names that is longer than its place
     const host = $(id); if (host.scrollWidth <= host.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     host.scrollLeft += e.deltaY; e.preventDefault();
@@ -556,7 +644,7 @@ const Acct = (() => {
     try { user = (await api('/me', { kind: b.dataset.kind })).user; } catch (e) { /* it stays a home account; the question can be asked again later */ }
     $('acctKind').hidden = true; signedIn();
   };
-  const gone = () => { keep(''); mem = ''; user = null; projects = []; saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; close(); render(); };
+  const gone = () => { keep(''); mem = ''; user = null; projects = []; saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; lean.clear(); close(); render(); };
   $('signOut').onclick = async () => {
     try { await api('/signout'); } catch (e) { /* signed out on this device either way */ }
     gone(); flash('Signed out.');

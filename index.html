@@ -298,6 +298,17 @@ html.asking{overflow:hidden}
 .priceline{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:16px;font-weight:500}
 .priceline small{display:block;margin-top:2px;color:var(--quiet);font-size:13px;font-weight:400}
 .priceline b{font-size:16px;font-weight:500;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums}
+/* the whole project (V48): each room with what it could cost, and the total. A room's line opens that room's price. */
+#projPrice{margin-top:22px}
+#projPrice h4{margin:0;font-size:15px;line-height:22px;font-weight:600;letter-spacing:-.01em}
+#projLines{margin-top:2px}
+.roomline{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;font:inherit;font-size:16px;font-weight:500;color:var(--ink)}
+button.roomline{cursor:pointer}
+button.roomline:active{background:#F1F0EC}
+.roomline .wait{font-size:14px;font-weight:400;color:var(--quiet);white-space:nowrap}
+.roomline .wait::after{content:' ›'}
+.roomline.here .wait::after,.roomline.off .wait::after{content:''}
+button.roomline b::after{content:' ›';font-weight:400;color:var(--quiet)}      /* a line that opens its room says so */
 /* for the owner while testing: what each step took and cost. Closed unless opened. */
 details.owner{margin:18px 0 0;font-size:13px;color:var(--quiet)}
 details.owner summary{cursor:pointer;padding:6px 0}
@@ -482,7 +493,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V47</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V48</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -632,9 +643,15 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       </div>
 
       <div class="card" id="priceCard" hidden>
-        <h3>Price for this look</h3>
+        <h3 id="priceTitle">Price for this look</h3>
         <div id="priceLines" style="margin-top:4px"></div>
         <p class="fine" id="priceNote"></p>
+        <!-- a project with more than one room: each room with what it could cost, and the total (account.js) -->
+        <div id="projPrice" hidden>
+          <h4>The whole project</h4>
+          <div id="projLines"></div>
+          <p class="fine" id="projNote"></p>
+        </div>
         <button class="btn" type="button" id="proBtn" style="margin-top:12px" disabled>Get this confirmed by a local painter</button>
         <p class="fine" id="proNote"></p>
         <div class="row" style="justify-content:center;gap:4px"><button class="btn text small" type="button" id="askAgain">Change my answers</button><button class="btn text small" type="button" id="priceBack">Back to the room</button></div>
@@ -672,7 +689,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V47</p>
+          <p class="fine">Private preview · V48</p>
         </details>
       </div>
       </div>
@@ -1166,6 +1183,7 @@ $('backDoor').onclick = () => { showSetup(true); scrollTo(0, 0); };
 $('sampleTry').onclick = () => { showSetup(true); scrollTo(0, 0); };
 let FREE_USE = false;      // set by account.js when the server says a room can be made without an access code
 let roomsHook = null;      // set by account.js: draws the row of rooms. Called whenever the screen is drawn.
+let priceHook = null;      // set by account.js: lists the project's rooms and their total under the price. Called whenever the price is drawn.
 const ready = () => { $('buildBtn').disabled = S.busy || !(S.photo && $('consent').checked && (FREE_USE || $('code').value.trim().length >= 24)); };
 $('consent').onchange = ready; $('code').oninput = ready;
 
@@ -2331,17 +2349,20 @@ function renderAsk(way) {
 }
 // A tap on an answer keeps it and moves on by itself; Next does the same for an answer already given.
 function answer(key, value) { S.ans[key] = value; renderAsk(); clearTimeout(askTimer); askTimer = setTimeout(askNext, 280); }
+// On the way to the price the next question is the next one without an answer (in a project, what was answered for
+// the whole job is answered already); "Change my answers" goes through them all, one after the other.
 function askNext() {
   clearTimeout(askTimer); const list = asking(); if (S.step !== 'ask' || !S.ans[list[S.askAt]]) return;
-  if (S.askAt < list.length - 1) { S.askAt++; renderAsk('next'); } else if (list.every((q) => S.ans[q])) goStep('price'); else { S.askAt = list.findIndex((q) => !S.ans[q]); renderAsk('next'); }
+  const next = S.askAll ? (S.askAt < list.length - 1 ? S.askAt + 1 : -1) : list.findIndex((q, i) => i > S.askAt && !S.ans[q]);
+  if (next >= 0) { S.askAt = next; renderAsk('next'); } else if (list.every((q) => S.ans[q])) goStep('price'); else { S.askAt = list.findIndex((q) => !S.ans[q]); renderAsk('next'); }
 }
 function goStep(step) { clearTimeout(askTimer); S.step = step; S.sel = []; S.marked = false; S.view = 'room'; renderAll(); scrollTo({ top: 0, behavior: 'smooth' }); $('pane').scrollTop = 0; }
 // See my price: straight to the price when every question that fits already has an answer, else to the first one that has none.
-$('priceBtn').onclick = () => { const at = asking().findIndex((q) => !S.ans[q]); if (at < 0) return goStep('price'); S.askAt = at; goStep('ask'); };
+$('priceBtn').onclick = () => { const at = asking().findIndex((q) => !S.ans[q]); if (at < 0) return goStep('price'); S.askAt = at; S.askAll = false; goStep('ask'); };
 $('askGo').onclick = askNext;
 $('askPrev').onclick = () => { clearTimeout(askTimer); if (S.askAt > 0) { S.askAt--; renderAsk('prev'); } };
 $('askBack').onclick = () => goStep('design');
-$('askAgain').onclick = () => { S.askAt = 0; goStep('ask'); };
+$('askAgain').onclick = () => { S.askAt = 0; S.askAll = true; goStep('ask'); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.step === 'ask') goStep('design'); });
 $('priceBack').onclick = () => goStep('design');
 function renderAll() {
@@ -2875,6 +2896,7 @@ function renderPrice() {
   $('proTitle').textContent = Many + ' near you'; $('zipGo').textContent = 'Find ' + many;
   $('zipWhy').textContent = 'It finds ' + many + ' who work near you. Nobody is contacted yet.';
   if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; closeContact(); }      // the look now needs another kind of pro: the list is asked for again
+  if (priceHook) priceHook();
 }
 
 // ---------------------------------------------------------------- hand this look to local pros
@@ -3012,6 +3034,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=47"></script>
+<script src="account.js?v=48"></script>
 </body>
 </html>
