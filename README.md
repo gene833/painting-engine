@@ -272,6 +272,30 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**One price for the project (V48).** The second of three passes on rooms in a project. (One request to pros
+for the whole project is next; until then a request covers the room that is open, and the price screen says so.)
+
+- *Asked once for the job:* who buys the paint, and whether stairs get the new floor. Their answers are kept
+  with the project (`projects.job`, a new column the server adds to an older database by itself) and worked
+  into each room's own answers (`effective()`), so a room does not ask them again. *Asked for each room:* the
+  old floor, and who moves the furniture.
+- *The stairs are counted once,* with the room where they were said (`job.stairsRoom`); every other room has
+  none. If that room is removed, or no longer gets a floor, they are asked about again where a floor is priced.
+  "Change my answers" in another room can move them there.
+- *On the way to a price, a question that already has an answer is not shown* (`askNext()`); "Change my
+  answers" still goes through them all.
+- *The price screen* shows the open room's price as before, then every room of the project with what it could
+  cost and the total (`#projPrice`, filled by `projectPrice()` in `account.js` through `priceHook`). A room
+  with an open question says "Not priced yet", one with no changes "Nothing picked yet", and the total is
+  then "so far". A room's line opens that room, on its price.
+- *A room that is not open is priced by the page's own `priced()`,* unchanged and under lock: what is kept of
+  that room (its colors, floor, size, answers, and which surfaces its picture has) stands in for the open
+  room's for the length of one call and is put back (`priceOf()`). So a room's line and that room's own price
+  screen always agree; the walk-through checks this to the dollar. A change to a job answer in one room
+  therefore changes every room's line at once.
+- Nothing of the engine is changed and the lock holds. Checked on PostgreSQL 16 with a project kept by the V47
+  code.
+
 **The zip code in a pop-up (V47).** On a phone the zip code box sat under the price, where the keyboard
 covered it. It is now a pop-up at the top of the screen (`#zipPop`, class `pop top`): the keyboard comes up
 under it, so the box and its button stay in sight, and it opens ready to type in with a number pad. The list it

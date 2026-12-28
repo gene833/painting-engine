@@ -270,10 +270,118 @@ async def trouble(b):
     await ctx.close()
 
 
+ROWS = "[...document.querySelectorAll('#projLines .priceline')].map((r) => [r.firstChild.childNodes[0].textContent, r.lastChild.textContent, r.tagName, r.firstChild.querySelector('small') ? r.firstChild.querySelector('small').textContent : ''])"
+LINES = "[...document.querySelectorAll('#priceLines .priceline')].map((r) => r.firstChild.childNodes[0].textContent)"
+JOB = "Acct.projects.find((p) => p.id === Acct.saved.id).job"
+money = lambda r: "$%s – $%s" % (format(int(r[0]), ","), format(int(r[1]), ","))
+
+
+async def see_price(pg, answers, again=False):
+    """See my price (or Change my answers), answering what is asked. Gives back the questions that were shown, in order."""
+    await pg.evaluate("document.getElementById('%s').click()" % ("askAgain" if again else "priceBtn")); shown = []
+    for _ in range(8):
+        await pg.wait_for_function("S.step === 'price' || (S.step === 'ask' && !!document.getElementById('askList').dataset.q)")
+        if await pg.evaluate("S.step") == "price": break
+        q = await pg.evaluate("document.getElementById('askList').dataset.q"); shown.append(q)
+        if q in answers: await pg.locator("#askList [data-value='%s']" % answers[q]).click()
+        else: await pg.click("#askGo")                                   # the answer it has stays
+        await pg.wait_for_timeout(500)
+    await pg.wait_for_function("S.step === 'price'"); return shown
+
+
+async def add_room(pg, name, rooms):
+    await pg.evaluate("goStep('design')")
+    await pg.tap("#roomRow .roomchip.add"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    await pg.fill("#roomName", name); await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])"); await pg.tap("#roomGo")
+    await added(pg, rooms)
+
+
+async def price(b):
+    """One price for the project (V48): what is asked for the whole job is asked once, each room is asked about its
+    own old floor and furniture, and the price screen lists every room with what it could cost and the total."""
+    ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e))); asked, sent = watch(pg)
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    await pg.evaluate(GOOGLE % "vera@example.com"); await pg.wait_for_function("Acct.user")
+    await open_room(pg); await pg.wait_for_timeout(500)
+    # the first room: paint and a floor, so all four questions are asked. One room, so the price is as it always was.
+    await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); setFloor('natural'); renderAll(); })()")
+    assert await see_price(pg, {"supply": "me", "old": "carpet", "stairs": "1", "move": "pro"}) == ["supply", "old", "stairs", "move"]
+    p1 = await pg.evaluate("priced().total"); lines = await pg.evaluate(LINES)
+    assert "Stairs" in lines and "Taking out the old carpet" in lines and await pg.inner_text("#priceTitle") == "Price for this look" and not await pg.locator("#projPrice").is_visible()
+    # a second room joins the project. What was answered for the whole job is answered there already…
+    await add_room(pg, "Bedroom", 2)
+    rid1 = await pg.evaluate("Acct.projects[0].rooms[0].id")
+    assert await pg.evaluate("S.ans") == {"supply": "me", "stairs": "0"} and await pg.evaluate(JOB) == {"seen": 1, "supply": "me", "stairs": "1", "stairsRoom": rid1}
+    await pg.evaluate("(() => { setPaint('walls', '#2F4058'); setFloor('natural'); renderAll(); })()")
+    # …so only this room's own questions are asked: its old floor, its furniture. The stairs are counted once, with the first room.
+    assert await see_price(pg, {"old": "none", "move": "me"}) == ["old", "move"]
+    p2 = await pg.evaluate("priced().total"); lines = await pg.evaluate(LINES)
+    assert await pg.evaluate("S.ans") == {"supply": "me", "stairs": "0", "old": "none", "move": "me"} and "Stairs" not in lines and not any("old" in l for l in lines), lines
+    # the price screen: this room's price as before, then every room of the project and the total. The room that is not open is priced by the same sums, to the dollar.
+    assert await pg.inner_text("#priceTitle") == "Price for Bedroom" and await pg.locator("#projPrice").is_visible()
+    assert await pg.evaluate(ROWS) == [["Room 1", money(p1), "BUTTON", ""], ["Bedroom", money(p2), "DIV", "This room"], ["Project total", money([p1[0] + p2[0], p1[1] + p2[1]]), "DIV", "2 rooms"]], (await pg.evaluate(ROWS), p1, p2)
+    assert await pg.inner_text("#projNote") == "For now a request to pros covers the room that is open."
+    box, pro = await pg.locator("#projPrice").bounding_box(), await pg.locator("#proBtn").bounding_box()
+    assert box["y"] + box["height"] <= pro["y"] + 1 and (await pg.locator("#projLines .roomline").first.bounding_box())["height"] >= 44 and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    await pg.evaluate("document.getElementById('projPrice').scrollIntoView({ block: 'center' })"); await shot(pg, "rooms-10-project-price")
+    # an answer for the whole job changed in one room changes every room's price: who buys the paint
+    assert await see_price(pg, {"supply": "pro"}, again=True) == ["supply", "old", "stairs", "move"]      # Change my answers goes through them all
+    q2 = await pg.evaluate("priced().total"); rows = await pg.evaluate(ROWS)
+    assert q2[1] > p2[1] and rows[0][1] != money(p1) and rows[1][1] == money(q2) and await pg.evaluate("S.ans.supply") == "pro", (rows, p1, p2, q2)      # the painter's price has the paint in it
+    # a room's line opens that room, on its price. It has the job's new answer, and its own sums give what the line said.
+    said = rows[0][1]; asked.clear()
+    await pg.locator("#projLines button.roomline").first.tap(); await pg.wait_for_function("S.step === 'price' && Acct.kept() && Acct.saved.room === %d" % rid1, timeout=30000)
+    q1 = await pg.evaluate("priced().total")
+    assert money(q1) == said and await pg.evaluate("S.ans") == {"supply": "pro", "old": "carpet", "stairs": "1", "move": "pro"} and "Stairs" in await pg.evaluate(LINES) and not (set(asked) & AI), (q1, said, asked)
+    assert await pg.inner_text("#priceTitle") == "Price for Room 1" and await pg.evaluate(ROWS) == [["Room 1", money(q1), "DIV", "This room"], ["Bedroom", money(q2), "BUTTON", ""], ["Project total", money([q1[0] + q2[0], q1[1] + q2[1]]), "DIV", "2 rooms"]]
+    assert await pg.evaluate(JOB) == {"seen": 1, "supply": "pro", "stairs": "1", "stairsRoom": rid1}
+    # a third room with nothing picked, then with paint and its question open: the list says so, and the total is "so far"
+    await add_room(pg, "Hall", 3)
+    await pg.evaluate("goStep('design')"); await pg.locator("#roomRow .roomchip").nth(1).tap(); await toast(pg, "Bedroom is open, as you left it.")
+    assert await see_price(pg, {}) == []                                                                                # nothing left to ask in the bedroom
+    rows = await pg.evaluate(ROWS)
+    assert rows == [["Room 1", money(q1), "BUTTON", ""], ["Bedroom", money(q2), "DIV", "This room"], ["Hall", "Nothing picked yet", "BUTTON", ""], ["Total so far", money([q1[0] + q2[0], q1[1] + q2[1]]), "DIV", "2 of 3 rooms priced"]], rows
+    assert await pg.inner_text("#projNote") == "Tap a room to price it. For now a request to pros covers the room that is open."
+    await pg.locator("#projLines button.roomline").nth(1).tap(); await toast(pg, "Hall is open, as you left it.")
+    assert await pg.evaluate("[S.step, document.getElementById('priceBtn').disabled, Acct.kept()]") == ["design", True, True]      # nothing to price yet: its line opens the room, to pick something
+    await pg.evaluate("(() => { setPaint('walls', '#B9785A'); renderAll(); })()")
+    await pg.locator("#roomRow .roomchip").nth(1).tap(); await toast(pg, "Bedroom is open, as you left it."); await see_price(pg, {})
+    assert (await pg.evaluate(ROWS))[2:] == [["Hall", "Not priced yet", "BUTTON", ""], ["Total so far", money([q1[0] + q2[0], q1[1] + q2[1]]), "DIV", "2 of 3 rooms priced"]]
+    await shot(pg, "rooms-11-not-priced-yet")
+    # its line leads to its one open question (the paint is the job's, already answered), and then all three are in the total
+    await pg.locator("#projLines button.roomline").nth(1).tap(); await pg.wait_for_function("S.step === 'ask' && document.getElementById('askList').dataset.q === 'move'", timeout=30000)
+    await pg.locator("#askList [data-value='me']").click(); await pg.wait_for_function("S.step === 'price'")
+    q3 = await pg.evaluate("priced().total")
+    assert await pg.evaluate("S.ans") == {"supply": "pro", "stairs": "0", "move": "me"}, await pg.evaluate("S.ans")
+    assert await pg.evaluate(ROWS) == [["Room 1", money(q1), "BUTTON", ""], ["Bedroom", money(q2), "BUTTON", ""], ["Hall", money(q3), "DIV", "This room"], ["Project total", money([q1[0] + q2[0] + q3[0], q1[1] + q2[1] + q3[1]]), "DIV", "3 rooms"]], await pg.evaluate(ROWS)
+    # the room the stairs were counted with is taken out: the stairs are asked about again, in the room that still gets a floor
+    await pg.evaluate("goStep('design')"); await pg.locator("#roomRow .roomchip").first.tap(); await toast(pg, "Room 1 is open, as you left it.")
+    await pg.tap("#roomRow .roomchip[aria-pressed=true]"); await pg.wait_for_selector("#roomPop:not([hidden])"); await pg.tap("#roomRemove"); await pg.tap("#roomRemove")
+    await toast(pg, "Bedroom is open, as you left it.")
+    assert await pg.evaluate(JOB) == {"seen": 1, "supply": "pro"} and await pg.evaluate("S.ans") == {"supply": "pro", "old": "none", "move": "me"}
+    assert await see_price(pg, {"stairs": "2"}) == ["stairs"]
+    q2s = await pg.evaluate("priced().total")
+    assert "Stairs" in await pg.evaluate(LINES) and q2s[1] > q2[1] and await pg.evaluate(ROWS) == [["Bedroom", money(q2s), "DIV", "This room"], ["Hall", money(q3), "BUTTON", ""], ["Project total", money([q2s[0] + q3[0], q2s[1] + q3[1]]), "DIV", "2 rooms"]]
+    await pg.wait_for_function("Acct.projects[0].job.stairsRoom === Acct.saved.room && Acct.projects[0].job.stairs === '2'", timeout=20000)      # kept with the project, by itself
+    # a new visit: the project opens on a room, and a room not opened in this visit is still priced, from what is kept of it
+    await pg.wait_for_timeout(1500); await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 1 && Acct.projects[0].rooms.length === 2"); asked.clear()
+    await pg.tap("#acctBtn"); await pg.wait_for_selector("#projList .proj"); await pg.fill("#acctCode", CODE); await pg.locator("#projList .rooms .roomchip").first.tap(); await toast(pg, "Opened “Bedroom”, as you saved it.")
+    assert await see_price(pg, {}) == []
+    await pg.wait_for_function("![...document.querySelectorAll('#projLines .wait')].some((e) => e.textContent.includes('Adding'))", timeout=20000)
+    assert await pg.evaluate(ROWS) == [["Bedroom", money(q2s), "DIV", "This room"], ["Hall", money(q3), "BUTTON", ""], ["Project total", money([q2s[0] + q3[0], q2s[1] + q3[1]]), "DIV", "2 rooms"]] and not (set(asked) & AI), asked
+    # on a computer the price is in the panel beside the room, the list of rooms with it, and nothing scrolls the page
+    await pg.set_viewport_size({"width": 1440, "height": 800}); await pg.wait_for_timeout(600)
+    assert await pg.locator("#projPrice").is_visible() and await pg.evaluate("document.documentElement.scrollHeight <= innerHeight") and len(await pg.evaluate(ROWS)) == 3
+    await shot(pg, "rooms-12-project-price-computer")
+    assert errs == [], errs
+    await ctx.close()
+
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        await phone(b); await computer(b); await trouble(b)
+        await phone(b); await computer(b); await trouble(b); await price(b)
         await b.close()
     print("rooms: ok")
 

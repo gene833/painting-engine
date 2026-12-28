@@ -117,7 +117,8 @@ samples = sa.Table(
 )
 # Columns added after the first version. A database made earlier gets them on start-up.
 ADDED = (("painters", "place_id", "VARCHAR(200)"), ("picks", "place_id", "VARCHAR(200)"), ("picks", "outreach", "VARCHAR(16)"),
-         ("painters", "trade", "VARCHAR(12)"), ("jobs", "trade", "VARCHAR(12)"))
+         ("painters", "trade", "VARCHAR(12)"), ("jobs", "trade", "VARCHAR(12)"),
+         ("projects", "job", "JSON"))      # V48: what was answered for the whole job (accounts.py)
 
 _engine = None
 _engine_url = None
@@ -175,8 +176,9 @@ def engine():
 def upgrade(eng):
     """Add the columns newer versions need to a database made by an older one. Nothing is dropped or rewritten."""
     have = sa.inspect(eng)
+    tables = set(have.get_table_names())
     for table, column, kind in ADDED:
-        if column not in {c["name"] for c in have.get_columns(table)}:
+        if table in tables and column not in {c["name"] for c in have.get_columns(table)}:      # (a table this run does not use is left alone)
             guard = "IF NOT EXISTS " if eng.dialect.name == "postgresql" else ""
             with eng.begin() as conn:
                 conn.execute(sa.text(f"ALTER TABLE {table} ADD COLUMN {guard}{column} {kind}"))

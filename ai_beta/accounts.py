@@ -78,6 +78,7 @@ projects = sa.Table(
     sa.Column("updated_at", sa.DateTime, nullable=False),
     sa.Column("summary", sa.JSON, nullable=False),
     sa.Column("thumb", sa.LargeBinary),
+    sa.Column("job", sa.JSON),                                               # V48: what was answered for the whole job, once: who buys the paint, the stairs
 )
 
 parts = sa.Table(
@@ -230,7 +231,21 @@ def project_view(p, its_rooms):
     of its rooms can be opened again (what pages before V46 look at)."""
     thumb = "data:image/jpeg;base64," + base64.b64encode(p.thumb).decode() if p.thumb else ""
     return {"id": p.id, "name": p.name, "created": M.stamp(p.created_at), "updated": M.stamp(p.updated_at), "summary": p.summary or {}, "thumb": thumb,
-            "room": any(r["whole"] for r in its_rooms), "rooms": its_rooms}
+            "room": any(r["whole"] for r in its_rooms), "rooms": its_rooms, "job": p.job or {}}
+
+
+def clean_job(value):
+    """What was answered for the whole job, so no room asks it again: a few short words or whole numbers under short
+    names (who buys the paint; the stairs, and the room they are counted with). Anything else is dropped."""
+    out = {}
+    for key, v in (value.items() if isinstance(value, dict) else ()):
+        if not (isinstance(key, str) and re.fullmatch(r"[A-Za-z]{1,20}", key)) or len(out) >= 12:
+            continue
+        if isinstance(v, str) and 0 < len(v.strip()) <= 40:
+            out[key] = v.strip()
+        elif isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 31:
+            out[key] = v
+    return out
 
 
 def clean_room_name(value, default=""):
@@ -531,7 +546,7 @@ def add_project():
             raise Refused("That is the most projects one account can keep. Delete one to add another.")
         t, summary, thumb = M.now(), clean_summary(j.get("summary")), clean_thumb(j.get("thumb"))
         pid = conn.execute(projects.insert().values(user_id=u.id, name=M.text(j.get("name"), 80, "A name for the project", required=True), created_at=t, updated_at=t,
-                                                    summary=dict(summary, rooms=1), thumb=thumb)).inserted_primary_key[0]
+                                                    summary=dict(summary, rooms=1), thumb=thumb, job=clean_job(j.get("job")))).inserted_primary_key[0]
         conn.execute(rooms.insert().values(project_id=pid, name=clean_room_name(j.get("room"), "Room 1"), position=1, created_at=t, updated_at=t, summary=summary, thumb=thumb))
         return jsonify(project=one_project(conn, u, pid)), 201
 
@@ -539,7 +554,8 @@ def add_project():
 @bp.post("/api/account/projects/<int:pid>")
 @guarded
 def change_project(pid):
-    """Rename a project. A page from before V46 also sends the look and the picture here: they are its first room's."""
+    """Rename a project, or keep what was answered for the whole job. A page from before V46 also sends the look and
+    the picture here: they are its first room's."""
     j = request.get_json(silent=True) or {}
     with M.engine().begin() as conn:
         u = signed_in(conn)
@@ -547,6 +563,8 @@ def change_project(pid):
         t = M.now()
         if "name" in j:
             conn.execute(projects.update().where(projects.c.id == pid).values(name=M.text(j.get("name"), 80, "A name for the project", required=True), updated_at=t))
+        if "job" in j:                                                    # what was answered for the whole job: kept as a whole, as the page sends it
+            conn.execute(projects.update().where(projects.c.id == pid).values(job=clean_job(j.get("job")), updated_at=t))
         old = room_change({k: j[k] for k in ("summary", "thumb") if k in j})
         if old:
             conn.execute(rooms.update().where(rooms.c.id == first_room(conn, pid).id).values(updated_at=t, **old))
@@ -608,6 +626,10 @@ def delete_room(rid):
             raise Refused("This is the project's only room. To remove it, delete the project in My projects.")
         conn.execute(room_parts.delete().where(room_parts.c.room_id == rid))
         conn.execute(rooms.delete().where(rooms.c.id == rid))
+        job = dict(conn.execute(sa.select(projects.c.job).where(projects.c.id == r.project_id)).scalar() or {})
+        if job.get("stairsRoom") == rid:                                  # the stairs were counted with this room: they are asked about again where the next floor is priced
+            job.pop("stairs", None); job.pop("stairsRoom", None)
+            conn.execute(projects.update().where(projects.c.id == r.project_id).values(job=job))
         freshen(conn, r.project_id, M.now())
         return jsonify(deleted=True, project=one_project(conn, u, r.project_id))
 

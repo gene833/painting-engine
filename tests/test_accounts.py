@@ -374,3 +374,48 @@ def test_a_page_from_before_rooms_still_saves_and_opens_its_room(c):
     assert c.get(old + "p0", headers=dana).get_json() == {"seg": {"photo": "x"}}                     # still the first room, with a second one there
     r = c.post("/api/account/projects/%d" % p["id"], json={"summary": {"rooms": 1, "colors": "Navy walls"}, "thumb": picture((640, 640))}, headers=dana).get_json()["project"]
     assert r["rooms"][0]["summary"]["colors"] == "Navy walls" and r["summary"] == {"colors": "Navy walls", "rooms": 2} and r["thumb"] != p["thumb"]
+
+
+def test_what_was_answered_for_the_whole_job_is_kept_with_the_project(c):
+    """Who buys the paint, and the stairs (with the room they are counted in), are asked once for a project (V48)."""
+    dana, _ = google(c, "dana@example.com"); eve, _ = google(c, "eve@example.com")
+    assert c.post("/api/account/projects", json={"name": "No answers yet"}, headers=dana).get_json()["project"]["job"] == {}
+    sent = {"supply": "me", "stairs": "1", "stairsRoom": 7, "bad key!": "x", "long": "y" * 41, "flag": True, "deep": {"a": 1}, "none": None, "blank": "  ", "neg": -1}
+    p = c.post("/api/account/projects", json={"name": "Maple Street", "room": "Living room", "job": sent}, headers=dana).get_json()["project"]
+    pid = p["id"]
+    assert p["job"] == {"supply": "me", "stairs": "1", "stairsRoom": 7}                             # short words and whole numbers under short names; the rest is dropped
+    assert c.get("/api/account/me", headers=dana).get_json()["projects"][0]["job"] == p["job"]
+    # it is kept as a whole, as the page sends it; a rename leaves it alone; nobody else can touch it
+    r = c.post("/api/account/projects/%d" % pid, json={"job": {"supply": "pro"}}, headers=dana).get_json()["project"]
+    assert r["job"] == {"supply": "pro"} and r["name"] == "Maple Street"
+    assert c.post("/api/account/projects/%d" % pid, json={"name": "Maple St"}, headers=dana).get_json()["project"]["job"] == {"supply": "pro"}
+    assert c.post("/api/account/projects/%d" % pid, json={"job": {"supply": "me"}}, headers=eve).status_code == 404
+    assert c.post("/api/account/projects/%d" % pid, json={"job": "pro"}, headers=dana).get_json()["project"]["job"] == {}
+    # the stairs are counted with one room. When that room is taken out they are asked about again; another room going changes nothing.
+    bed = c.post("/api/account/projects/%d/rooms" % pid, json={"name": "Bedroom"}, headers=dana).get_json()["room"]
+    den = c.post("/api/account/projects/%d/rooms" % pid, json={"name": "Den"}, headers=dana).get_json()["room"]
+    job = {"supply": "pro", "stairs": "2", "stairsRoom": bed}
+    assert c.post("/api/account/projects/%d" % pid, json={"job": job}, headers=dana).get_json()["project"]["job"] == job
+    assert c.post("/api/account/rooms/%d/delete" % den, headers=dana).get_json()["project"]["job"] == job
+    assert c.post("/api/account/rooms/%d/delete" % bed, headers=dana).get_json()["project"]["job"] == {"supply": "pro"}
+    assert c.post("/api/account/rooms/%d" % p["rooms"][0]["id"], json={"name": "Front room"}, headers=dana).get_json()["project"]["job"] == {"supply": "pro"}      # saving a room leaves it alone too
+
+
+def test_a_database_from_before_job_answers_gains_the_column_and_loses_nothing(tmp_path, monkeypatch):
+    url = "sqlite:///" + str(tmp_path / "v47.db")
+    monkeypatch.setenv("DATABASE_URL", url); monkeypatch.setenv("GOOGLE_CLIENT_ID", CLIENT); M._engine = None
+    monkeypatch.setattr(AC, "google_claims", lambda cred: {"aud": CLIENT, "iss": "https://accounts.google.com", "exp": str(int(time.time()) + 600), "email": cred, "email_verified": "true", "sub": "g-" + cred})
+    try:
+        c = A.app.test_client()
+        dana = {"X-Account": c.post("/api/account/google", json={"credential": "dana@example.com"}).get_json()["session"]}
+        pid = c.post("/api/account/projects", json={"name": "Saved in V47", "thumb": picture(), "summary": {"colors": "Sage walls"}}, headers=dana).get_json()["project"]["id"]
+        with M.engine().begin() as conn:                                  # as V47 left the table: no column for the job's answers
+            conn.execute(sa.text("ALTER TABLE projects DROP COLUMN job"))
+        assert "job" not in {col["name"] for col in sa.inspect(M.engine()).get_columns("projects")}
+        M._engine = None                                                  # the server starts again, on V48
+        assert "job" in {col["name"] for col in sa.inspect(M.engine()).get_columns("projects")}
+        p = c.get("/api/account/me", headers=dana).get_json()["projects"][0]
+        assert (p["id"], p["name"], p["job"], p["summary"], [r["name"] for r in p["rooms"]]) == (pid, "Saved in V47", {}, {"colors": "Sage walls", "rooms": 1}, ["Room 1"]) and p["thumb"].startswith("data:image/jpeg")
+        assert c.post("/api/account/projects/%d" % pid, json={"job": {"supply": "me"}}, headers=dana).get_json()["project"]["job"] == {"supply": "me"}
+    finally:
+        M._engine = None
