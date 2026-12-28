@@ -65,6 +65,8 @@ async def phone(b):
     await shot(pg, "rooms-1-row")
     # the room that is open is renamed from its own name: a tap, a common name, Save. No account is needed for that.
     await pg.tap("#roomRow .roomchip[aria-pressed=true]"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    await pg.wait_for_timeout(450); box, field, save = [await pg.locator(q).bounding_box() for q in ("#roomBox", "#roomName", "#roomSave")]
+    assert box["y"] <= 24 and field["y"] + field["height"] <= 844 * 0.3 and save["y"] + save["height"] <= 844 * 0.55, (box, field, save)      # a name is typed at the top of the screen, where a phone's keyboard cannot cover it (V47)
     assert await pg.inner_text("#roomTitle") == "This room" and await pg.input_value("#roomName") == "Room 1" and not await pg.locator("#roomRemove").is_visible() and not await pg.locator("#roomAdd").is_visible()
     await pg.locator("#roomNames .chip", has_text="Kitchen").tap(); assert await pg.input_value("#roomName") == "Kitchen"
     await shot(pg, "rooms-2-this-room")
@@ -82,6 +84,8 @@ async def phone(b):
     assert await pg.inner_text("#acctTitle") == "Sign in to add a room" and "More rooms in one project come with a free account" in await pg.inner_text("#acctWhy") and not await pg.locator("#roomPop").is_visible()
     await pg.evaluate(GOOGLE % "rosa@example.com"); await pg.wait_for_selector("#acctKind:not([hidden])"); await pg.tap("#acctKind [data-kind=home]")
     await pg.wait_for_selector("#roomPop:not([hidden])")
+    await pg.wait_for_timeout(450); box = await pg.locator("#roomBox").bounding_box()
+    assert abs(box["y"] + box["height"] - 844) < 1.5 and not await pg.evaluate("document.getElementById('roomPop').classList.contains('top')"), box      # adding a room is still a sheet from the bottom: it is tall, and its name box is well up the screen
     assert not await pg.locator("#acctPop").is_visible() and await pg.inner_text("#roomTitle") == "Add a room" and "It joins this project" in await pg.inner_text("#roomWhy")
     assert await pg.locator("#roomAdd").is_visible() and not await pg.locator("#roomEdit").is_visible() and await pg.get_attribute("#roomName", "placeholder") == "Room 2"
     # it waits for a photo and for the same yes as the first screen (already given in this visit, so it is ticked); the access code is already typed
@@ -139,9 +143,13 @@ async def phone(b):
     await pg.evaluate("document.getElementById('priceBtn').click()")
     await pg.wait_for_function("S.step === 'price'"); assert not await pg.locator("#roomRow").is_visible() and await pg.is_hidden("#askCard")      # straight to the price: nothing is asked twice
     await pg.evaluate("goStep('design')"); assert await pg.locator("#roomRow").is_visible()
+    # Back, with something changed a moment ago that has not been saved yet: it is saved on the way out
+    rid = await pg.evaluate("(() => { Acct.every = 0; setPaint('walls', '#B9785A'); renderAll(); return Acct.saved.room; })()")
     await pg.tap("#againBtn"); await toast(pg, "Tap the arrow again to leave this room. It is saved in My projects.")
     await pg.tap("#againBtn"); await pg.wait_for_selector("#intro:not([hidden])")
     assert not await pg.locator("#roomRow").is_visible() and await pg.evaluate("Acct.projects[0].rooms[0].whole") is True
+    left = await pg.evaluate("fetch(API + '/api/account/rooms/%d/parts/index', { headers: { 'X-Account': localStorage.getItem('hqAccount') } }).then((r) => r.json())" % rid)
+    assert left["state"]["paint"]["walls"].upper() == "#B9785A", left["state"]
     assert errs == [], errs
     await ctx.close()
 

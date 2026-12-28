@@ -370,6 +370,7 @@ const Acct = (() => {
       swapped = true;
       if (m0.geom) { Object.assign(S.pic, m0.geom); S.turn = S.pic.aim; }
       V[0].uid = m0.part;
+      if (!V[0].seg) V[0].seg = first.seg;                              // the photo's outlines are in hand already: going back to it need not wait for them to be packed again
       let cur = null;
       for (const m of metas) if (m !== m0) {                           // the other pictures of that visit join the list
         const thumb = thumbOf(await loadImage(m.thumb));
@@ -435,6 +436,7 @@ const Acct = (() => {
   // ---- the pop-up for a room: add one, or rename or remove one
   function showRoom(title, why) {
     note('roomMsg', ''); $('roomTitle').textContent = title; $('roomWhy').textContent = why; $('roomWhy').hidden = !why;
+    $('roomPop').classList.toggle('top', !!pop && pop.mode === 'edit');      // renaming: short, with a box to type in, so at the top of the screen where a phone's keyboard cannot cover it
     $('roomPop').hidden = false; document.documentElement.classList.add('popping'); $('roomBox').scrollTop = 0; $('roomBox').focus({ preventScroll: true });
   }
   function closeRoom() {

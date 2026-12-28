@@ -272,6 +272,16 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
+**The zip code in a pop-up (V47).** On a phone the zip code box sat under the price, where the keyboard
+covered it. It is now a pop-up at the top of the screen (`#zipPop`, class `pop top`): the keyboard comes up
+under it, so the box and its button stay in sight, and it opens ready to type in with a number pad. The list it
+finds is the card under the price as before, with "Zip 08520 · Change" to ask again. A zip code given earlier
+in the visit is used again without asking (another room, or a look that now needs another kind of pro). The
+request for the list is the one it always was. The pop-up for renaming a room moved to the top for the same
+reason; adding a room is still a sheet from the bottom. Also: a room opened again from My projects or the row
+lets its photo be gone back to at once (its outlines are in hand, so there is no wait for them to be packed
+again).
+
 **Rooms in a project (V46).** A project holds the rooms of one job, up to ten. `ai_beta/accounts.py`
 (tables `rooms` and `room_parts`) and `account.js`, with checks in `tests/test_accounts.py` and a walk-through
 in `tests/browser_rooms.py`. This is the first of three passes: the price and the request to pros are still

@@ -329,7 +329,14 @@ html.popping{overflow:hidden}
 .pop h3{margin:0;padding-right:48px;font-size:22px;line-height:1.15;font-weight:600;letter-spacing:-.03em}
 @keyframes popDim{from{background:rgba(21,20,17,0)}}
 @keyframes popUp{from{transform:translateY(48px);opacity:0}}
-@media(min-width:700px){.pop{align-items:center;padding:20px}.pop .box{max-height:min(92vh,780px);padding-bottom:22px;border-radius:28px;box-shadow:0 24px 70px rgba(0,0,0,.35)}}
+/* a short pop-up with a box to type in sits at the top of the screen (V47): a phone's keyboard comes up under it, so
+   what is typed and the button beside it stay in sight. On a wide screen it is a third of the way down. */
+.pop.top{align-items:flex-start;padding:calc(10px + env(safe-area-inset-top)) 10px 0}
+.pop.top .box{max-width:440px;padding-bottom:20px;border-radius:28px;box-shadow:0 18px 50px rgba(0,0,0,.3);animation-name:popDown}
+@keyframes popDown{from{transform:translateY(-28px);opacity:0}}
+#zipPop .btn{margin-top:14px}
+#zip{font-size:22px;font-weight:500;letter-spacing:.14em;text-align:center;font-variant-numeric:tabular-nums}
+@media(min-width:700px){.pop{align-items:center;padding:20px}.pop .box{max-height:min(92vh,780px);padding-bottom:22px;border-radius:28px;box-shadow:0 24px 70px rgba(0,0,0,.35)}.pop.top{padding-top:min(18vh,150px)}}
 @media(prefers-reduced-motion:reduce){.pop,.pop .box{animation:none}}
 /* accounts: the name in the corner, and the list of saved projects */
 .barend{display:flex;align-items:center;gap:12px}
@@ -475,7 +482,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V46</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V47</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -633,16 +640,9 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
         <div class="row" style="justify-content:center;gap:4px"><button class="btn text small" type="button" id="askAgain">Change my answers</button><button class="btn text small" type="button" id="priceBack">Back to the room</button></div>
       </div>
 
-      <!-- pros of the trade the look needs: zip, pick up to three, contact details. The same rules as the customer page. -->
+      <!-- pros of the trade the look needs: pick up to three, then contact details. The zip code is asked for in a pop-up (#zipPop). The same rules as the customer page. -->
       <div class="card" id="proCard" hidden>
-        <form id="zipForm">
-          <h3 id="proTitle">Painters near you</h3>
-          <div class="row" style="margin-top:10px;align-items:flex-end">
-            <label class="field" style="margin:0;flex:1 1 140px">Zip code<input id="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" placeholder="08520"></label>
-            <button class="btn small" type="submit" id="zipGo" style="min-height:48px">Find painters</button>
-          </div>
-          <p class="msg" id="zipMsg" role="alert" hidden></p>
-        </form>
+        <div class="secthead"><h3 id="proTitle">Painters near you</h3><button class="btn text small" type="button" id="zipChange" style="margin:0;flex:none">Change zip code</button></div>
         <div id="pickStep" hidden>
           <p class="sub" id="pickSub"></p>
           <div class="stack" id="pickList" style="margin-top:12px"></div>
@@ -672,7 +672,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V46</p>
+          <p class="fine">Private preview · V47</p>
         </details>
       </div>
       </div>
@@ -763,6 +763,20 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       <div class="opts" id="askList" role="radiogroup" aria-labelledby="askTitle"></div>
     </div>
     <div class="foot"><button class="btn" type="button" id="askGo" disabled>Next</button></div>
+  </div>
+</div>
+
+<!-- the zip code: a pop-up at the top of the screen, so a phone's keyboard comes up under it and what is typed stays in sight -->
+<div class="pop top" id="zipPop" role="dialog" aria-modal="true" aria-labelledby="zipTitle" hidden>
+  <div class="box" id="zipBox" tabindex="-1">
+    <button type="button" class="x" id="zipClose" aria-label="Close">&times;</button>
+    <form id="zipForm">
+      <h3 id="zipTitle">What is your zip code?</h3>
+      <p class="note" id="zipWhy" style="margin-top:8px">It finds painters who work near you. Nobody is contacted yet.</p>
+      <label class="field" style="margin:14px 0 0">Zip code<input id="zip" inputmode="numeric" pattern="[0-9]*" autocomplete="postal-code" maxlength="5" placeholder="08520" enterkeyhint="search"></label>
+      <p class="msg" id="zipMsg" role="alert" hidden></p>
+      <button class="btn" type="submit" id="zipGo">Find painters</button>
+    </form>
   </div>
 </div>
 
@@ -2288,7 +2302,7 @@ function renderStep() {
   $('changeCard').hidden = !design; $('chatCard').hidden = !design; $('versionsCard').hidden = !design; $('actionBar').hidden = !design;
   $('dock').hidden = !design; $('film').hidden = !design;
   $('askCard').hidden = S.step !== 'ask'; $('priceCard').hidden = S.step !== 'price';
-  if (S.step !== 'price') { $('proCard').hidden = true; closeContact(); }
+  if (S.step !== 'price') { $('proCard').hidden = true; closeContact(); closeZip(); }
   if (!design) $('viewerCard').hidden = true;
   document.documentElement.classList.toggle('asking', S.step === 'ask');
   if (S.step === 'ask') renderAsk();
@@ -2859,23 +2873,51 @@ function renderPrice() {
   $('proNote').textContent = S.sample ? 'This is a sample room, so there is nothing to send to a ' + one + '. On your own photo, up to three local ' + many + ' can confirm the price.'
     : t === 'general' ? 'Paint and a new floor together go to general contractors, so one company does the whole job.' : '';
   $('proTitle').textContent = Many + ' near you'; $('zipGo').textContent = 'Find ' + many;
+  $('zipWhy').textContent = 'It finds ' + many + ' who work near you. Nobody is contacted yet.';
   if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; closeContact(); }      // the look now needs another kind of pro: the list is asked for again
 }
 
 // ---------------------------------------------------------------- hand this look to local pros
-$('proBtn').onclick = () => { if (S.sample) { showSetup(true); return scrollTo(0, 0); } $('proCard').hidden = false; $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('zip').focus({ preventScroll: true }); };
-$('zipForm').onsubmit = async (e) => {
-  e.preventDefault();
-  const zip = $('zip').value.trim(); note('zipMsg', '');
-  if (!/^\d{5}$/.test(zip)) return note('zipMsg', 'Enter a 5-digit zip code.');
-  $('zipGo').disabled = true;
+// The zip code is asked for in a pop-up at the top of the screen (V47): on a phone the keyboard comes up under it, so
+// the box and its button stay in sight. The list it finds is the card under the price. A zip code given earlier in the
+// visit is used again without asking; "Change" on the list opens the pop-up.
+function openZip() {
+  if (!$('zipPop').hidden) return;
+  note('zipMsg', ''); if (!$('zip').value && M.zip) $('zip').value = M.zip;
+  $('zipPop').hidden = false; document.documentElement.classList.add('popping');
+  $('zip').focus({ preventScroll: true }); $('zip').select();      // straight to typing: this is called from a tap, so a phone brings its number pad up
+}
+function closeZip() {
+  if ($('zipPop').hidden) return;
+  $('zipPop').hidden = true; document.documentElement.classList.remove('popping');
+}
+async function findPros(zip) {
+  const go = $('zipGo'), words = go.textContent;
+  go.disabled = true; go.textContent = 'Looking nearby…';
   try {
     const trade = tradeOf(priced()), d = await call('match/painters?zip=' + zip + '&trade=' + trade, null, 'GET');
     Object.assign(M, { zip: d.zip, trade, painters: d.painters, google: Array.isArray(d.google) ? d.google : [], picked: [], limit: d.limit || 3 });
-    $('pickStep').hidden = false; renderPick();
-  } catch (err) { note('zipMsg', err.status === 503 ? 'Local pros are not connected yet. Check back soon.' : err.message); }
-  finally { $('zipGo').disabled = false; }
+    closeZip(); $('proCard').hidden = false; $('pickStep').hidden = false; renderPick();
+    $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) { openZip(); note('zipMsg', err.status === 503 ? 'Local pros are not connected yet. Check back soon.' : err.message); }
+  finally { go.disabled = false; go.textContent = words; }
+}
+$('proBtn').onclick = async () => {
+  if (S.sample) { showSetup(true); return scrollTo(0, 0); }
+  if (M.trade === tradeOf(priced()) && !$('pickStep').hidden) { $('proCard').hidden = false; return $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }      // the list for this look is already here
+  if (!/^\d{5}$/.test(M.zip)) return openZip();
+  const b = $('proBtn'); b.disabled = true; b.textContent = 'Looking nearby…';      // the zip code is known from earlier in this visit
+  await findPros(M.zip); renderPrice();
 };
+$('zipForm').onsubmit = (e) => {
+  e.preventDefault();
+  const zip = $('zip').value.trim(); note('zipMsg', '');
+  if (!/^\d{5}$/.test(zip)) return note('zipMsg', 'Enter a 5-digit zip code.');
+  findPros(zip);
+};
+$('zipChange').onclick = openZip;
+$('zipClose').onclick = closeZip;
+$('zipPop').onclick = (e) => { if (e.target === $('zipPop')) closeZip(); };      // a tap on the dimmed page puts it away; what was typed is kept
 function pickRow(key, name, fill) {
   const on = M.picked.includes(key), b = document.createElement('button');
   b.type = 'button'; b.className = 'pickrow'; b.setAttribute('aria-pressed', String(on)); b.disabled = !on && M.picked.length >= M.limit;
@@ -2887,6 +2929,7 @@ function pickRow(key, name, fill) {
 }
 function renderPick() {
   const host = $('pickList'), total = M.painters.length + M.google.length, [one, many, Many] = TRADE[M.trade || 'painter']; host.replaceChildren();
+  $('zipChange').textContent = M.zip ? 'Zip ' + M.zip + ' · Change' : 'Change zip code';
   $('pickSub').textContent = !total ? 'No verified ' + many + ' cover ' + M.zip + ' yet. We are adding ' + many + ' town by town.'
     : 'Pick up to ' + ['one', 'two', 'three'][Math.min(M.limit, total) - 1] + '. Each one gets your picture and estimate, and replies with a price.';
   if (M.painters.length && M.google.length) { const label = document.createElement('p'); label.className = 'picklabel'; label.textContent = 'Verified. Checked by us, and they cover ' + M.zip + '.'; host.append(label); }
@@ -2938,7 +2981,7 @@ function closeContact() {
 $('pickNext').onclick = openContact;
 $('contactClose').onclick = closeContact;
 $('contactPop').onclick = (e) => { if (e.target === $('contactPop')) closeContact(); };      // a tap on the dimmed page puts it away; what was typed is kept
-addEventListener('keydown', (e) => { if (e.key === 'Escape') closeContact(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeContact(); closeZip(); } });
 $('contactForm').onsubmit = async (e) => {
   e.preventDefault();
   const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic, trade = tradeOf(p), [one, many] = TRADE[trade];
@@ -2969,6 +3012,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=46"></script>
+<script src="account.js?v=47"></script>
 </body>
 </html>

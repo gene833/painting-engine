@@ -667,7 +667,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V46')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V47')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -735,9 +735,30 @@ async def phone(b):
     # paint and a floor together go to general contractors: one company for the whole job, from the owner's own list or Google's
     assert await pg.inner_text("#proBtn") == "Get this confirmed by a local general contractor" and "general contractors" in await pg.inner_text("#proNote")
     paint_price = await pg.evaluate("priced().paint.est.price.total")
-    await pg.click("#proBtn")
-    assert await pg.inner_text("#proTitle") == "General contractors near you" and await pg.inner_text("#zipGo") == "Find general contractors"
+    # the zip code is asked for in a pop-up at the top of the screen (V47): a phone's keyboard comes up under it, so the box
+    # to type in and its button stay in sight. It is ready to type in, with a number pad.
+    await pg.click("#proBtn"); await pg.wait_for_timeout(450)                                                    # (it drops in)
+    zbox, zin, zgo = [await pg.locator(q).bounding_box() for q in ("#zipBox", "#zip", "#zipGo")]
+    assert await pg.locator("#zipPop").is_visible() and not await pg.locator("#proCard").is_visible() and await pg.evaluate("document.activeElement.id") == "zip"
+    assert zbox["y"] <= 24 and zbox["x"] >= 8 and zbox["x"] + zbox["width"] <= 390 - 8 and zgo["y"] + zgo["height"] <= 844 * 0.45 and zbox["y"] + zbox["height"] <= 844 * 0.45 and zin["height"] >= 52 and zgo["height"] >= 54, (zbox, zin, zgo)
+    assert await pg.inner_text("#zipTitle") == "What is your zip code?" and await pg.inner_text("#zipGo") == "Find general contractors" and "general contractors who work near you" in await pg.inner_text("#zipWhy")
+    assert await pg.get_attribute("#zip", "inputmode") == "numeric" and await pg.evaluate("parseFloat(getComputedStyle(document.getElementById('zip')).fontSize)") >= 16      # no zooming in on an iPhone
+    assert await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.evaluate("getComputedStyle(document.getElementById('zipPop')).backgroundColor") == "rgba(21, 20, 17, 0.5)"
+    await pg.fill("#zip", "0899"); await pg.click("#zipGo")
+    assert await pg.inner_text("#zipMsg") == "Enter a 5-digit zip code." and await pg.locator("#zipPop").is_visible() and await pg.evaluate("M.zip") == ""
+    await pg.keyboard.press("Escape"); assert not await pg.locator("#zipPop").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')")
+    await pg.click("#proBtn"); assert await pg.input_value("#zip") == "0899" and await pg.locator("#zipMsg").is_hidden()      # what was typed is kept; the note about it is not
+    await pg.mouse.click(195, 780); assert not await pg.locator("#zipPop").is_visible()                                       # a tap on the dimmed page puts it away
+    await pg.click("#proBtn"); await pg.wait_for_timeout(450)
+    if SHOTS:
+        await shot("lab-11a-zip")
     await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
+    assert not await pg.locator("#zipPop").is_visible() and await pg.locator("#proCard").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')")
+    assert await pg.inner_text("#proTitle") == "General contractors near you" and await pg.inner_text("#zipChange") == "Zip 08997 · Change" and await pg.inner_text("#zipGo") == "Find general contractors"
+    assert await pg.evaluate("document.getElementById('zipForm').closest('#proCard')") is None                                 # the box to type in is no longer part of the list's card
+    await pg.click("#zipChange"); await pg.wait_for_timeout(450)                                                              # another zip code: the same pop-up, with the last one ready to type over
+    assert await pg.locator("#zipPop").is_visible() and await pg.input_value("#zip") == "08997" and await pg.evaluate("[document.activeElement.id, document.getElementById('zip').selectionStart, document.getElementById('zip').selectionEnd]") == ["zip", 0, 5]
+    await pg.click("#zipClose"); assert not await pg.locator("#zipPop").is_visible() and await pg.locator("#pickStep").is_visible()
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     assert await pg.evaluate("[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)") == ["Not A Painter Builders", "Princeton Build Group", "Mercer Home Remodeling"]      # no painters, no flooring stores
     assert "These general contractors have not joined HomeQuoter" in await pg.inner_text("#googleNote")
@@ -940,9 +961,12 @@ async def desktop(b):
     price = await pg.inner_text("#priceCard")
     assert "New floor" in price and "Taking out the old tile" in price and "Moving the furniture" in price and "Paint the" not in price and "Total" in price
     assert await pg.inner_text("#proBtn") == "Get this confirmed by a local flooring company" and await pg.inner_text("#proNote") == ""
-    await pg.click("#proBtn")
-    assert await pg.inner_text("#proTitle") == "Flooring companies near you" and await pg.inner_text("#zipGo") == "Find flooring companies"
-    await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
+    await pg.click("#proBtn"); await pg.wait_for_timeout(450)                                                    # on a computer the zip code's pop-up is in the middle, a little way down
+    zbox = await pg.locator("#zipBox").bounding_box()
+    assert await pg.locator("#zipPop").is_visible() and abs(zbox["x"] + zbox["width"] / 2 - 640) < 2 and zbox["width"] <= 440 and 100 <= zbox["y"] <= 170 and await pg.evaluate("document.activeElement.id") == "zip", zbox
+    assert await pg.inner_text("#zipGo") == "Find flooring companies" and "flooring companies who work near you" in await pg.inner_text("#zipWhy")
+    await pg.fill("#zip", "08997"); await pg.keyboard.press("Enter"); await pg.wait_for_selector("#pickStep:not([hidden])")      # Enter does what the button does
+    assert not await pg.locator("#zipPop").is_visible() and await pg.inner_text("#proTitle") == "Flooring companies near you" and await pg.inner_text("#zipChange") == "Zip 08997 · Change"
     names = "[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)"
     assert await pg.evaluate(names) == ["Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]      # by name or Google's category words; no big-box store, painters or builders
     await pg.locator("#googleList .pickrow").first.click()
@@ -950,7 +974,8 @@ async def desktop(b):
     await pg.click("#priceBack"); await pg.locator("#partList [data-part=walls]").click(); await pg.locator("#choiceRoll .color[title=Sage]").click()
     assert await pg.evaluate("[tradeOf(priced()), M.trade, M.picked.length, document.getElementById('pickStep').hidden]") == ["general", "", 0, True]
     await pg.click("#undoBtn"); await pg.click("#priceBtn"); await pg.wait_for_function("S.step === 'price'")
-    await pg.click("#proBtn"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
+    await pg.click("#proBtn"); await pg.wait_for_selector("#pickStep:not([hidden])")                             # the zip code is known from before in this visit: straight to the list, nothing to type
+    assert not await pg.locator("#zipPop").is_visible() and await pg.inner_text("#proBtn") == "Get this confirmed by a local flooring company" and not await pg.is_disabled("#proBtn")
     assert await pg.evaluate(names) == ["Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]
     await pg.locator("#googleList .pickrow").first.click()
     assert await pg.inner_text("#pickNext") == "Continue with 1 flooring company"; await pg.click("#pickNext"); await pg.wait_for_selector("#contactPop:not([hidden])")
