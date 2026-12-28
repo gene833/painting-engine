@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V46" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V47" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -218,8 +218,16 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert [pop.count('id="%s"' % f) for f in ("contactForm", "cFirst", "cTown", "cPhone", "cEmail", "cAgree", "cGoogleNote", "contactSend", "contactMsg", "proPrivacy", "proFine")] == [1] * 11
     assert "Nobody calls you until you say so." in pop and "Phone or email, one is enough." in pop and 'href="terms.html"' in pop and 'href="privacy.html"' in pop
     card = page[page.index('id="proCard"'):page.index('id="versionsCard"')]
+    # the zip code (V47): asked for in a pop-up at the top of the screen, where a phone's keyboard cannot cover it; the list's card keeps the way to change it
+    zpop = page[page.index('<div class="pop top" id="zipPop"'):page.index('<!-- where a reply should go')]
+    assert 'role="dialog" aria-modal="true" aria-labelledby="zipTitle" hidden>' in zpop and [zpop.count('id="%s"' % f) for f in ("zipForm", "zip", "zipGo", "zipMsg", "zipClose", "zipWhy")] == [1] * 6
+    assert 'inputmode="numeric"' in zpop and 'autocomplete="postal-code"' in zpop and 'maxlength="5"' in zpop and "Nobody is contacted yet." in zpop
+    assert 'id="zipForm"' not in card and 'id="zip"' not in card and 'id="zipChange"' in card and page.count('id="zip"') == 1
+    assert ".pop.top{align-items:flex-start;padding:calc(10px + env(safe-area-inset-top)) 10px 0}" in page and "$('zip').focus({ preventScroll: true }); $('zip').select();" in page
+    assert page.count("const trade = tradeOf(priced()), d = await call('match/painters?zip=' + zip + '&trade=' + trade, null, 'GET');") == 1      # the request for the list is the one it always was
+    assert "$('roomPop').classList.toggle('top', !!pop && pop.mode === 'edit');" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "account.js"), encoding="utf-8").read()
     assert 'id="contactForm"' not in card and '<div class="pickgo" id="pickGo" hidden><button class="btn" type="button" id="pickNext">' in card and ".pickgo{position:sticky;bottom:0;" in page
-    assert "$('pickNext').onclick = openContact;" in page and "if (e.key === 'Escape') closeContact();" in page and "if (!n) closeContact();" in page
+    assert "$('pickNext').onclick = openContact;" in page and "if (e.key === 'Escape') { closeContact(); closeZip(); }" in page and "if (!n) closeContact();" in page
     assert "@media(max-width:699px){.action{padding:6px 16px}.action .acts .btn{min-height:44px;" in page      # a phone: the two main buttons are slimmer top to bottom (V41)
     assert "@media(max-width:699px){#tagList{display:none}}" in page and 'id="tagList" aria-label="Changes waiting to be made real"' in page      # a phone: the waiting changes are counted, not listed under the typing box
     # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
@@ -237,7 +245,7 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
     js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
-    assert page.rstrip().endswith('<script src="account.js?v=46"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
+    assert page.rstrip().endswith('<script src="account.js?v=47"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
     assert '<button type="button" class="chip" id="acctBtn" hidden>Sign in</button>' in page
     assert page.count('keeprow" hidden>') + page.count('keeprow filmkeep" hidden>') == 2 and page.count('class="chip saveroom"') + page.count('class="chip main saveroom"') == 2 and 'class="chip myprojects"' in page
     pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<!-- a room of a project')]
