@@ -9,10 +9,10 @@ and not made real, a kept room saving itself, renaming and removing a room, and 
 The second run is a new project started from My projects (V50). It is kept apart because the stand-in server's daily
 allowance of AI does not stretch to every part in one go.
 """
-import asyncio, os, sys
+import asyncio, json, os, sys
 from playwright.async_api import async_playwright
 
-BASE = "http://localhost:8765/"; CODE = "local-test-access-code-000000"
+BASE = "http://localhost:8765/"; CODE, OWNER = "local-test-access-code-000000", "local-owner-password"
 ROOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "room.jpg")
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else ""
 GOOGLE = "Acct.withGoogle({ credential: 'test:%s' })"
@@ -106,8 +106,8 @@ async def phone(b):
     await pg.tap("#roomGo"); await pg.wait_for_selector("#waitSheet:not([hidden])")
     assert not await pg.locator("#roomPop").is_visible() and (await pg.get_attribute("#waitPhoto", "src")).startswith("data:image/jpeg")
     await added(pg, 2)
-    # the room that was left is kept whole (its photo, its furniture-free picture, its index) before the new photo is read; then the new room joins
-    assert sent[:3] == [sent[0], "empty", "index"] and sent[0].startswith("p") and asked[0] == "POST segment" and sorted(set(asked)) == ["POST edit", "POST scan", "POST segment"], (sent, asked)
+    # the room that was left is kept whole (its photo, its furniture-free picture, the two pictures a request to pros would go out with, its index) before the new photo is read; then the new room joins
+    assert sent[:5] == [sent[0], "empty", "before", "look", "index"] and sent[0].startswith("p") and asked[0] == "POST segment" and sorted(set(asked)) == ["POST edit", "POST scan", "POST segment"], (sent, asked)
     p = (await pg.evaluate("Acct.projects"))[0]
     assert p["name"].startswith("My project, ") and [(r["name"], r["whole"]) for r in p["rooms"]] == [("Kitchen", True), ("Bedroom", True)] and "Sage walls" in p["rooms"][0]["summary"]["colors"]
     assert await pg.evaluate(CHIPS % "roomRow") == ["Kitchen", "Bedroom*", "+ Add a room"] and await pg.evaluate("[tags().length, H.length, S.step]") == [0, 0, "design"]
@@ -208,7 +208,7 @@ async def computer(b):
     await pg.evaluate("(() => { V[0].seg = null; setPaint(3, '#EFEAE0'); renderAll(); })()")
     sent.clear(); await pg.click("#film .saveroom"); await toast(pg, "Saved again.")
     again = await pg.evaluate("fetch(API + '/api/account/rooms/' + Acct.saved.room + '/parts/index', { headers: { 'X-Account': localStorage.getItem('hqAccount') } }).then((r) => r.json())")
-    assert sent == ["index"] and [m["part"] for m in again["versions"]] == uids and set(uids) <= set(again["parts"]), (sent, again["parts"])
+    assert sent == ["look", "index"] and [m["part"] for m in again["versions"]] == uids and set(uids) <= set(again["parts"]), (sent, again["parts"])      # (the room looks different, so the picture of how it looks goes too; no picture of the room itself does)
     assert await pg.evaluate("fetch(API + '/api/account/rooms/' + Acct.saved.room + '/parts/' + V[0].uid, { headers: { 'X-Account': localStorage.getItem('hqAccount') } }).then((r) => r.status)") == 200
     await pg.evaluate("(() => { delete S.paint[3]; renderAll(); })()")
     # a kept room saves itself when it has changed: no tap on Save
@@ -217,10 +217,10 @@ async def computer(b):
     for _ in range(40):
         if "index" in sent: break
         await pg.wait_for_timeout(250)
-    assert sent == ["index"], sent
+    assert sent == ["look", "index"], sent
     saved = await pg.evaluate("fetch(API + '/api/account/rooms/' + Acct.saved.room + '/parts/index', { headers: { 'X-Account': localStorage.getItem('hqAccount') } }).then((r) => r.json())")
     assert saved["state"]["paint"]["walls"].upper() == "#B9785A" and saved["things"]["staged"] is True and len(saved["things"]["moved"]) == 1 and saved["stage"] and len(saved["versions"]) == 2, saved["state"]
-    await pg.wait_for_timeout(2600); assert sent == ["index"], sent                                                # and not again while nothing changes
+    await pg.wait_for_timeout(2600); assert sent == ["look", "index"], sent                                                # and not again while nothing changes
     await pg.evaluate("Acct.every = 0")
     # ten rooms is the most: the way to add one goes when the project is full
     await pg.evaluate("(async () => { for (let i = 3; i <= 10; i++) await fetch(API + '/api/account/projects/' + Acct.saved.id + '/rooms', { method: 'POST', headers: { 'X-Account': localStorage.getItem('hqAccount'), 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Spare room ' + i }) }); })()")
@@ -325,7 +325,7 @@ async def price(b):
     # the price screen: this room's price as before, then every room of the project and the total. The room that is not open is priced by the same sums, to the dollar.
     assert await pg.inner_text("#priceTitle") == "Price for Bedroom" and await pg.locator("#projPrice").is_visible()
     assert await pg.evaluate(ROWS) == [["Room 1", money(p1), "BUTTON", ""], ["Bedroom", money(p2), "DIV", "This room"], ["Project total", money([p1[0] + p2[0], p1[1] + p2[1]]), "DIV", "2 rooms"]], (await pg.evaluate(ROWS), p1, p2)
-    assert await pg.inner_text("#projNote") == "For now a request to pros covers the room that is open."
+    assert await pg.inner_text("#projNote") == "One request to pros can cover every room that has a price."
     box, pro = await pg.locator("#projPrice").bounding_box(), await pg.locator("#proBtn").bounding_box()
     assert box["y"] + box["height"] <= pro["y"] + 1 and (await pg.locator("#projLines .roomline").first.bounding_box())["height"] >= 44 and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
     await pg.evaluate("document.getElementById('projPrice').scrollIntoView({ block: 'center' })"); await shot(pg, "rooms-10-project-price")
@@ -346,7 +346,7 @@ async def price(b):
     assert await see_price(pg, {}) == []                                                                                # nothing left to ask in the bedroom
     rows = await pg.evaluate(ROWS)
     assert rows == [["Room 1", money(q1), "BUTTON", ""], ["Bedroom", money(q2), "DIV", "This room"], ["Hall", "Nothing picked yet", "BUTTON", ""], ["Total so far", money([q1[0] + q2[0], q1[1] + q2[1]]), "DIV", "2 of 3 rooms priced"]], rows
-    assert await pg.inner_text("#projNote") == "Tap a room to price it. For now a request to pros covers the room that is open."
+    assert await pg.inner_text("#projNote") == "Tap a room to price it. One request to pros can cover every room that has a price."
     await pg.locator("#projLines button.roomline").nth(1).tap(); await toast(pg, "Hall is open, as you left it.")
     assert await pg.evaluate("[S.step, document.getElementById('priceBtn').disabled, Acct.kept()]") == ["design", True, True]      # nothing to price yet: its line opens the room, to pick something
     await pg.evaluate("(() => { setPaint('walls', '#B9785A'); renderAll(); })()")
@@ -456,10 +456,154 @@ async def fresh(b):
     await ctx.close()
 
 
+SEND = "[...document.querySelectorAll('#sendList .pickrow')].map((b) => [b.querySelector('strong').lastChild.textContent, b.querySelector('.amount') ? b.querySelector('.amount').textContent : '', b.querySelector('small') ? b.querySelector('small').textContent : '', b.disabled ? 'off' : b.getAttribute('aria-pressed') || 'opens'])"
+
+
+async def send(b):
+    """One request to pros for the whole project (V51). With one room the button under the price leads on as it always
+    did. With several it first asks which rooms go: every room with a price is ticked, a room can be left out, a room
+    with nothing to price says why and opens from there. The kind of pro is the one the ticked rooms need together.
+    Then the same steps as ever (zip code, pros, where a reply should go) and one request goes out, without any
+    picture in it: the server takes the pictures kept with each room. The customer's page lists the rooms that went;
+    the pro's page shows each room with its pictures and estimate, and one price for all of it to say yes to."""
+    ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e))); asked, sent = watch(pg); posts = []
+    pg.on("request", lambda r: posts.append(r) if r.method == "POST" and r.url.endswith("/request") else None)
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    await pg.evaluate(GOOGLE % "ines@example.com"); await pg.wait_for_function("Acct.user")
+    await open_room(pg); await pg.wait_for_timeout(500)
+    await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); setFloor('natural'); renderAll(); })()")
+    await see_price(pg, {"supply": "me", "old": "carpet", "stairs": "0", "move": "pro"}); p1 = await pg.evaluate("priced().total")
+    # one room: nothing new. The button says what it said and leads straight to the zip code.
+    assert await pg.inner_text("#proBtn") == "Get this confirmed by a local general contractor"
+    await pg.tap("#proBtn"); await pg.wait_for_selector("#zipPop:not([hidden])"); assert not await pg.locator("#sendPop").is_visible()
+    await pg.tap("#zipClose"); assert not await pg.evaluate("document.documentElement.classList.contains('popping')")
+    # a second room with paint only, and a third with nothing picked
+    await add_room(pg, "Bedroom", 2)
+    await pg.evaluate("(() => { setPaint('walls', '#2F4058'); renderAll(); })()")
+    await see_price(pg, {"move": "me"}); p2 = await pg.evaluate("priced().total")
+    assert await pg.inner_text("#proBtn") == "Get this project confirmed by a local general contractor" and await pg.inner_text("#projNote") == "One request to pros can cover every room that has a price."
+    await add_room(pg, "Hall", 3)
+    await pg.evaluate("goStep('design')"); await pg.locator("#roomRow .roomchip").nth(1).tap(); await toast(pg, "Bedroom is open, as you left it."); await see_price(pg, {})
+    assert sent.count("before") == 3 and sent.count("look") >= 3, sent                 # each room keeps the picture a request goes out with, and its photo once
+    rid, pid = await pg.evaluate("Acct.projects[0].rooms.map((r) => r.id)"), await pg.evaluate("Acct.projects[0].id"); both = money([p1[0] + p2[0], p1[1] + p2[1]])
+    # several rooms: the button asks which of them go, in a pop-up at the top of a phone, the page dimmed around it
+    await pg.tap("#proBtn"); await pg.wait_for_selector("#sendPop:not([hidden])"); await pg.wait_for_timeout(450)
+    assert not await pg.locator("#zipPop").is_visible() and await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.inner_text("#sendTitle") == "Which rooms go to the pros?"
+    assert await pg.evaluate(SEND) == [["Room 1", money(p1), "", "true"], ["Bedroom", money(p2), "This room", "true"], ["Hall", "", "Nothing picked yet · Open it", "opens"]], await pg.evaluate(SEND)
+    assert await pg.inner_text("#sendCount") == "2 of 3 rooms" and await pg.inner_text("#sendSum") == both and await pg.inner_text("#sendNext") == "Continue with 2 rooms"
+    assert await pg.inner_text("#sendNote") == "These rooms go to general contractors. Paint and new floors in one project go to one company that does both. A room left out stays in your project."
+    box, go = await pg.locator("#sendBox").bounding_box(), await pg.locator("#sendNext").bounding_box()
+    assert box["y"] <= 24 and box["x"] >= 8 and box["x"] + box["width"] <= 390 - 8 and box["y"] + box["height"] <= 844 - 8 and go["y"] + go["height"] <= box["y"] + box["height"] + 1 and go["height"] >= 54, (box, go)
+    assert all(h >= 54 for h in await pg.evaluate("[...document.querySelectorAll('#sendList .pickrow')].map((b) => b.getBoundingClientRect().height)")) and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    await shot(pg, "rooms-13-which-rooms")
+    # a room left out: the total is the rest, and paint alone goes to painters. The button under the price follows.
+    await pg.locator("#sendList .pickrow").first.tap()
+    assert (await pg.evaluate(SEND))[0] == ["Room 1", money(p1), "", "false"] and await pg.inner_text("#sendCount") == "1 of 3 rooms" and await pg.inner_text("#sendSum") == money(p2) and await pg.inner_text("#sendNext") == "Continue with 1 room"
+    assert await pg.inner_text("#sendNote") == "This room goes to painters. A room left out stays in your project." and await pg.evaluate("document.getElementById('proBtn').textContent") == "Get this project confirmed by a local painter"
+    await pg.locator("#sendList .pickrow").nth(1).tap()                                  # none ticked: no way on
+    assert await pg.evaluate("document.getElementById('sendNext').disabled") and await pg.inner_text("#sendNext") == "Tick a room to send" and await pg.inner_text("#sendSum") == "–" and await pg.inner_text("#sendNote") == "A room left out stays in your project."
+    await pg.locator("#sendList .pickrow").first.tap(); await pg.locator("#sendList .pickrow").nth(1).tap()
+    assert await pg.inner_text("#sendSum") == both and await pg.evaluate("document.getElementById('proBtn').textContent") == "Get this project confirmed by a local general contractor"
+    # put away by its ×, by a tap on the dimmed page, by Escape: the price screen is as it was, and what was ticked is kept
+    for away in ("x", "page", "esc"):
+        if away == "x": await pg.tap("#sendClose")
+        elif away == "page": await pg.mouse.click(4, 836)
+        else: await pg.keyboard.press("Escape")
+        assert not await pg.locator("#sendPop").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.evaluate("S.step") == "price", away
+        await pg.tap("#proBtn"); await pg.wait_for_selector("#sendPop:not([hidden])"); await pg.wait_for_timeout(300)
+    # the room with nothing picked opens from its line, to pick something
+    await pg.locator("#sendList .pickrow").nth(2).tap(); await toast(pg, "Hall is open, as you left it.")
+    assert not await pg.locator("#sendPop").is_visible() and await pg.evaluate("S.step") == "design"
+    await pg.locator("#roomRow .roomchip").nth(1).tap(); await toast(pg, "Bedroom is open, as you left it."); await see_price(pg, {})
+    # a room kept before V51 has a price but no picture to send (made so here: the picture is taken out of what is kept of Room 1).
+    # On a new visit its line says so and opens it; opened once, it is kept again with its picture, and it can go.
+    await pg.wait_for_function("Acct.kept()"); await pg.wait_for_timeout(1500)
+    assert await pg.evaluate("""async (rid) => { const h = { 'X-Account': localStorage.getItem('hqAccount'), 'Content-Type': 'application/json' };
+        const idx = await (await fetch('/api/account/rooms/' + rid + '/parts/index', { headers: h })).json(), had = idx.parts.includes('look') && idx.parts.includes('before');
+        idx.parts = idx.parts.filter((n) => n !== 'look' && n !== 'before');
+        return had && (await fetch('/api/account/rooms/' + rid + '/parts/index', { method: 'POST', headers: h, body: JSON.stringify(idx) })).ok; }""", rid[0])
+    await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 1 && Acct.projects[0].rooms.length === 3"); sent.clear(); asked.clear()
+    await pg.tap("#acctBtn"); await pg.wait_for_selector("#projList .proj"); await pg.fill("#acctCode", CODE); await pg.locator("#projList .rooms .roomchip").nth(1).tap(); await toast(pg, "Opened “Bedroom”, as you saved it.")
+    await see_price(pg, {}); await pg.wait_for_function("![...document.querySelectorAll('#projLines .wait')].some((e) => e.textContent.includes('Adding'))", timeout=20000)
+    await pg.tap("#proBtn"); await pg.wait_for_selector("#sendPop:not([hidden])"); await pg.wait_for_timeout(300)
+    assert await pg.evaluate(SEND) == [["Room 1", money(p1), "Open it once so its picture can be sent · Open it", "opens"], ["Bedroom", money(p2), "This room", "true"], ["Hall", "", "Nothing picked yet · Open it", "opens"]], await pg.evaluate(SEND)
+    assert await pg.inner_text("#sendCount") == "1 of 3 rooms" and await pg.inner_text("#sendSum") == money(p2) and await pg.inner_text("#sendNote") == "This room goes to painters. A room left out stays in your project."
+    await shot(pg, "rooms-13b-open-it-once")
+    await pg.locator("#sendList .pickrow").first.tap()
+    await pg.wait_for_function("S.step === 'price' && Acct.kept() && Acct.saved.room === %d" % rid[0], timeout=30000)
+    for _ in range(80):                                                                  # it is kept again by itself, a moment after it opens
+        if "index" in sent: break
+        await pg.wait_for_timeout(250)
+    assert not await pg.locator("#sendPop").is_visible() and "look" in sent and "before" in sent and not (set(asked) & AI), (sent, asked)      # with both pictures, and no AI was asked for it
+    await pg.tap("#proBtn"); await pg.wait_for_selector("#sendPop:not([hidden])"); await pg.wait_for_timeout(300)
+    assert await pg.evaluate(SEND) == [["Room 1", money(p1), "This room", "true"], ["Bedroom", money(p2), "", "true"], ["Hall", "", "Nothing picked yet · Open it", "opens"]], await pg.evaluate(SEND)
+    # on a computer it is a box in the middle of the screen, and nothing scrolls the page
+    await pg.set_viewport_size({"width": 1440, "height": 800}); await pg.wait_for_timeout(600); box = await pg.locator("#sendBox").bounding_box()
+    assert abs(box["x"] + box["width"] / 2 - 720) < 2 and box["y"] >= 8 and box["y"] + box["height"] <= 800 - 8 and box["width"] <= 560 and await pg.evaluate("document.documentElement.scrollHeight <= innerHeight"), box
+    await shot(pg, "rooms-13c-which-rooms-computer")
+    await pg.set_viewport_size({"width": 390, "height": 844}); await pg.wait_for_timeout(600); await pg.tap("#sendClose")
+    # on with the two: the zip code, then pros of the kind the two rooms need together, told what they will get
+    await pg.tap("#proBtn"); await pg.wait_for_selector("#sendPop:not([hidden])"); await pg.tap("#sendNext"); await pg.wait_for_selector("#zipPop:not([hidden])")
+    assert not await pg.locator("#sendPop").is_visible() and await pg.inner_text("#zipGo") == "Find general contractors"
+    await pg.fill("#zip", "08997"); await pg.tap("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])"); await pg.wait_for_timeout(450)
+    assert "POST match/painters" not in asked and "GET match/painters" in asked and await pg.inner_text("#proTitle") == "General contractors near you"
+    assert await pg.inner_text("#pickSub") == "Pick up to three. Each one gets your project, room by room, and replies with one price for all of it."
+    await pg.locator("#googleList .pickrow").first.tap(); await pg.tap("#pickNext"); await pg.wait_for_selector("#contactPop:not([hidden])"); await pg.wait_for_timeout(450)
+    assert await pg.inner_text("#contactSend") == "Send to 1 general contractor"
+    await shot(pg, "rooms-14-project-contact")
+    await pg.fill("#cFirst", "Ines"); await pg.fill("#cTown", "Roomtown"); await pg.fill("#cPhone", "6095550177"); await pg.check("#cAgree")
+    asked.clear(); await pg.tap("#contactSend")
+    await pg.wait_for_function("location.pathname.endsWith('status.html')", timeout=60000); await pg.wait_for_selector("#open:not([hidden])")
+    # one request went, for the project, with the two rooms and no picture in it; nothing went the one-room way
+    assert len(posts) == 1 and posts[0].url.endswith("/api/account/projects/%d/request" % pid), [r.url for r in posts]
+    body = json.loads(posts[0].post_data)
+    assert [r["id"] for r in body["rooms"]] == rid[:2] and "photos" not in body and "data:image" not in posts[0].post_data and len(posts[0].post_data) < 40000, len(posts[0].post_data)
+    assert body["first_name"] == "Ines" and body["town"] == "Roomtown" and body["trade"] == "general" and "POST match/jobs" not in asked, asked
+    # the customer's page: the rooms that went, each with its own estimate, and the estimate for all of it
+    assert await pg.inner_text("#title") == "Your request is in" and (await pg.inner_text("#estimateLabel")).lower() == "your ai estimate for 2 rooms"
+    words = lambda r: "$%s to $%s" % (format(int(r[0]), ","), format(int(r[1]), ","))
+    assert (await pg.inner_text("#estimate")).replace("\u00a0", " ") == words([p1[0] + p2[0], p1[1] + p2[1]])
+    assert await pg.evaluate("[...document.querySelectorAll('#roomsSent .line')].map((d) => [d.children[0].textContent, d.children[1].textContent])") == [["Room 1", money(p1)], ["Bedroom", money(p2)]]
+    assert await pg.inner_text("#onlyNote") == "Only the general contractors you picked can see your project. Nobody calls you until you say so." and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    await shot(pg, "rooms-15-request-page")
+    # the pro's page: the project, room by room. Each room has its two pictures, its estimate and what is wanted; one price covers it all.
+    link = await pg.evaluate("""async (pw) => { const d = await (await fetch('/api/match/admin/outreach', { headers: { Authorization: 'Bearer ' + pw } })).json(); return d.outreach.find(o => o.job.town === 'Roomtown').token; }""", OWNER)
+    job = await ctx.new_page(); job.on("pageerror", lambda e: errs.append(str(e)))
+    await job.goto(BASE + "job.html#" + link); await job.wait_for_selector("#job:not([hidden])")
+    assert await job.inner_text("#title") == "Paint and flooring project in Roomtown" and "Ines would like you to look at this project: 2 rooms." in await job.inner_text("#subtitle")
+    assert (await job.inner_text("#estimateLabel")).lower() == "ai estimate for the whole project" and "It is the sum of the rooms below." in await job.inner_text("#estimateNote") and words([p1[0] + p2[0], p1[1] + p2[1]]) in (await job.inner_text("#estimateNote")).replace("\u00a0", " ")
+    assert not await job.locator("#single").is_visible() and await job.evaluate("[...document.querySelectorAll('#rooms section.room h2')].map((h) => h.firstChild.textContent)") == ["1. Room 1", "2. Bedroom"]
+    assert await job.evaluate("[...document.querySelectorAll('#rooms section.room h2 small')].map((h) => h.textContent)") == ["AI estimate " + words(p1), "AI estimate " + words(p2)]
+    await job.wait_for_function("[...document.querySelectorAll('#rooms section.room')].every((s) => { const im = [...s.querySelectorAll('.photos img')]; return im.length === 2 && im.every((i) => i.complete && i.naturalWidth > 100); })", timeout=20000)
+    one, two = [await job.locator("#rooms section.room").nth(i).inner_text() for i in (0, 1)]
+    assert "What is in its estimate" in one and "New floor" in one and "Taking out the old carpet" in one and "with the colors and floor they picked (AI preview)" in one and "as it is now" in one, one
+    assert "New floor" not in two and "with the colors they picked (AI preview)" in two and "What they want painted" in two and "Colors they picked" in two, two
+    total = await job.evaluate("view.job.price"); want = "$" + format(int(total), ",")
+    assert await job.inner_text("#estimate") == want and await job.inner_text("#aAccept") == "I’ll do all of it at this price (%s)" % want and await job.inner_text("#priceLabel") == "Your price for the whole project, in dollars"
+    assert "Your reply is one price for the whole project." in await job.inner_text("#rooms") and await job.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if SHOTS:
+        await job.wait_for_timeout(400); await job.screenshot(path=os.path.join(SHOTS, "rooms-16-pro-project.png"), full_page=True)
+    # the pro says yes to all of it at that price; the customer sees one reply for the project
+    await job.tap("#aAccept"); await job.tap("#send"); await job.wait_for_function("document.getElementById('replyTitle').textContent.startsWith('Your reply: ')", timeout=20000)
+    await pg.reload(); await pg.wait_for_selector("#open:not([hidden])")
+    assert await pg.inner_text("#title") == "1 reply so far" and want in await pg.inner_text("#replies"), await pg.inner_text("#replies")
+    await shot(pg, "rooms-17-reply")
+    # the owner's lists say it is a project, and of how many rooms: Outreach, where the link to pass on is, and Jobs
+    ad = await ctx.new_page(); ad.on("pageerror", lambda e: errs.append(str(e)))
+    await ad.goto(BASE + "admin.html"); await ad.fill("#password", OWNER); await ad.click("#gateForm button"); await ad.wait_for_selector("#panel:not([hidden])")
+    await ad.click("[data-tab=outreach]"); await ad.wait_for_function("document.body.innerText.includes('Roomtown')")
+    assert "General contractor project (2 rooms) for Ines, Roomtown 08997" in await ad.inner_text("#panel"), await ad.inner_text("#panel")
+    await ad.click("[data-tab=jobs]"); await ad.wait_for_selector("#jobList .card")
+    assert "· project of 2 rooms · AI estimate " + want in await ad.inner_text("#jobList")
+    assert not errs, errs
+    await ctx.close()
+
+
 async def main():
     # ROOMS names the parts to run. The stand-in server allows itself 500 units of AI a day, as the real one does at most,
-    # and all five parts together open more rooms than that pays for: "fresh" is run by itself, on a server just started.
-    parts = {"phone": phone, "computer": computer, "trouble": trouble, "price": price, "fresh": fresh}
+    # and the parts together open more rooms than that pays for: "fresh" and "send" are each run alone, on a server just started.
+    parts = {"phone": phone, "computer": computer, "trouble": trouble, "price": price, "fresh": fresh, "send": send}
     which = os.environ.get("ROOMS", "phone computer trouble price").split()
     async with async_playwright() as p:
         b = await p.chromium.launch()

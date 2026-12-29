@@ -186,7 +186,9 @@ const Acct = (() => {
   // What the price of a room is worked out from (its colors, floor, size and answers) is held for every room of the
   // visit: it is small, and the price screen needs it for rooms that are not open.
   const lean = new Map(), asking4 = new Set();
-  const slim = (idx) => ({ state: idx.state || {}, scan: idx.scan || null, surfaces: Array.isArray(idx.surfaces) ? idx.surfaces : null });
+  const slim = (idx) => ({ state: idx.state || {}, scan: idx.scan || null, surfaces: Array.isArray(idx.surfaces) ? idx.surfaces : null,
+                           send: Array.isArray(idx.parts) && idx.parts.includes('look'),      // V51: the picture a request goes out with is kept with it
+                           baked: (idx.versions || []).some((m) => m.on && m.baked), moved: Array.isArray(idx.things) && idx.things.length > 0 });      // its picture is an AI picture; its furniture was rearranged
   function hold(rid, name, body) {
     if (name === 'index') lean.set(rid, slim(body));
     cache.set(rid + '/' + name, body);
@@ -240,14 +242,39 @@ const Acct = (() => {
   }
   // A room that is not open, priced from what is kept of it. The page's own sums do it: its colors, floor, size and
   // answers stand in for the open room's for the length of one call, and are put back.
-  function priceOf(k, ans) {
+  function standIn(k, ans, work) {
     const st = k.state || {}, was = { pic: S.pic, paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, spec: S.spec, ans: S.ans, scan: S.scan };
     try {
       Object.assign(S, { pic: { surfaces: k.surfaces || [1, 2, 3, 4, 5, 6] }, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || was.floorOpt,
                          spec: st.spec || { colors: {}, floor: '', floorOpt: null }, ans, scan: k.scan });
-      const p = priced(), asks = asking();
-      return { total: p.total.slice(), any: !!(p.paint || p.floor), open: asks.filter((q) => !ans[q]).length };
+      return work();
     } finally { Object.assign(S, was); }
+  }
+  function priceOf(k, ans) {
+    return standIn(k, ans, () => { const p = priced(), asks = asking(); return { total: p.total.slice(), any: !!(p.paint || p.floor), open: asks.filter((q) => !ans[q]).length, trade: tradeOf(p) }; });
+  }
+  // Its job file for a request to pros, put together by the page's own jobFile, as the open room's is.
+  const jobOf = (k, ans) => standIn(k, ans, () => jobFile(priced(), k.baked, k.baked || k.moved));
+  // Every room of the open project, as the price screen lists it and as a request would take it: what it could cost,
+  // which kind of pro it needs and, when it has no price yet or cannot go, why. The open room is read as it stands;
+  // the others from what is kept of them.
+  function survey() {
+    const p = kept() ? proj(saved.id) : null;
+    if (!p) return [];
+    const job = capture(p.job || {}, S.ans, saved.room, asking());
+    return p.rooms.map((r) => {
+      const here = r.id === saved.room, k = lean.get(r.id), row = { r, here, k, range: null, words: '', trade: '', can: false, ans: null };
+      if (here) { const mine = priced(); if (mine.paint || mine.floor) { row.range = mine.total; row.trade = tradeOf(mine); row.can = true; } else row.words = 'Nothing picked yet'; }
+      else if (!r.whole) row.words = 'Not saved yet';
+      else if (!k) { row.words = 'Adding it up…'; fetchLean(r.id); }
+      else if (k.failed) row.words = 'Could not be read';
+      else {
+        const ans = effective(k.state.ans, job, r.id), x = priceOf(k, ans);
+        if (!x.any) row.words = 'Nothing picked yet'; else if (x.open) row.words = 'Not priced yet';
+        else { row.range = x.total; row.trade = x.trade; row.ans = ans; row.can = !!k.send; }      // (kept before V51, it has a price but no picture to send until it is opened once)
+      }
+      return row;
+    });
   }
   // Under the price of the room that is open: every room of the project with what it could cost, and the total.
   function projectPrice() {
@@ -255,16 +282,10 @@ const Acct = (() => {
     const me = p && p.rooms.find((r) => r.id === saved.room);
     $('priceTitle').textContent = p && p.rooms.length > 1 && me ? 'Price for ' + me.name : 'Price for this look';
     box.hidden = !on; if (!on) return;
-    const job = capture(p.job || {}, S.ans, saved.room, asking()), host = $('projLines'), sum = [0, 0]; let done = 0;
+    const host = $('projLines'), sum = [0, 0]; let done = 0;
     host.replaceChildren();
-    for (const r of p.rooms) {
-      const here = r.id === saved.room, k = lean.get(r.id), row = document.createElement(here || !r.whole ? 'div' : 'button'), a = document.createElement('div'), sub = document.createElement('small');
-      let words = '', range = null;
-      if (here) { const mine = priced(); if (mine.paint || mine.floor) range = mine.total; else words = 'Nothing picked yet'; }
-      else if (!r.whole) words = 'Not saved yet';
-      else if (!k) { words = 'Adding it up…'; fetchLean(r.id); }
-      else if (k.failed) words = 'Could not be read';
-      else { const x = priceOf(k, effective(k.state.ans, job, r.id)); if (!x.any) words = 'Nothing picked yet'; else if (x.open) words = 'Not priced yet'; else range = x.total; }
+    for (const { r, here, range, words } of survey()) {
+      const row = document.createElement(here || !r.whole ? 'div' : 'button'), a = document.createElement('div'), sub = document.createElement('small');
       row.className = 'priceline roomline' + (here ? ' here' : '') + (!here && !r.whole ? ' off' : ''); a.textContent = r.name; if (here) { sub.textContent = 'This room'; a.append(sub); }
       const b = document.createElement(range ? 'b' : 'span'); if (!range) b.className = 'wait';
       b.textContent = range ? money(range[0]) + ' – ' + money(range[1]) : words; row.append(a, b);
@@ -275,7 +296,75 @@ const Acct = (() => {
     const total = document.createElement('div'), t = document.createElement('div'), ts = document.createElement('small'), tb = document.createElement('b'), all = done === p.rooms.length;
     total.className = 'priceline total'; t.textContent = all ? 'Project total' : 'Total so far'; ts.textContent = all ? p.rooms.length + ' rooms' : done + ' of ' + p.rooms.length + ' rooms priced'; t.append(ts);
     tb.textContent = done ? money(sum[0]) + ' – ' + money(sum[1]) : '–'; total.append(t, tb); host.append(total);
-    $('projNote').textContent = (all ? '' : 'Tap a room to price it. ') + 'For now a request to pros covers the room that is open.';
+    $('projNote').textContent = (all ? '' : 'Tap a room to price it. ') + ($('sendPop') ? 'One request to pros can cover every room that has a price.' : 'For now a request to pros covers the room that is open.');      // (a page from before V51 sends one room)
+    if ($('sendPop') && !$('sendPop').hidden) renderSend();      // a room's sums came in while the rooms of a request were being chosen
+  }
+  // ---- one request to pros for the whole project (V51). On the price screen of a project with several rooms, the
+  //      button under the price asks which rooms go, then the page's own steps follow: zip code, pros, where a reply
+  //      should go. Every room that has a price and its pictures is ticked to start with. The kind of pro is the one
+  //      the rooms need together: all paint, painters; all floors, flooring companies; any mix, a general contractor.
+  //      The pictures are not sent again: the server takes the ones kept with each room.
+  const skip = new Set();      // rooms left out by hand in this visit
+  const going = () => survey().filter((row) => row.can && !skip.has(row.r.id));
+  const tradeFor = (rows) => !rows.length ? '' : rows.every((row) => row.trade === rows[0].trade) ? rows[0].trade : 'general';
+  const wholeProject = () => { const p = kept() ? proj(saved.id) : null; return !!p && p.rooms.length > 1; };
+  function closeSend() {
+    if ($('sendPop').hidden) return;
+    $('sendPop').hidden = true; document.documentElement.classList.remove('popping');
+  }
+  function renderSend() {
+    const p = proj(saved.id), rows = survey(), go = rows.filter((row) => row.can && !skip.has(row.r.id)), host = $('sendList'), sum = [0, 0];
+    const trade = tradeFor(go), names = TRADE[trade || 'painter'];
+    host.replaceChildren();
+    for (const row of rows) {
+      const { r, here, range, can } = row, on = can && !skip.has(r.id), opens = !can && !here && r.whole && !(row.k && row.k.failed) && !!row.k;      // it can be opened to give it what it lacks
+      const b = document.createElement('button'), mark = document.createElement('i'), text = document.createElement('span'), title = document.createElement('strong'), sub = document.createElement('small');
+      b.type = 'button'; b.className = 'pickrow' + (can ? '' : ' off'); mark.textContent = '✓'; title.textContent = r.name;
+      if (range) { const amt = document.createElement('span'); amt.className = 'amount'; amt.textContent = money(range[0]) + ' – ' + money(range[1]); title.prepend(amt); }
+      sub.textContent = can ? (here ? 'This room' : '') : (range ? 'Open it once so its picture can be sent' : row.words) + (opens ? ' · Open it' : '');
+      text.append(title); if (sub.textContent) text.append(sub); b.append(mark, text);
+      if (can) { b.setAttribute('aria-pressed', String(on)); b.onclick = () => { if (skip.has(r.id)) skip.delete(r.id); else skip.add(r.id); renderSend(); renderPrice(); }; }
+      else if (opens) { b.setAttribute('aria-label', r.name + ': ' + sub.textContent); b.onclick = () => { closeSend(); enter(p, r, 'price'); }; }
+      else b.disabled = true;
+      if (on) { sum[0] += range[0]; sum[1] += range[1]; }
+      host.append(b);
+    }
+    const n = go.length, left = rows.length - n;
+    $('sendCount').textContent = n + ' of ' + rows.length + ' rooms';
+    $('sendSum').textContent = n ? money(sum[0]) + ' – ' + money(sum[1]) : '–';
+    $('sendNote').textContent = (n ? (n === 1 ? 'This room goes' : 'These rooms go') + ' to ' + names[1] + '. ' + (trade === 'general' && go.some((row) => row.trade !== 'general') ? 'Paint and new floors in one project go to one company that does both. ' : '') : '')
+      + (left ? 'A room left out stays in your project.' : '');
+    $('sendNext').disabled = !n; $('sendNext').textContent = n ? 'Continue with ' + (n === 1 ? '1 room' : n + ' rooms') : 'Tick a room to send';
+  }
+  function startSend() {
+    if (!wholeProject() || working || !$('sendPop').hidden) return;
+    note('sendMsg', ''); renderSend();
+    $('sendPop').hidden = false; document.documentElement.classList.add('popping'); $('sendBox').scrollTop = 0; $('sendBox').focus({ preventScroll: true });
+  }
+  if ($('sendPop')) {      // (a page from before V51 that a browser still holds has no such step: it sends one room, as it always did)
+    $('sendClose').onclick = closeSend;
+    $('sendPop').onclick = (e) => { if (e.target === $('sendPop')) closeSend(); };
+    $('sendNext').onclick = () => { if (!going().length) return; closeSend(); toPros(); };
+  }
+  // Send it. The open room is kept first, so the picture and the sums the server holds for it are today's. Both keys go
+  // with the request: who is signed in, and the access code while the preview is private.
+  async function sendProject(who) {
+    const p = proj(saved.id);
+    await settle();
+    if (mark() !== saved.mark || !(lean.get(saved.room) || {}).send) { const r = await store(); if (r.why || !r.whole) throw Error('This room could not be saved, so the project cannot be sent yet' + (r.why ? ': ' + r.why : '.')); }
+    const rows = going();
+    if (!rows.length) throw Error('Tick at least one room to send.');
+    const body = Object.assign({}, who, { rooms: rows.map((row) => ({ id: row.r.id, job: row.here ? jobFile(priced(), S.pic.baked, rearrangedNow()) : jobOf(row.k, row.ans) })) });
+    let res, d = {};
+    try {
+      res = await fetch(API + '/api/account/projects/' + p.id + '/request', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Account': token() || mem, 'Authorization': 'Bearer ' + $('code').value.trim() },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+      d = await res.json();
+    } catch (e) { throw Error('That did not go through. Check your connection and try again.'); }
+    if (res.ok) return d;
+    const mine = res.status === 401 && d.error === 'Sign in first';
+    if (mine) { keep(''); mem = ''; user = null; projects = []; render(); }      // the session has run out
+    throw Object.assign(Error(mine ? 'Sign in again to send your project.' : res.status === 401 ? 'That access code was not accepted.' : d.error || 'That did not work. Try again.'), { status: res.status });
   }
   async function fetchLean(rid) {      // a room not opened in this visit: the small part of it the price needs
     if (asking4.has(rid)) return; asking4.add(rid);
@@ -348,10 +437,31 @@ const Acct = (() => {
       if (!(parts.has('stage') && saved.stage === cur.uid)) { await putPart(rid, 'stage', packStage(pic)); parts.add('stage'); saved.stage = cur.uid; }
       stage = cur.uid; names.push('stage');
     }
-    await putPart(rid, 'index', { v: 1, versions: meta, parts: names, scan: S.scan && typeof S.scan === 'object' ? S.scan : null, stage, things: furnished(), surfaces: pic.surfaces.slice(),
+    // The two pictures a request to pros goes out with (V51): the room as it stands, and the photo it began as. A room
+    // that is not open is sent with these, so they are kept up with it; the photo goes up once, the look when it changes.
+    // Whether it changed is told by a short sum of the picture, kept in the index, so a new visit does not send it again.
+    const shot = sendShots(!parts.has('before')), sum = sumOf(shot.painted);
+    if (shot.before) { await putPart(rid, 'before', { img: shot.before }); parts.add('before'); }
+    if (!parts.has('look') || saved.look !== sum) { await putPart(rid, 'look', { img: shot.painted }); parts.add('look'); saved.look = sum; }
+    names.push('look', 'before');
+    await putPart(rid, 'index', { v: 1, versions: meta, parts: names, look: sum, scan: S.scan && typeof S.scan === 'object' ? S.scan : null, stage, things: furnished(), surfaces: pic.surfaces.slice(),
       state: { paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec, ans: S.ans } });
     for (const n of [...parts]) if (!names.includes(n)) parts.delete(n);
     return true;
+  }
+  // The room as it stands and the photo it began as, at the size a pro is shown them.
+  function sendShots(both) {
+    const fit = (src) => {
+      const k = Math.min(1, 1280 / Math.max(src.width, src.height)); if (k === 1) return src;
+      const c = document.createElement('canvas'); c.width = Math.round(src.width * k); c.height = Math.round(src.height * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c;
+    };
+    const full = document.createElement('canvas'); full.width = S.pic.w; full.height = S.pic.h; draw(full.getContext('2d'), false);
+    return { painted: fit(full).toDataURL('image/jpeg', 0.82), before: both ? fit(S.first).toDataURL('image/jpeg', 0.82) : '' };
+  }
+  function sumOf(text) {      // a short sum of a picture's text, to tell whether it is the one already kept
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return text.length + '.' + (h >>> 0).toString(36);
   }
   // The small picture and the few words the list shows for the room as it is now.
   function look() {
@@ -465,7 +575,7 @@ const Acct = (() => {
                          : { id: -(V.length + 1), baked: m.baked, first: false, only: false, label: m.label, thumb, seg: null, hold: null, spec: m.spec, geom: m.geom, uid: m.part };
         V.push(v); if (m.on && !m.only) cur = v;
       }
-      saved = { id: p.id, room: r.id, of: S.raw, parts: new Set(has), stage: idx.stage || '', mark: '' };
+      saved = { id: p.id, room: r.id, of: S.raw, parts: new Set(has), stage: idx.stage || '', mark: '', look: typeof idx.look === 'string' ? idx.look : '' };
       const fetchSeg = (v) => getPart(r.id, v.uid).then((d) => { if (V.includes(v)) v.seg = d.seg; });
       if (cur) { await fetchSeg(cur); await goVersion(cur, 'That picture'); }      // the picture that was the room when it was saved
       for (const v of V) if (!v.only && !v.first && v !== cur) fetchSeg(v).catch(() => {});      // the rest arrive in the background
@@ -477,9 +587,9 @@ const Acct = (() => {
       restore({ pic, list: f.list, props: f.props, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || S.floorOpt,
                 turn: typeof st.turn === 'number' ? st.turn : pic.aim, turnSet: !!st.turnSet, asked: st.asked || [], staged: f.staged, spec: st.spec || S.spec });
       S.ans = effective(st.ans, (proj(p.id) || p).job, r.id);          // what was answered for this room's price, and for the whole job, so it is not asked again
-      if (!Array.isArray(idx.surfaces)) saved.mark = '';                // kept before V48: it is kept once more, with what its price is worked out from
+      const current = Array.isArray(idx.surfaces) && has.includes('look');      // kept before V48 (nothing to work its price out from) or before V51 (no picture to send): it is kept once more, with both
       S.target = 'walls'; H.length = 0; R.length = 0; renderAll();
-      if (Array.isArray(idx.surfaces)) saved.mark = mark();
+      if (current) saved.mark = mark();
       close(); flash(how === 'list' ? 'Opened “' + (p.rooms.length > 1 ? r.name : p.name) + '”, as you saved it.' : r.name + ' is open, as you left it.');
       ok = true;
     } catch (e) {
@@ -667,6 +777,7 @@ const Acct = (() => {
 
   // ---- wiring
   roomsHook = rooms; priceHook = projectPrice;
+  if ($('sendPop')) sendHook = { on: wholeProject, any: () => survey().some((row) => row.can), count: () => going().length, trade: () => tradeFor(going()), start: startSend, close: closeSend, send: sendProject };      // (a page from before V51 that a browser still holds sends one room, as it always did)
   for (const id of ['roomTabs', 'roomRow']) $(id).addEventListener('wheel', (e) => {      // with a mouse: the wheel moves along a row of names that is longer than its place
     const host = $(id); if (host.scrollWidth <= host.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     host.scrollLeft += e.deltaY; e.preventDefault();

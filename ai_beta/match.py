@@ -82,6 +82,8 @@ jobs = sa.Table(
     sa.Column("details", sa.JSON, nullable=False),
     sa.Column("photo_count", sa.Integer, nullable=False, default=0),
     sa.Column("trade", sa.String(12)),                                       # which kind of pro the job went to; empty means painter
+    sa.Column("project_id", sa.Integer),                                     # V51: a request for a whole project says which one, and whose account it is,
+    sa.Column("user_id", sa.Integer),                                        # so its replies can be shown inside the project. Empty for a one-room request.
 )
 photos = sa.Table(
     "job_photos", md,
@@ -118,7 +120,8 @@ samples = sa.Table(
 # Columns added after the first version. A database made earlier gets them on start-up.
 ADDED = (("painters", "place_id", "VARCHAR(200)"), ("picks", "place_id", "VARCHAR(200)"), ("picks", "outreach", "VARCHAR(16)"),
          ("painters", "trade", "VARCHAR(12)"), ("jobs", "trade", "VARCHAR(12)"),
-         ("projects", "job", "JSON"))      # V48: what was answered for the whole job (accounts.py)
+         ("projects", "job", "JSON"),      # V48: what was answered for the whole job (accounts.py)
+         ("jobs", "project_id", "INTEGER"), ("jobs", "user_id", "INTEGER"))      # V51: a request for a whole project
 
 _engine = None
 _engine_url = None
@@ -475,6 +478,24 @@ def create_job():
     if not _access_ok():
         raise Refused("Private beta access token required", 401)
     j = request.get_json(silent=True) or {}
+    who = read_request(j)
+    details = clean_details(j.get("job"))
+    sent = j.get("photos") if isinstance(j.get("photos"), list) else []
+    if not 1 <= len(sent) <= MAX_PHOTOS:
+        raise Refused("The job file needs one to four photos")
+    images = []
+    for item in sent:
+        if not isinstance(item, dict):
+            raise Refused("A photo could not be read")
+        images.append((clean_photo(item.get("painted")), clean_photo(item.get("before")) if item.get("before") else None))
+    with engine().begin() as conn:
+        token = open_job(conn, who, details, images)
+    return jsonify(token=token, days=OPEN_DAYS), 201
+
+
+def read_request(j):
+    """Who a request is from and who it goes to, as the page sent them: the same checks, in the same order and with
+    the same words, for one room (above) and for a whole project (accounts.py)."""
     trade = trade_of(j.get("trade"))
     one, many = TRADES[trade]
     if j.get("agree") is not True:
@@ -492,33 +513,50 @@ def create_job():
         raise Refused(f"Pick one to {MAX_PICKS} {many}")
     if listed and not places.configured():
         raise Refused("Nobody from the Google list can be picked right now. Go back and pick again.")
-    details = clean_details(j.get("job"))
-    sent = j.get("photos") if isinstance(j.get("photos"), list) else []
-    if not 1 <= len(sent) <= MAX_PHOTOS:
-        raise Refused("The job file needs one to four photos")
-    images = []
-    for item in sent:
-        if not isinstance(item, dict):
-            raise Refused("A photo could not be read")
-        images.append((clean_photo(item.get("painted")), clean_photo(item.get("before")) if item.get("before") else None))
-    with engine().begin() as conn:
-        purge(conn)
-        rows = conn.execute(sa.select(painters).where(painters.c.id.in_(wanted), painters.c.verified.is_(True), painters.c.active.is_(True))).all()
-        if len(rows) != len(wanted) or any(z not in (p.zips or []) or trade_of(p.trade) != trade for p in rows):
-            raise Refused(f"One of those {many} is no longer available for that zip. Go back and pick again.")
-        t = now()
-        token = secrets.token_urlsafe(24)
-        job_id = conn.execute(sa.insert(jobs).values(token=token, created_at=t, expires_at=t + datetime.timedelta(days=OPEN_DAYS), zip=z, first_name=first, town=town, phone=phone, email=email,
-                                                     status="open", details=details, photo_count=len(images), trade=trade)).inserted_primary_key[0]
-        for n, (painted, before) in enumerate(images):
-            conn.execute(sa.insert(photos).values(job_id=job_id, n=n, painted=painted, before=before))
-        for p in rows:
-            conn.execute(sa.insert(picks).values(job_id=job_id, painter_id=p.id, token=secrets.token_urlsafe(24), created_at=t, note=""))
-        for place in listed:                   # from Google's list: the place ID is all that is kept, and nobody is messaged
-            joined = conn.execute(sa.select(painters.c.id).where(painters.c.place_id == place, painters.c.active.is_(True))).first()
-            conn.execute(sa.insert(picks).values(job_id=job_id, painter_id=joined.id if joined else None, place_id=place, outreach="joined" if joined else "not_called",
-                                                 token=secrets.token_urlsafe(24), created_at=t, note=""))
-    return jsonify(token=token, days=OPEN_DAYS), 201
+    return {"trade": trade, "zip": z, "first_name": first, "town": town, "phone": phone, "email": email, "painters": wanted, "places": listed}
+
+
+def open_job(conn, who, details, images, project_id=None, user_id=None):
+    """Write a request: the job file, its pictures (a pair for each photo, or for each room of a project), and one
+    private link for each pro picked. Answers the customer's own link."""
+    trade, z, wanted = who["trade"], who["zip"], who["painters"]
+    many = TRADES[trade][1]
+    purge(conn)
+    rows = conn.execute(sa.select(painters).where(painters.c.id.in_(wanted), painters.c.verified.is_(True), painters.c.active.is_(True))).all()
+    if len(rows) != len(wanted) or any(z not in (p.zips or []) or trade_of(p.trade) != trade for p in rows):
+        raise Refused(f"One of those {many} is no longer available for that zip. Go back and pick again.")
+    t = now()
+    token = secrets.token_urlsafe(24)
+    job_id = conn.execute(sa.insert(jobs).values(token=token, created_at=t, expires_at=t + datetime.timedelta(days=OPEN_DAYS), zip=z, first_name=who["first_name"], town=who["town"], phone=who["phone"], email=who["email"],
+                                                 status="open", details=details, photo_count=len(images), trade=trade, project_id=project_id, user_id=user_id)).inserted_primary_key[0]
+    for n, (painted, before) in enumerate(images):
+        conn.execute(sa.insert(photos).values(job_id=job_id, n=n, painted=painted, before=before))
+    for p in rows:
+        conn.execute(sa.insert(picks).values(job_id=job_id, painter_id=p.id, token=secrets.token_urlsafe(24), created_at=t, note=""))
+    for place in who["places"]:            # from Google's list: the place ID is all that is kept, and nobody is messaged
+        joined = conn.execute(sa.select(painters.c.id).where(painters.c.place_id == place, painters.c.active.is_(True))).first()
+        conn.execute(sa.insert(picks).values(job_id=job_id, painter_id=joined.id if joined else None, place_id=place, outreach="joined" if joined else "not_called",
+                                             token=secrets.token_urlsafe(24), created_at=t, note=""))
+    return token
+
+
+def project_details(name, its_rooms):
+    """The job file of a request for a whole project (V51): each room's own file under its name, in the order sent, and
+    the sums. The total is added up here, from the rooms, whatever the page said it was. The keys a one-room file has
+    are all there too, empty, with a line for each room, so a job page a browser still holds from before shows the
+    total and the rooms and does not trip."""
+    price = sum(r["price"] for r in its_rooms)
+    low, high = sum(r["range"][0] for r in its_rooms), sum(r["range"][1] for r in its_rooms)
+    return {"dimensions": {k: None for k in ("L", "W", "H", "D", "V", "P", "A", "C", "T")}, "measured": False,
+            "scope": {k: False for k in ("walls", "ceiling", "trim", "doors", "move", "supply")}, "sheen": "",
+            "price": price, "range": [low, high], "colors": [], "size_source": "rough", "noticed": [], "wants": [], "preview": "paint",
+            "lines": [{"label": r["name"], "sub": "", "range": r["range"]} for r in its_rooms],
+            "project": {"name": text(name, 80, "Project"), "rooms": len(its_rooms)}, "rooms": its_rooms}
+
+
+def rooms_sent(job):
+    """The rooms of a request for a whole project, by name with each one's estimate; none for a one-room request."""
+    return [{"name": r.get("name", ""), "range": r.get("range")} for r in (job.details.get("rooms") or []) if isinstance(r, dict)]
 
 
 def load_job(conn, token):
@@ -545,7 +583,7 @@ def job_status(token):
         rows = pick_rows(conn, job.id)
     state = state_of(job)
     out = {"state": state, "trade": trade_of(job.trade), "created": stamp(job.created_at), "expires": stamp(job.expires_at), "zip": job.zip, "first_name": job.first_name, "town": job.town,
-           "estimate": {"price": job.details["price"], "range": job.details["range"]}, "photos": job.photo_count if state != "expired" else 0,
+           "estimate": {"price": job.details["price"], "range": job.details["range"]}, "photos": job.photo_count if state != "expired" else 0, "rooms": rooms_sent(job),
            "picks": [dict(id=k.id, business=None if from_google(k) else k.business or "A " + TRADES[trade_of(job.trade)][0], google=from_google(k), unavailable=from_google(k) and k.outreach == "not_interested", verified=bool(k.verified), opened=bool(k.viewed_at), **reply_of(k)) for k in rows], "matched": None}
     if state == "matched":
         k = next((k for k in rows if k.id == job.matched_pick), None)
@@ -799,7 +837,7 @@ def admin_jobs():
             ks = pick_rows(conn, job.id)
             out.append({"id": job.id, "token": job.token, "trade": trade_of(job.trade), "state": state_of(job), "created": stamp(job.created_at), "expires": stamp(job.expires_at), "matched_at": stamp(job.matched_at),
                         "zip": job.zip, "first_name": job.first_name, "town": job.town, "phone": job.phone, "email": job.email,
-                        "estimate": {"price": job.details["price"], "range": job.details["range"]},
+                        "estimate": {"price": job.details["price"], "range": job.details["range"]}, "rooms": len(rooms_sent(job)),
                         "picks": [dict(id=k.id, token=k.token, painter=k.painter_id, business=k.business or ("From Google's list (see Outreach)" if from_google(k) else "A " + TRADES[trade_of(job.trade)][0]), google=from_google(k),
                                        opened=stamp(k.viewed_at), chosen=job.matched_pick == k.id, **reply_of(k)) for k in ks]})
     return jsonify(jobs=out)
@@ -828,7 +866,7 @@ def admin_outreach():
                 else:
                     problem = str(exc)
     out = [{"id": k.id, "token": k.token, "place": k.place_id, "trade": trade_of(k.job_trade), "status": k.outreach if k.outreach in OUTREACH else "not_called", "painter": k.painter_id, "business": k.business,
-            "job": {"state": state_of(k), "first_name": k.first_name, "town": k.town, "zip": k.zip, "sent": stamp(k.sent_at), "price": k.details["price"]},
+            "job": {"state": state_of(k), "first_name": k.first_name, "town": k.town, "zip": k.zip, "sent": stamp(k.sent_at), "price": k.details["price"], "rooms": len(rooms_sent(k))},
             "opened": stamp(k.viewed_at), "chosen": k.matched_pick == k.id, **reply_of(k)} for k in rows]
     return jsonify(outreach=out, places=looked, google=places.configured(), problem=problem)
 
