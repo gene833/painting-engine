@@ -14,7 +14,7 @@
 const Acct = (() => {
   if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };      // a page from before V46 that a browser still holds: accounts wait for its next load
   const KEY = 'hqAccount', MAX_ROOMS = 10, MAX_PROJECTS = 60, NAMES = ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Dining room', 'Hallway', 'Office', 'Basement'];
-  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
+  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], requests = [], after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
   // saved: the room that is open, when it is kept: its project, its room there, the room it is (S.raw), the parts the
   //        server holds, and what it looked like when it was last kept (see mark).
   // local: the room that is open, when it is not kept yet: its name, and the project it will join (0: a new one).
@@ -35,7 +35,7 @@ const Acct = (() => {
         body: get ? undefined : JSON.stringify(body || {}), signal: AbortSignal.timeout(30000) });
       d = await res.json();
     } catch (e) { throw Error('That did not go through. Check your connection and try again.'); }
-    if (res.status === 401 && path !== '/google' && (token() || mem)) { keep(''); mem = ''; user = null; projects = []; render(); }      // the session has run out
+    if (res.status === 401 && path !== '/google' && (token() || mem)) { keep(''); mem = ''; user = null; projects = []; requests = []; render(); }      // the session has run out
     if (!res.ok) throw Object.assign(Error(d.error || 'That did not work. Try again.'), { status: res.status });
     return d;
   }
@@ -74,6 +74,11 @@ const Acct = (() => {
     $('acctBtn').hidden = !cfg.ready; $('acctBtn').textContent = user ? firstName() : 'Sign in';
     $('acctBtn').setAttribute('aria-label', user ? 'My projects, signed in as ' + user.email : 'Sign in');
     for (const row of document.querySelectorAll('.keeprow')) row.hidden = !cfg.ready;
+    // replies that wait for a choice (V52): a dot on the button, and the number on the way to My projects inside a room
+    const news = user && $('reqLoose') ? requests.filter((q) => q.state === 'open').reduce((n, q) => n + q.picks.filter((k) => k.answer).length, 0) : 0, said = news === 1 ? '1 reply' : news + ' replies';
+    $('acctBtn').classList.toggle('news', news > 0);
+    if (news) $('acctBtn').setAttribute('aria-label', 'My projects, ' + said + ' waiting, signed in as ' + user.email);
+    for (const b of document.querySelectorAll('.myprojects')) b.textContent = 'My projects' + (news ? ' · ' + said : '');
     if (!$('acctPop').hidden) state(user ? ($('acctKind').hidden ? 'mine' : 'kind') : 'in');
     rooms();
   }
@@ -84,6 +89,39 @@ const Acct = (() => {
   }
   const when = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
+  // ---- a request to pros in My projects (V52): who it went to, each reply so far, and the way to its own page, where
+  //      the replies are compared and one is chosen. A pro from Google's list has no name here; that page looks it up.
+  const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  function requestCard(q) {
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    const [one, many] = TRADE[q.trade] || TRADE.painter, n = q.picks.length, replied = q.picks.filter((k) => k.answer).length, chosen = q.state === 'matched' ? q.picks.find((k) => k.chosen) : null;
+    const nameOf = (k) => k.business || 'A ' + one + ' from Google’s list';
+    const card = el('div', 'req'), head = el('div', 'reqhead');
+    head.append(el('strong', '', chosen ? 'You chose ' + (chosen.business || 'a ' + one + ' from Google’s list')
+      : !replied ? 'Sent to ' + (n === 1 ? '1 ' + one : n + ' ' + many)
+      : n === 1 ? 'Your ' + one + ' replied' : replied + ' of ' + n + ' ' + many + ' replied'));
+    head.append(el('small', '', ['Sent ' + day(q.sent), q.rooms.length ? q.rooms.join(', ') : '', chosen ? '' : 'Open until ' + day(q.expires)].filter(Boolean).join(' · ')));
+    card.append(head);
+    for (const k of chosen ? [chosen] : q.picks) {
+      const line = el('div', 'reqline'), text = el('span');
+      text.append(el('em', '', nameOf(k)));
+      text.append(el('small', '', k.answer === 'accept' ? 'Will do it at the estimate' : k.answer === 'counter' ? 'Would do it for' : k.answer === 'visit' ? 'Needs to see it first'
+        : k.google ? 'Not on HueQuote yet. We are reaching out to them for you.' : 'No reply yet'));
+      if (k.note) text.append(el('small', '', '“' + (k.note.length > 160 ? k.note.slice(0, 157).trim() + '…' : k.note) + '”'));
+      line.append(text);
+      if (k.answer && k.price) line.append(el('b', '', money(k.price)));
+      card.append(line);
+    }
+    const go = el('a', 'chip main reqgo', chosen ? 'See how to reach them' : replied ? 'Compare and choose' : 'Open the request');
+    go.href = 'status.html#' + q.token; go.target = '_blank'; go.rel = 'noopener';      // in its own tab: a room that is open stays as it is
+    card.append(go);
+    return card;
+  }
+  function requestsOf(list) {
+    const box = document.createElement('section'); box.className = 'reqs';
+    for (const q of list) box.append(requestCard(q));
+    return box;
+  }
   function list() {
     $('acctWho').textContent = 'Signed in as ' + user.email + '.';
     $('projNone').hidden = projects.length > 0; $('delForm').hidden = true; note('mineMsg', '');
@@ -110,6 +148,7 @@ const Acct = (() => {
         armed = 0;
         try {
           await api('/projects/' + p.id + '/delete'); projects = projects.filter((q) => q.id !== p.id);
+          for (const q of requests) if (q.project === p.id) q.project = null;      // its requests stand, in no project
           if (saved && saved.id === p.id) saved = null;
           if (local.into === p.id) local.into = 0;
           list(); rooms();
@@ -123,9 +162,29 @@ const Acct = (() => {
       }
       if (first) acts.append(go);
       acts.append(del); body.append(acts); row.append(pic, body);
+      const sent = $('reqLoose') ? requests.filter((q) => q.project === p.id) : [];      // (a page from before V52 has no place for them)
+      if (sent.length) row.append(requestsOf(sent));
       return row;
     }));
+    if ($('reqLoose')) {      // a request sent from a room that is in no project, or whose project was deleted since
+      const loose = requests.filter((q) => !projects.some((p) => p.id === q.project)), host = $('reqLoose');
+      host.replaceChildren(); host.hidden = !loose.length;
+      if (loose.length) {
+        const h = document.createElement('h4'), why = document.createElement('small'); h.textContent = loose.length === 1 ? 'One more request' : 'More requests'; why.textContent = 'Sent from a room that is not in a project now.';
+        host.append(h, why, requestsOf(loose));
+      }
+    }
   }
+  // A one-room request that was just sent while signed in is tied to the account, and to the project its room is in, so
+  // its replies show in My projects. The page moves on to the request's own page either way: this is given a moment, no more.
+  async function claim(link) {
+    if (!user || !(token() || mem)) return;
+    try {
+      await Promise.race([new Promise((done) => setTimeout(done, 2500)),
+        fetch(API + '/api/account/requests', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Account': token() || mem }, body: JSON.stringify({ token: link, room: kept() ? saved.room : null }) })]);
+    } catch (e) { /* the request went out all the same */ }
+  }
+  if (typeof sentHook !== 'undefined') sentHook = claim;      // (a page from before V52 has no such hook: its one-room request is in no account, as before)
 
   // ---- the pop-up
   function open(then, words) {
@@ -134,7 +193,7 @@ const Acct = (() => {
     note('acctMsg', ''); $('acctWhy').textContent = asked ? asked.why : 'Keep your rooms and come back to them on any phone or computer.'; $('acctPop').hidden = false; document.documentElement.classList.add('popping'); $('acctBox').scrollTop = 0; $('acctBox').focus({ preventScroll: true });
     state(user ? 'mine' : 'in');
     if (!user) showGoogle();
-    else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects.map(tidy); render(); }).catch(() => {});
+    else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; render(); }).catch(() => {});
   }
   function close() {
     if ($('acctPop').hidden) return;
@@ -168,7 +227,7 @@ const Acct = (() => {
     try {
       const d = await api('/google', { credential: reply && reply.credential });
       keep(d.session); if (!token()) mem = d.session;
-      user = d.user; projects = d.projects.map(tidy);
+      user = d.user; projects = d.projects.map(tidy); requests = d.requests || [];
       if (d.new) { render(); return state('kind'); }
       signedIn();
     } catch (e) { note('acctMsg', e.message); }
@@ -363,7 +422,7 @@ const Acct = (() => {
     } catch (e) { throw Error('That did not go through. Check your connection and try again.'); }
     if (res.ok) return d;
     const mine = res.status === 401 && d.error === 'Sign in first';
-    if (mine) { keep(''); mem = ''; user = null; projects = []; render(); }      // the session has run out
+    if (mine) { keep(''); mem = ''; user = null; projects = []; requests = []; render(); }      // the session has run out
     throw Object.assign(Error(mine ? 'Sign in again to send your project.' : res.status === 401 ? 'That access code was not accepted.' : d.error || 'That did not work. Try again.'), { status: res.status });
   }
   async function fetchLean(rid) {      // a room not opened in this visit: the small part of it the price needs
@@ -793,7 +852,7 @@ const Acct = (() => {
     try { user = (await api('/me', { kind: b.dataset.kind })).user; } catch (e) { /* it stays a home account; the question can be asked again later */ }
     $('acctKind').hidden = true; signedIn();
   };
-  const gone = () => { keep(''); mem = ''; user = null; projects = []; saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; lean.clear(); close(); render(); };
+  const gone = () => { keep(''); mem = ''; user = null; projects = []; requests = []; saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; lean.clear(); close(); render(); };
   $('signOut').onclick = async () => {
     try { await api('/signout'); } catch (e) { /* signed out on this device either way */ }
     gone(); flash('Signed out.');
@@ -810,9 +869,9 @@ const Acct = (() => {
     try { cfg = await api('/config', null, 'GET'); } catch (e) { return; }
     await allowance();
     render();
-    if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects.map(tidy); } catch (e) { /* not signed in any more */ } render(); }
+    if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; } catch (e) { /* not signed in any more */ } render(); }
   })();
 
   return { open, close, save, withGoogle, allowance, kept, leave: leaveNow, rooms, get every() { return every; }, set every(ms) { every = ms; },
-           get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get ready() { return cfg.ready; } };
+           get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get requests() { return requests; }, get ready() { return cfg.ready; } };
 })();

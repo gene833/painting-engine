@@ -294,7 +294,7 @@ def find_or_make(conn, email, name="", kind=None, google_sub=None):
 
 def welcome(conn, u, new):
     token = start_session(conn, u.id)
-    return jsonify(session=token, new=new, user=user_view(u), projects=list_projects(conn, u.id)), 201 if new else 200
+    return jsonify(session=token, new=new, user=user_view(u), projects=list_projects(conn, u.id), requests=list_requests(conn, u.id)), 201 if new else 200
 
 
 def adopt(conn, user_id):
@@ -317,6 +317,29 @@ def rooms_of(conn, project_ids):
     for r in rs:
         out[r.project_id].append(room_view(r, r.id in whole))
     return out
+
+
+# ---------------------------------------------------------------- the account's requests to pros, for My projects (V52)
+MAX_SHOWN = 40
+
+
+def request_view(job, rows):
+    """A request this account sent, as My projects shows it: the project it came from, who it went to and what each
+    has answered so far. Nothing is looked up from Google for it, so a pro from Google's list has no name here (the
+    request's own page looks the name up). No phone, email or address is in it."""
+    trade = M.trade_of(job.trade)
+    return {"token": job.token, "project": job.project_id, "state": M.state_of(job), "trade": trade, "sent": M.stamp(job.created_at), "expires": M.stamp(job.expires_at),
+            "rooms": [r["name"] for r in M.rooms_sent(job)], "estimate": {"price": job.details["price"], "range": job.details["range"]},
+            "picks": [dict(business=None if M.from_google(k) else k.business or "A " + M.TRADES[trade][0], google=M.from_google(k), verified=bool(k.verified), chosen=job.matched_pick == k.id, **M.reply_of(k))
+                      for k in rows]}
+
+
+def list_requests(conn, user_id):
+    """The account's requests that are open or have a pro chosen, newest first. One that ran out or was withdrawn
+    is not listed."""
+    live = sa.or_(M.jobs.c.status == "matched", sa.and_(M.jobs.c.status == "open", M.jobs.c.expires_at > M.now()))
+    found = conn.execute(sa.select(M.jobs).where(M.jobs.c.user_id == user_id, live).order_by(M.jobs.c.id.desc()).limit(MAX_SHOWN)).all()
+    return [request_view(job, M.pick_rows(conn, job.id)) for job in found]
 
 
 def list_projects(conn, user_id):
@@ -444,7 +467,7 @@ def check_code():
 def me():
     with M.engine().begin() as conn:
         u = signed_in(conn)
-        return jsonify(user=user_view(u), projects=list_projects(conn, u.id))
+        return jsonify(user=user_view(u), projects=list_projects(conn, u.id), requests=list_requests(conn, u.id))
 
 
 @bp.post("/api/account/me")
@@ -760,6 +783,27 @@ def give_part_old(pid, name):
         u = signed_in(conn)
         own_project(conn, u, pid)
         return give(conn, first_room(conn, pid), name)
+
+
+@bp.post("/api/account/requests")
+@guarded
+def claim_request():
+    """Tie a one-room request to the account it was sent from, and to the project its room is in, so its replies show
+    in My projects (V52). The page does this right after sending. The request's own link is the proof that it is this
+    person's: whoever holds it can already read the request, choose a pro and withdraw it. A request for a whole
+    project is tied when it is made and needs none of this."""
+    j = request.get_json(silent=True) or {}
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        job = M.load_job(conn, j.get("token"))
+        if job.user_id not in (None, u.id):
+            raise Refused("That request is in another account", 409)
+        pid, rid = job.project_id, j.get("room")
+        if isinstance(rid, int) and not isinstance(rid, bool):
+            pid = own_room(conn, u, rid).project_id
+        conn.execute(M.jobs.update().where(M.jobs.c.id == job.id).values(user_id=u.id, project_id=pid))
+        job = conn.execute(sa.select(M.jobs).where(M.jobs.c.id == job.id)).first()
+        return jsonify(request=request_view(job, M.pick_rows(conn, job.id)))
 
 
 def init(app):
