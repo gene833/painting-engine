@@ -407,7 +407,7 @@ def ask_code():
         if conn.execute(sa.select(sa.func.count()).select_from(codes).where(codes.c.created_at > t - datetime.timedelta(hours=1))).scalar() >= CODES_PER_HOUR:
             raise Refused("Signing in by email is busy right now. Try again in a little while.", 429)
         conn.execute(codes.insert().values(email=email, code_hash=sha(email + ":" + code), created_at=t, expires_at=t + datetime.timedelta(minutes=CODE_MINUTES), tries=0))
-    send_email(email, "Your HomeQuoter code: " + code, "Your HomeQuoter sign-in code is " + code + ".\n\nIt works for " + str(CODE_MINUTES) + " minutes. If you did not ask for it, you can ignore this email.\n")
+    send_email(email, "Your HueQuote code: " + code, "Your HueQuote sign-in code is " + code + ".\n\nIt works for " + str(CODE_MINUTES) + " minutes. If you did not ask for it, you can ignore this email.\n")
     return jsonify(sent=True, minutes=CODE_MINUTES)
 
 

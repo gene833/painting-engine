@@ -756,8 +756,22 @@ def test_edit_guards(furnished, monkeypatch):
     assert r.status_code == 429 and not any("openai" in u for u, _ in F.CALLS)
 
 
+def test_the_server_answers_the_app_at_its_own_name():
+    """V49: the pages may be opened at huequote.com (with or without www) as well as at the first test address.
+    The server names the one address that asked, and says nothing to any other site."""
+    c = A.app.test_client()
+    assert A.ORIGIN in A.ORIGINS and len(A.ORIGINS) == 3
+    for site in ("https://huequote.com", "https://www.huequote.com", "https://gene833.github.io"):
+        for r in (c.get("/healthz", headers={"Origin": site}), c.options("/api/segment", headers={"Origin": site}), c.options("/api/account/me", headers={"Origin": site})):
+            assert r.headers["Access-Control-Allow-Origin"] == site and r.headers["Vary"] == "Origin", site
+            assert "X-Account" in r.headers["Access-Control-Allow-Headers"] and "POST" in r.headers["Access-Control-Allow-Methods"]
+    for site in ("https://hueqoute.com", "http://huequote.com", "https://huequote.com.example.com", "https://app.huequote.com", "https://example.com", "null", ""):
+        r = c.get("/healthz", headers={"Origin": site} if site else {})
+        assert "Access-Control-Allow-Origin" not in r.headers and r.status_code == 200, site
+
+
 def test_health(monkeypatch):
     d = A.app.test_client().get("/healthz").get_json()
-    assert d["version"] == "48.0" and d["mask_cleanup"] is True
+    assert d["version"] == "49.0" and d["mask_cleanup"] is True
     monkeypatch.delenv("BETA_DAILY_CALLS", raising=False)
     assert A.app.test_client().get("/healthz").get_json()["daily_limit"] == 300

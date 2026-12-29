@@ -25,7 +25,7 @@ def picture(size=(1600, 1200), kind="JPEG"):
 def c(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "sqlite:///" + str(tmp_path / "accounts.db"))
     monkeypatch.setenv("GOOGLE_CLIENT_ID", CLIENT)
-    monkeypatch.setenv("EMAIL_KEY", "email-key"); monkeypatch.setenv("EMAIL_FROM", "HomeQuoter <hello@example.com>")
+    monkeypatch.setenv("EMAIL_KEY", "email-key"); monkeypatch.setenv("EMAIL_FROM", "HueQuote <hello@example.com>")
     M._engine = None; AC._asks.clear()
     sent = []
     monkeypatch.setattr(AC, "send_email", lambda to, subject, body: sent.append((to, subject, body)))
@@ -217,10 +217,10 @@ def test_an_email_goes_through_the_email_service_or_is_refused(monkeypatch):
     with A.app.app_context():
         with pytest.raises(M.Refused) as e: AC.send_email("a@example.com", "Hi", "Body")
         assert e.value.code == 503 and posted == []
-        monkeypatch.setenv("EMAIL_KEY", "re_key"); monkeypatch.setenv("EMAIL_FROM", "HomeQuoter <hello@example.com>")
+        monkeypatch.setenv("EMAIL_KEY", "re_key"); monkeypatch.setenv("EMAIL_FROM", "HueQuote <hello@example.com>")
         AC.send_email("a@example.com", "Hi", "Body")
         url, kw = posted[0]
-        assert url == "https://api.resend.com/emails" and kw["headers"] == {"Authorization": "Bearer re_key"} and kw["json"] == {"from": "HomeQuoter <hello@example.com>", "to": ["a@example.com"], "subject": "Hi", "text": "Body"}
+        assert url == "https://api.resend.com/emails" and kw["headers"] == {"Authorization": "Bearer re_key"} and kw["json"] == {"from": "HueQuote <hello@example.com>", "to": ["a@example.com"], "subject": "Hi", "text": "Body"}
         monkeypatch.setattr(AC.requests, "post", lambda url, **kw: Reply(403))
         with pytest.raises(M.Refused) as e: AC.send_email("a@example.com", "Hi", "Body")
         assert e.value.code == 503

@@ -76,7 +76,7 @@ const Acct = (() => {
   }
   function state(which) {
     $('acctIn').hidden = which !== 'in'; $('acctKind').hidden = which !== 'kind'; $('acctMine').hidden = which !== 'mine';
-    $('acctTitle').textContent = which === 'in' ? (asked ? asked.title : after ? 'Sign in to save your room' : 'Sign in to HomeQuoter') : which === 'kind' ? 'Is this for your home or your business?' : 'My projects';
+    $('acctTitle').textContent = which === 'in' ? (asked ? asked.title : after ? 'Sign in to save your room' : 'Sign in to HueQuote') : which === 'kind' ? 'Is this for your home or your business?' : 'My projects';
     if (which === 'mine') list();
   }
   const when = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
