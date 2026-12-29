@@ -305,6 +305,31 @@ for the whole project is next; until then a request covers the room that is open
 - Nothing of the engine is changed and the lock holds. Checked on PostgreSQL 16 with a project kept by the V47
   code.
 
+**The list of pros is a pop-up, and a project can be started from My projects (V50).** Two changes to
+how things are laid out, none to what is asked of the server.
+
+- After the zip code, the list of pros opens in a pop-up in the place the zip code's was (`#proPop`,
+  the same top-anchored `.pop.top`), on phones and on wide screens. It is as tall as the screen
+  allows and scrolls inside, with "Continue with N" always at its foot. It used to be a card further
+  down the price screen that the page scrolled to. Closing it (the ×, a tap on the dimmed page,
+  Escape) keeps what was picked; "Get this confirmed…" under the price brings it back as it was left.
+  The steps follow one another in place: zip code, list, "Where should a reply go?". Putting the
+  reply form away comes back to the list; "Change" on the list goes to the zip code, and putting
+  that away without a new one comes back to the list too. The request for the list, how a pro is
+  picked and what is sent are unchanged.
+- My projects has a "+ New project" button above the list. It opens the pop-up a room is added with,
+  under the title "New project": a name and a photo for the first room, the same yes to the photo
+  being processed, and the access code while the preview is private. The room it opens starts a
+  project of its own ("My project, <date>", renamed in the list) and is kept from the start. A room
+  that is on the screen is saved first: in its project if it has one, as a project of its own if it
+  has not, so starting another loses nothing. With no room open (at the door) nothing is saved
+  first. The limit of 60 projects is said before a photo is read. A photo that cannot be read brings
+  the pop-up back with the reason and makes nothing.
+
+Both are walked through in a browser: the pop-up in `tests/browser_lab.py` (phone and computer), the new
+project in `tests/browser_rooms.py`, run with `ROOMS=fresh` on a server just started. The engine is not
+touched and the lock holds.
+
 **The zip code in a pop-up (V47).** On a phone the zip code box sat under the price, where the keyboard
 covered it. It is now a pop-up at the top of the screen (`#zipPop`, class `pop top`): the keyboard comes up
 under it, so the box and its button stay in sight, and it opens ready to type in with a number pad. The list it

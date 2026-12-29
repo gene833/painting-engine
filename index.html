@@ -349,6 +349,14 @@ html.popping{overflow:hidden}
 #zip{font-size:22px;font-weight:500;letter-spacing:.14em;text-align:center;font-variant-numeric:tabular-nums}
 @media(min-width:700px){.pop{align-items:center;padding:20px}.pop .box{max-height:min(92vh,780px);padding-bottom:22px;border-radius:28px;box-shadow:0 24px 70px rgba(0,0,0,.35)}.pop.top{padding-top:min(18vh,150px)}}
 @media(prefers-reduced-motion:reduce){.pop,.pop .box{animation:none}}
+/* the list of pros (V50): a pop-up in the place the zip code's was. It is as tall as the screen allows and scrolls
+   inside; with one picked, the way on stays in sight at its foot. */
+#proPop .box{max-width:520px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding-bottom:20px}
+#proPop .box:has(#pickGo:not([hidden])){padding-bottom:0}
+#proPop .ziprow{display:flex;margin:2px 0 0 -16px}
+#proPop .ziprow .btn{margin:0}
+#proPop .pickgo{margin:6px -20px 0;padding:16px 20px;background:linear-gradient(rgba(250,250,249,0),var(--bg) 30%)}
+@media(min-width:700px){#proPop{padding-top:min(8vh,64px)}#proPop .box{max-height:calc(100vh - min(8vh,64px) - 24px)}}
 /* accounts: the name in the corner, and the list of saved projects */
 .barend{display:flex;align-items:center;gap:12px}
 #googleBtn{display:flex;justify-content:center;min-height:44px;margin-top:18px}
@@ -411,7 +419,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
   #changeCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start}
   #changeCard>#floorSect{margin-top:0;padding-top:0;border-top:0}
   #changeCard>#noParts,#changeCard>#paintSect:has(+#floorSect[hidden]),#changeCard>#paintSect[hidden]+#floorSect{grid-column:1/-1}
-  #tools #chatCard,#tools #versionsCard,#tools #viewerCard,#tools #priceCard,#tools #proCard{max-width:640px;margin-left:auto;margin-right:auto}
+  #tools #chatCard,#tools #versionsCard,#tools #viewerCard,#tools #priceCard{max-width:640px;margin-left:auto;margin-right:auto}
   .action .acts,.action .msg{max-width:640px;margin-left:auto;margin-right:auto}
   .tabs{grid-template-columns:repeat(3,minmax(0,220px));justify-content:center}
 }
@@ -464,16 +472,14 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
   #chatCard:has(#talk:not(:empty)) #sayIdeas{display:none}      /* the examples have done their job once something was asked */
   #talk{max-height:66px;overflow-y:auto;scrollbar-width:thin}
   #dock .action{margin-top:10px}
-  /* a panel with width to spare: Paint beside Floor, the price beside the pros, the typing box beside the buttons */
+  /* a panel with width to spare: Paint beside Floor, the typing box beside the buttons */
   @container (min-width:660px){
     #changeCard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-items:start}
     #changeCard>#floorSect{margin-top:0;padding-top:0;border-top:0}
     #changeCard>#noParts,#changeCard>#paintSect:has(+#floorSect[hidden]),#changeCard>#paintSect[hidden]+#floorSect{grid-column:1/-1}
     #pane{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px;align-content:start}
     #pane>*{grid-column:1/-1}
-    #pane>#priceCard{grid-column:1}
-    #pane>#proCard{grid-column:2}
-    #pane>#priceCard:has(+#proCard[hidden]){grid-column:1/-1;justify-self:center;width:100%;max-width:460px}
+    #pane>#priceCard{justify-self:center;width:100%;max-width:460px}      /* the price on its own, in the middle: the pros it leads to are a pop-up */
     #dock{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,360px);gap:0 12px;align-items:start}
     #dock #chatCard{display:contents}      /* the typing box and the buttons share a row; what was asked runs full width under them */
     #dock .say{order:0}
@@ -493,7 +499,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V49</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V50</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -657,24 +663,6 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
         <div class="row" style="justify-content:center;gap:4px"><button class="btn text small" type="button" id="askAgain">Change my answers</button><button class="btn text small" type="button" id="priceBack">Back to the room</button></div>
       </div>
 
-      <!-- pros of the trade the look needs: pick up to three, then contact details. The zip code is asked for in a pop-up (#zipPop). The same rules as the customer page. -->
-      <div class="card" id="proCard" hidden>
-        <div class="secthead"><h3 id="proTitle">Painters near you</h3><button class="btn text small" type="button" id="zipChange" style="margin:0;flex:none">Change zip code</button></div>
-        <div id="pickStep" hidden>
-          <p class="sub" id="pickSub"></p>
-          <div class="stack" id="pickList" style="margin-top:12px"></div>
-          <div class="gbox" id="googleBox" hidden>
-            <h4 id="googleTitle"></h4>
-            <p class="fine" id="googleNote" style="margin:4px 0 10px">These painters have not joined HueQuote. Pick one and we reach out to them for you, so a reply can take longer.</p>
-            <div class="stack" id="googleList"></div>
-            <p class="gcredit"><span class="gmaps" translate="no">Google Maps</span><span id="googleCredits"></span></p>
-          </div>
-          <p class="msg" id="pickMsg" role="alert" hidden></p>
-          <!-- once one is picked: the way on, always in sight at the foot of the list. It opens "Where should a reply go?" as a pop-up. -->
-          <div class="pickgo" id="pickGo" hidden><button class="btn" type="button" id="pickNext">Continue</button></div>
-        </div>
-      </div>
-
       <!-- Versions: their photo and every picture made real, to go back to -->
       <div class="card" id="versionsCard" data-in="versions">
         <div class="secthead"><h3>Versions</h3><span class="now" id="versNow"></span></div>
@@ -689,7 +677,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V49</p>
+          <p class="fine">Private preview · V50</p>
         </details>
       </div>
       </div>
@@ -797,7 +785,30 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
   </div>
 </div>
 
-<!-- where a reply should go: a pop-up over the list of pros, so nobody has to scroll down to find it -->
+<!-- the pros this look needs: a pop-up in the place the zip code's was, so one follows the other (V50). Pick up to three,
+     then "Where should a reply go?". Closing it keeps what was picked. The same rules as the customer page. -->
+<div class="pop top" id="proPop" role="dialog" aria-modal="true" aria-labelledby="proTitle" hidden>
+  <div class="box" id="proBox" tabindex="-1">
+    <button type="button" class="x" id="proClose" aria-label="Close">&times;</button>
+    <h3 id="proTitle">Painters near you</h3>
+    <div class="ziprow"><button class="btn text small" type="button" id="zipChange">Change zip code</button></div>
+    <div id="pickStep" hidden>
+      <p class="sub" id="pickSub"></p>
+      <div class="stack" id="pickList" style="margin-top:12px"></div>
+      <div class="gbox" id="googleBox" hidden>
+        <h4 id="googleTitle"></h4>
+        <p class="fine" id="googleNote" style="margin:4px 0 10px">These painters have not joined HueQuote. Pick one and we reach out to them for you, so a reply can take longer.</p>
+        <div class="stack" id="googleList"></div>
+        <p class="gcredit"><span class="gmaps" translate="no">Google Maps</span><span id="googleCredits"></span></p>
+      </div>
+      <p class="msg" id="pickMsg" role="alert" hidden></p>
+      <!-- once one is picked: the way on, always in sight at the foot of the pop-up. It opens "Where should a reply go?". -->
+      <div class="pickgo" id="pickGo" hidden><button class="btn" type="button" id="pickNext">Continue</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- where a reply should go: the pop-up after the list of pros, so nobody has to scroll down to find it -->
 <div class="pop" id="contactPop" role="dialog" aria-modal="true" aria-labelledby="contactTitle" hidden>
   <div class="box" id="contactBox" tabindex="-1">
     <button type="button" class="x" id="contactClose" aria-label="Close">&times;</button>
@@ -838,8 +849,9 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
     <div id="acctMine" hidden>
       <p class="note" id="acctWho" style="margin-top:8px"></p>
       <p class="fine" id="acctFree" style="margin-top:8px" hidden></p>
+      <button type="button" class="btn outline" id="projNew">+ New project</button>
       <div id="projList"></div>
-      <p class="note" id="projNone" style="margin-top:14px" hidden>Nothing saved yet. Open a room and tap Save this room.</p>
+      <p class="note" id="projNone" style="margin-top:14px" hidden>Nothing saved yet. Start a new project here, or open a room and tap Save this room.</p>
       <p class="fine" style="margin-top:10px">Tap a project’s name to change it. Open, or a room’s name, brings that room back as you saved it.</p>
       <label class="field" id="codeAsk" style="margin-top:12px" hidden>Access code<input id="acctCode" type="password" autocomplete="off" placeholder="Private preview code"><span class="hint">Needed for new AI pictures and for sending to pros in a room you open. It is not saved.</span></label>
       <p class="msg" id="mineMsg" role="alert" hidden></p>
@@ -853,7 +865,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
   </div>
 </div>
 
-<!-- a room of a project: add one (its name and its photo), or rename or remove one (account.js) -->
+<!-- a room of a project: add one (its name and its photo), start a new project with one, or rename or remove one (account.js) -->
 <div class="pop" id="roomPop" role="dialog" aria-modal="true" aria-labelledby="roomTitle" hidden>
   <div class="box" id="roomBox" tabindex="-1">
     <button type="button" class="x" id="roomClose" aria-label="Close">&times;</button>
@@ -868,7 +880,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       <label class="field" id="roomCodeField" style="margin-top:14px" hidden>Access code<input id="roomCode" type="password" autocomplete="off" placeholder="Private preview code"><span class="hint">Needed to open a new room. It is not saved.</span></label>
       <label class="check"><input type="checkbox" id="roomConsent"><span>I agree to send this photo to OpenAI and Fal.ai for processing.</span></label>
       <button class="btn" type="button" id="roomGo" disabled>Open this room</button>
-      <p class="fine">It takes about half a minute. The room you are in is saved first, so you can come back to it.</p>
+      <p class="fine" id="roomFine">It takes about half a minute. The room you are in is saved first, so you can come back to it.</p>
     </div>
     <div id="roomEdit" hidden>
       <button class="btn" type="button" id="roomSave">Save the name</button>
@@ -1257,7 +1269,7 @@ async function openRoom(seg, sample, saved) {
   Object.assign(S, { first: pic.canvas, step: 'design', ans: {}, askAt: 0, spec: { colors: {}, floor: '', floorOpt: null }, looks: [], look: -1, view: 'room',
                      sample: sample ? seg : null, scan: sample ? seg.scan || 'failed' : saved && saved.scan ? saved.scan : null,
                      raw: sample ? null : { seg: { photo: seg.photo, mask: seg.mask, mask_format: seg.mask_format, floor: seg.floor, object_map: seg.object_map, objects: seg.objects || [] }, empty: saved && saved.empty ? saved.empty : null } });
-  Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('proCard').hidden = true; $('pickStep').hidden = true; $('talk').replaceChildren();
+  Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); closePros(); $('pickStep').hidden = true; $('talk').replaceChildren();
   S.busy = false; use(pic);
   if (saved && saved.empty) { try { await reEmpty(pic); } catch (err) { /* it will be asked for again, as for a new room */ } }
   S.ideas = []; S.tab = 'change'; S.floorMore = false;       // the room opens as the photo itself, with nothing changed
@@ -2320,7 +2332,7 @@ function renderStep() {
   $('changeCard').hidden = !design; $('chatCard').hidden = !design; $('versionsCard').hidden = !design; $('actionBar').hidden = !design;
   $('dock').hidden = !design; $('film').hidden = !design;
   $('askCard').hidden = S.step !== 'ask'; $('priceCard').hidden = S.step !== 'price';
-  if (S.step !== 'price') { $('proCard').hidden = true; closeContact(); closeZip(); }
+  if (S.step !== 'price') { closePros(); closeContact(); closeZip(); }
   if (!design) $('viewerCard').hidden = true;
   document.documentElement.classList.toggle('asking', S.step === 'ask');
   if (S.step === 'ask') renderAsk();
@@ -2895,14 +2907,26 @@ function renderPrice() {
     : t === 'general' ? 'Paint and a new floor together go to general contractors, so one company does the whole job.' : '';
   $('proTitle').textContent = Many + ' near you'; $('zipGo').textContent = 'Find ' + many;
   $('zipWhy').textContent = 'It finds ' + many + ' who work near you. Nobody is contacted yet.';
-  if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; closeContact(); }      // the look now needs another kind of pro: the list is asked for again
+  if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; closePros(); closeContact(); }      // the look now needs another kind of pro: the list is asked for again
   if (priceHook) priceHook();
 }
 
 // ---------------------------------------------------------------- hand this look to local pros
 // The zip code is asked for in a pop-up at the top of the screen (V47): on a phone the keyboard comes up under it, so
-// the box and its button stay in sight. The list it finds is the card under the price. A zip code given earlier in the
-// visit is used again without asking; "Change" on the list opens the pop-up.
+// the box and its button stay in sight. The list it finds is a pop-up too (V50), in the same place, so one follows the
+// other and nobody scrolls to find it. A zip code given earlier in the visit is used again without asking; "Change"
+// on the list goes back to the zip code, and putting that away without a new one comes back to the list.
+let zipBack = false;      // the zip code's pop-up was opened from the list
+function openPros(keep) {
+  if (!$('proPop').hidden || $('pickStep').hidden) return;
+  $('proPop').hidden = false; document.documentElement.classList.add('popping');
+  if (!keep) $('proBox').scrollTop = 0;      // a new list starts at its top; one come back to is where it was left
+  $('proBox').focus({ preventScroll: true });
+}
+function closePros() {
+  if ($('proPop').hidden) return;
+  $('proPop').hidden = true; document.documentElement.classList.remove('popping');
+}
 function openZip() {
   if (!$('zipPop').hidden) return;
   note('zipMsg', ''); if (!$('zip').value && M.zip) $('zip').value = M.zip;
@@ -2919,14 +2943,14 @@ async function findPros(zip) {
   try {
     const trade = tradeOf(priced()), d = await call('match/painters?zip=' + zip + '&trade=' + trade, null, 'GET');
     Object.assign(M, { zip: d.zip, trade, painters: d.painters, google: Array.isArray(d.google) ? d.google : [], picked: [], limit: d.limit || 3 });
-    closeZip(); $('proCard').hidden = false; $('pickStep').hidden = false; renderPick();
-    $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    closeZip(); $('pickStep').hidden = false; renderPick(); openPros();
   } catch (err) { openZip(); note('zipMsg', err.status === 503 ? 'Local pros are not connected yet. Check back soon.' : err.message); }
   finally { go.disabled = false; go.textContent = words; }
 }
 $('proBtn').onclick = async () => {
   if (S.sample) { showSetup(true); return scrollTo(0, 0); }
-  if (M.trade === tradeOf(priced()) && !$('pickStep').hidden) { $('proCard').hidden = false; return $('proCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }      // the list for this look is already here
+  if (M.trade === tradeOf(priced()) && !$('pickStep').hidden) return openPros(true);      // the list for this look is already here, with what was picked
+  zipBack = false;
   if (!/^\d{5}$/.test(M.zip)) return openZip();
   const b = $('proBtn'); b.disabled = true; b.textContent = 'Looking nearby…';      // the zip code is known from earlier in this visit
   await findPros(M.zip); renderPrice();
@@ -2937,9 +2961,12 @@ $('zipForm').onsubmit = (e) => {
   if (!/^\d{5}$/.test(zip)) return note('zipMsg', 'Enter a 5-digit zip code.');
   findPros(zip);
 };
-$('zipChange').onclick = openZip;
-$('zipClose').onclick = closeZip;
-$('zipPop').onclick = (e) => { if (e.target === $('zipPop')) closeZip(); };      // a tap on the dimmed page puts it away; what was typed is kept
+const leaveZip = () => { closeZip(); if (zipBack) openPros(true); };      // put away by hand: back to the list it was opened from, if any
+$('zipChange').onclick = () => { closePros(); zipBack = true; openZip(); };
+$('zipClose').onclick = leaveZip;
+$('zipPop').onclick = (e) => { if (e.target === $('zipPop')) leaveZip(); };      // a tap on the dimmed page puts it away; what was typed is kept
+$('proClose').onclick = closePros;
+$('proPop').onclick = (e) => { if (e.target === $('proPop')) closePros(); };      // the same for the list; what was picked is kept
 function pickRow(key, name, fill) {
   const on = M.picked.includes(key), b = document.createElement('button');
   b.type = 'button'; b.className = 'pickrow'; b.setAttribute('aria-pressed', String(on)); b.disabled = !on && M.picked.length >= M.limit;
@@ -2979,7 +3006,7 @@ function renderPick() {
   $('googleCredits').textContent = credits.length ? 'Listing data also from ' + credits.join(', ') : '';
   note('pickMsg', total && M.picked.length >= M.limit && total > M.limit ? 'That is the most you can pick. Tap one to swap it out.' : '');
   const n = M.picked.length, g = M.picked.filter((k) => k[0] === 'g').length;
-  // the contact details are a pop-up: Continue, at the foot of the list, opens it once at least one is picked
+  // the contact details are the next pop-up: Continue, at the foot of this one, opens it once at least one is picked
   $('pickGo').hidden = !n; $('pickNext').textContent = 'Continue with ' + (n === 1 ? '1 ' + one : n + ' ' + many); if (!n) closeContact();
   $('googleNote').textContent = 'These ' + many + ' have not joined HueQuote. Pick one and we reach out to them for you, so a reply can take longer.';
   $('proPrivacy').textContent = 'Only the ' + many + ' you pick will see your project. Nobody calls you until you say so.';
@@ -3000,10 +3027,14 @@ function closeContact() {
   if ($('contactPop').hidden) return;
   $('contactPop').hidden = true; document.documentElement.classList.remove('popping');
 }
-$('pickNext').onclick = openContact;
-$('contactClose').onclick = closeContact;
-$('contactPop').onclick = (e) => { if (e.target === $('contactPop')) closeContact(); };      // a tap on the dimmed page puts it away; what was typed is kept
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeContact(); closeZip(); } });
+const leaveContact = () => { closeContact(); openPros(true); };      // put away by hand: back to the list, to pick again; what was typed is kept
+$('pickNext').onclick = () => { closePros(); openContact(); };
+$('contactClose').onclick = leaveContact;
+$('contactPop').onclick = (e) => { if (e.target === $('contactPop')) leaveContact(); };      // a tap on the dimmed page puts it away
+addEventListener('keydown', (e) => {      // Escape steps back one pop-up
+  if (e.key !== 'Escape') return;
+  if (!$('contactPop').hidden) leaveContact(); else if (!$('zipPop').hidden) leaveZip(); else closePros();
+});
 $('contactForm').onsubmit = async (e) => {
   e.preventDefault();
   const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic, trade = tradeOf(p), [one, many] = TRADE[trade];
@@ -3034,6 +3065,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=49"></script>
+<script src="account.js?v=50"></script>
 </body>
 </html>

@@ -199,12 +199,12 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V49" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V50" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
     pane = page[page.index('<div id="pane">'):page.index('<div id="dock">')]; dock = page[page.index('<div id="dock">'):page.index("</main>")]
-    assert [pane.count('id="%s"' % c) for c in ("changeCard", "viewerCard", "priceCard", "proCard", "versionsCard")] == [1] * 5      # the part of the panel that scrolls
+    assert [pane.count('id="%s"' % c) for c in ("changeCard", "viewerCard", "priceCard", "versionsCard")] == [1] * 4 and "proCard" not in page      # the part of the panel that scrolls (the list of pros left it in V50)
     assert dock.index('id="chatCard"') < dock.index('id="actionBar"') and 'id="actionBar"' not in page[:page.index('id="tools"')]   # Ask, then the two main buttons, at its foot
     assert '<div class="film" id="film"><div class="filmrow" id="versionStrip"' in page[page.index('<div id="drops">'):page.index('<div class="lip">')]   # the pictures of the visit, under the photo
     assert ".rollwrap.colors{display:grid;" in page and ".rollwrap.floors .roll{display:grid;" in page and "data-nudge" in page and ".nudge{display:block}" not in page   # wide: grids, no arrows
@@ -212,14 +212,24 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     # with a mouse (V39): what is under the pointer lights up, only in the drawing with marks (the plain one, which the lock compares, never shows it); the questions sit beside the room
     assert "const pic = S.pic, hov = marks && S.hover && !S.drag ? S.hover : null;" in page and "canvas.addEventListener('mousemove', hoverAt);" in page and "matchMedia('(hover:hover) and (pointer:fine)')" in page
     assert "html.inroom #askCard{inset:52px 16px 16px auto;width:var(--panel);background:none;" in page and "if (S.step !== 'design') return goStep('design');" in page
-    # where a reply should go (V40): a pop-up over the list of pros, opened by the button at the foot of the list; the same boxes and the same words as before
+    # where a reply should go (V40): a pop-up after the list of pros, opened by the button at the foot of the list; the same boxes and the same words as before
     pop = page[page.index('<div class="pop" id="contactPop"'):page.index('<template id="sparkIcon">')]
     assert 'role="dialog" aria-modal="true" aria-labelledby="contactTitle" hidden>' in pop and '<h3 id="contactTitle">Where should a reply go?</h3>' in pop and 'id="contactClose" aria-label="Close"' in pop
     assert [pop.count('id="%s"' % f) for f in ("contactForm", "cFirst", "cTown", "cPhone", "cEmail", "cAgree", "cGoogleNote", "contactSend", "contactMsg", "proPrivacy", "proFine")] == [1] * 11
     assert "Nobody calls you until you say so." in pop and "Phone or email, one is enough." in pop and 'href="terms.html"' in pop and 'href="privacy.html"' in pop
-    card = page[page.index('id="proCard"'):page.index('id="versionsCard"')]
-    # the zip code (V47): asked for in a pop-up at the top of the screen, where a phone's keyboard cannot cover it; the list's card keeps the way to change it
-    zpop = page[page.index('<div class="pop top" id="zipPop"'):page.index('<!-- where a reply should go')]
+    # the list of pros (V50): a pop-up of its own, in the place the zip code's was, outside the panel; everything it held as a card is in it
+    card = page[page.index('<div class="pop top" id="proPop"'):page.index('<!-- where a reply should go')]
+    assert 'role="dialog" aria-modal="true" aria-labelledby="proTitle" hidden>' in card and 'id="proPop"' not in pane and page.index('id="zipPop"') < page.index('id="proPop"') < page.index('id="contactPop"')
+    assert [card.count('id="%s"' % f) for f in ("proBox", "proClose", "proTitle", "zipChange", "pickStep", "pickSub", "pickList", "googleBox", "googleTitle", "googleNote", "googleList", "googleCredits", "pickMsg", "pickGo", "pickNext")] == [1] * 15
+    assert [page.count('id="%s"' % f) for f in ("pickList", "googleList", "pickNext", "zipChange", "proTitle")] == [1] * 5 and '<span class="gmaps" translate="no">Google Maps</span>' in card      # once each, with Google's credit beside its list
+    assert "#proPop .box{max-width:520px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding-bottom:20px}" in page      # as tall as the screen allows; it scrolls inside
+    assert "closeZip(); $('pickStep').hidden = false; renderPick(); openPros();" in page and "scrollIntoView" not in page[page.index("async function findPros"):page.index("$('zipForm').onsubmit")]      # found: the list opens where the zip code was; nothing scrolls
+    assert "if (M.trade === tradeOf(priced()) && !$('pickStep').hidden) return openPros(true);" in page                                   # the same look again: the list as it was left
+    assert "$('zipChange').onclick = () => { closePros(); zipBack = true; openZip(); };" in page and "const leaveZip = () => { closeZip(); if (zipBack) openPros(true); };" in page
+    assert "$('proPop').onclick = (e) => { if (e.target === $('proPop')) closePros(); };" in page and "$('proClose').onclick = closePros;" in page
+    assert "if (S.step !== 'price') { closePros(); closeContact(); closeZip(); }" in page and "closePros(); $('pickStep').hidden = true; $('talk').replaceChildren();" in page      # leaving the price, or a new room, puts it away
+    # the zip code (V47): asked for in a pop-up at the top of the screen, where a phone's keyboard cannot cover it; the list keeps the way to change it
+    zpop = page[page.index('<div class="pop top" id="zipPop"'):page.index('<!-- the pros this look needs')]
     assert 'role="dialog" aria-modal="true" aria-labelledby="zipTitle" hidden>' in zpop and [zpop.count('id="%s"' % f) for f in ("zipForm", "zip", "zipGo", "zipMsg", "zipClose", "zipWhy")] == [1] * 6
     assert 'inputmode="numeric"' in zpop and 'autocomplete="postal-code"' in zpop and 'maxlength="5"' in zpop and "Nobody is contacted yet." in zpop
     assert 'id="zipForm"' not in card and 'id="zip"' not in card and 'id="zipChange"' in card and page.count('id="zip"') == 1
@@ -227,7 +237,8 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert page.count("const trade = tradeOf(priced()), d = await call('match/painters?zip=' + zip + '&trade=' + trade, null, 'GET');") == 1      # the request for the list is the one it always was
     assert "$('roomPop').classList.toggle('top', !!pop && pop.mode === 'edit');" in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "account.js"), encoding="utf-8").read()
     assert 'id="contactForm"' not in card and '<div class="pickgo" id="pickGo" hidden><button class="btn" type="button" id="pickNext">' in card and ".pickgo{position:sticky;bottom:0;" in page
-    assert "$('pickNext').onclick = openContact;" in page and "if (e.key === 'Escape') { closeContact(); closeZip(); }" in page and "if (!n) closeContact();" in page
+    assert "$('pickNext').onclick = () => { closePros(); openContact(); };" in page and "const leaveContact = () => { closeContact(); openPros(true); };" in page and "if (!n) closeContact();" in page
+    assert "if (!$('contactPop').hidden) leaveContact(); else if (!$('zipPop').hidden) leaveZip(); else closePros();" in page                # Escape steps back one pop-up
     assert "@media(max-width:699px){.action{padding:6px 16px}.action .acts .btn{min-height:44px;" in page      # a phone: the two main buttons are slimmer top to bottom (V41)
     assert "@media(max-width:699px){#tagList{display:none}}" in page and 'id="tagList" aria-label="Changes waiting to be made real"' in page      # a phone: the waiting changes are counted, not listed under the typing box
     # the lock: the reference the restyle is held against, recorded on V31, before the layout was touched (tests/browser_lock.py compares)
@@ -245,7 +256,7 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
     js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
-    assert page.rstrip().endswith('<script src="account.js?v=49"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
+    assert page.rstrip().endswith('<script src="account.js?v=50"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
     assert '<button type="button" class="chip" id="acctBtn" hidden>Sign in</button>' in page
     assert page.count('keeprow" hidden>') + page.count('keeprow filmkeep" hidden>') == 2 and page.count('class="chip saveroom"') + page.count('class="chip main saveroom"') == 2 and 'class="chip myprojects"' in page
     pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<!-- a room of a project')]
@@ -300,6 +311,31 @@ def test_the_rooms_of_a_project_show_by_name_and_a_room_is_added_the_way_the_fir
         assert name in lock["engine"], name
 
 
+def test_a_new_project_starts_from_my_projects_with_a_photo_of_its_first_room():
+    """New project (V50): a button at the top of My projects. It opens the pop-up a room is added with, so the way in is
+    the same (a photo, a yes, and the access code while the preview is private) and the photo is read by the one
+    request the first screen sends. The room it opens starts a project of its own and is kept from the start. A room
+    that is on the screen is saved first; one that was left for the door is not touched."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
+    js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
+    server = open(os.path.join(here, "ai_beta", "accounts.py"), encoding="utf-8").read()
+    mine = page[page.index('<div id="acctMine" hidden>'):page.index("<!-- a room of a project")]
+    assert '<button type="button" class="btn outline" id="projNew">+ New project</button>' in mine and mine.index('id="projNew"') < mine.index('id="projList"') and page.count('id="projNew"') == 1
+    assert "Nothing saved yet. Start a new project here, or open a room and tap Save this room." in mine
+    assert "pop = { mode: 'add', photo: '', fresh: true };" in js and "showRoom('New project', 'A project starts with its first room." in js and js.count("$('roomGo').onclick = ") == 1      # one pop-up, one way through it
+    assert js.count("callWhenFree(") == 1 and js.count("await openRoom(seg, false);") == 1                       # still the one request to the AI, and the page's own way of opening a room
+    assert "const roomOpen = () => !!S.pic && !!S.raw && !S.sample && !$('stage').hidden;" in js and "fresh = !!pop.fresh, here = roomOpen()," in js and "      if (here) {\n" in js      # only a room that is on the screen is saved first
+    assert "const pid = fresh ? 0 : saved.id;" in js and "next = { name, into: pid, fresh }; S.photo = photo;" in js                    # its room joins no project: it starts one
+    assert "const due = () => (kept() ? mark() !== saved.mark : !!(local.into || local.fresh));" in js           # and is kept by itself until it is in
+    assert "if (sample && S.pic === picWas) S.sample = sample;" in js                                            # a photo that cannot be read leaves the sample room as it was
+    words = "That is the most projects one account can keep. Delete one to add another."                         # said before a photo is read, in the server's own words
+    assert "MAX_PROJECTS = 60" in js and "MAX_PROJECTS = 60\n" in server and words in js and words in server and "projects.length + (loose && !local.into ? 1 : 0) >= MAX_PROJECTS" in js
+    # a page from before V50 that a browser still holds has neither the button nor the line of small print: the script steps around both
+    assert "if ($('projNew')) $('projNew').onclick = newProject;" in js and "const el = $('roomFine'); if (el) el.textContent = text;" in js and js.count("$('roomFine')") == 1
+    assert '<p class="fine" id="roomFine">' in page
+
+
 def test_one_price_for_the_project_uses_the_pages_own_sums_and_asks_the_jobs_questions_once():
     """One price for the project (V48). The price screen has a place for the project's rooms and their total, which
     account.js fills through a hook. A room that is not open is priced by the page's own priced(), unchanged and under
@@ -307,7 +343,7 @@ def test_one_price_for_the_project_uses_the_pages_own_sums_and_asks_the_jobs_que
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
     js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
-    card = page[page.index('id="priceCard"'):page.index('id="proCard"')]
+    card = page[page.index('id="priceCard"'):page.index('id="versionsCard"')]
     assert '<h3 id="priceTitle">Price for this look</h3>' in card and card.index('id="priceNote"') < card.index('<div id="projPrice" hidden>') < card.index('id="proBtn"')
     assert '<div id="projLines"></div>' in card and 'id="projNote"' in card
     assert "let priceHook = null;" in page and page.count("if (priceHook) priceHook();") == 1 and "roomsHook = rooms; priceHook = projectPrice;" in js

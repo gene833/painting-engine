@@ -667,7 +667,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V49')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V50')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -752,31 +752,44 @@ async def phone(b):
     await pg.click("#proBtn"); await pg.wait_for_timeout(450)
     if SHOTS:
         await shot("lab-11a-zip")
-    await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])")
-    assert not await pg.locator("#zipPop").is_visible() and await pg.locator("#proCard").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')")
+    at = await pg.evaluate("scrollY")
+    await pg.fill("#zip", "08997"); await pg.click("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])"); await pg.wait_for_timeout(450)
+    # the list of pros is a pop-up too (V50), in the place the zip code's was: it follows the zip code where it stood, and
+    # nothing on the page scrolls. It is as tall as the screen allows, with the page dimmed around it.
+    pbox = await pg.locator("#proBox").bounding_box()
+    assert not await pg.locator("#zipPop").is_visible() and await pg.locator("#proPop").is_visible() and await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.evaluate("scrollY") == at
+    assert pbox["y"] <= 24 and pbox["x"] >= 8 and pbox["x"] + pbox["width"] <= 390 - 8 and pbox["y"] + pbox["height"] <= 844 - 8, pbox
+    assert await pg.evaluate("getComputedStyle(document.getElementById('proPop')).backgroundColor") == "rgba(21, 20, 17, 0.5)" and await pg.evaluate("document.getElementById('proPop').closest('#pane, #tools, main')") is None
     assert await pg.inner_text("#proTitle") == "General contractors near you" and await pg.inner_text("#zipChange") == "Zip 08997 · Change" and await pg.inner_text("#zipGo") == "Find general contractors"
-    assert await pg.evaluate("document.getElementById('zipForm').closest('#proCard')") is None                                 # the box to type in is no longer part of the list's card
-    await pg.click("#zipChange"); await pg.wait_for_timeout(450)                                                              # another zip code: the same pop-up, with the last one ready to type over
-    assert await pg.locator("#zipPop").is_visible() and await pg.input_value("#zip") == "08997" and await pg.evaluate("[document.activeElement.id, document.getElementById('zip').selectionStart, document.getElementById('zip').selectionEnd]") == ["zip", 0, 5]
-    await pg.click("#zipClose"); assert not await pg.locator("#zipPop").is_visible() and await pg.locator("#pickStep").is_visible()
+    assert await pg.evaluate("document.getElementById('zipForm').closest('#proPop')") is None                                  # the box to type in is not part of the list
+    await pg.click("#zipChange"); await pg.wait_for_timeout(450)                                                              # another zip code: its pop-up takes the list's place, with the last one ready to type over
+    assert await pg.locator("#zipPop").is_visible() and not await pg.locator("#proPop").is_visible() and await pg.input_value("#zip") == "08997" and await pg.evaluate("[document.activeElement.id, document.getElementById('zip').selectionStart, document.getElementById('zip').selectionEnd]") == ["zip", 0, 5]
+    await pg.click("#zipClose"); assert not await pg.locator("#zipPop").is_visible() and await pg.locator("#proPop").is_visible() and await pg.locator("#pickStep").is_visible()      # put away without a new one: back at the list
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     assert await pg.evaluate("[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)") == ["Not A Painter Builders", "Princeton Build Group", "Mercer Home Remodeling"]      # no painters, no flooring stores
     assert "These general contractors have not joined HueQuote" in await pg.inner_text("#googleNote")
     await pg.locator("#googleList .pickrow").first.click()
     if SHOTS:
-        await pg.evaluate("document.getElementById('proCard').scrollIntoView({ block: 'start' })"); await pg.wait_for_timeout(400); await shot("lab-11b-contractors")
+        await pg.wait_for_timeout(300); await shot("lab-11b-contractors")
     # "Where should a reply go?" is a pop-up (V40), not something to scroll down to. With one picked, the way on is in sight at
-    # the foot of the list, wherever the page is scrolled; it opens the pop-up, which rises from the bottom of a phone.
+    # the foot of the list's pop-up, wherever the list is scrolled; it opens the next pop-up, which rises from the bottom of a phone.
     assert not await pg.locator("#contactPop").is_visible() and not await pg.locator("#contactForm").is_visible() and await pg.inner_text("#pickNext") == "Continue with 1 general contractor"
-    for top in (None, 99999):                                                                                    # where the list was just tapped, and at the very end of the page
-        if top:
-            await pg.evaluate("scrollTo(0, %d)" % top); await pg.wait_for_timeout(150)
-        go, photo = await pg.locator("#pickNext").bounding_box(), await pg.locator("#stage").bounding_box()
-        assert go["y"] >= photo["y"] + photo["height"] - 1 and go["y"] + go["height"] <= 844 + 1 and go["height"] >= 54, (top, go, photo)
-    assert await pg.evaluate("document.getElementById('contactForm').closest('#proCard')") is None                # it is no longer part of the list's card
-    await pg.click("#pickNext"); await pg.wait_for_timeout(450)                                                   # (it slides up)
+    for top in (0, 99999):                                                                                       # at the top of the list, and at its very end
+        await pg.evaluate("document.getElementById('proBox').scrollTop = %d" % top); await pg.wait_for_timeout(150)
+        go, pbox = await pg.locator("#pickNext").bounding_box(), await pg.locator("#proBox").bounding_box()
+        assert go["y"] >= pbox["y"] and go["y"] + go["height"] <= pbox["y"] + pbox["height"] + 1 and pbox["y"] + pbox["height"] <= 844 and go["height"] >= 54, (top, go, pbox)
+    assert await pg.evaluate("document.getElementById('contactForm').closest('#proPop')") is None                 # it is not part of the list
+    # the list put away keeps what was picked: by its ×, by a tap on the dimmed page, by Escape. The button under the price brings it back.
+    for away in ("x", "page", "esc"):
+        if away == "x": await pg.click("#proClose")
+        elif away == "page": await pg.mouse.click(4, 420)
+        else: await pg.keyboard.press("Escape")
+        assert not await pg.locator("#proPop").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.evaluate("[S.step, M.picked.length]") == ["price", 1], away
+        await pg.click("#proBtn"); await pg.wait_for_timeout(350)
+        assert await pg.locator("#proPop").is_visible() and not await pg.locator("#zipPop").is_visible() and await pg.inner_text("#pickNext") == "Continue with 1 general contractor" and await pg.evaluate("document.querySelectorAll('#googleList .pickrow[aria-pressed=true]').length") == 1, away
+    await pg.click("#pickNext"); await pg.wait_for_timeout(450)                                                   # (it slides up, and the list gives way to it)
     box = await pg.locator("#contactBox").bounding_box()
-    assert await pg.locator("#contactPop").is_visible() and await pg.inner_text("#contactTitle") == "Where should a reply go?" and await pg.evaluate("document.documentElement.classList.contains('popping')")
+    assert await pg.locator("#contactPop").is_visible() and not await pg.locator("#proPop").is_visible() and await pg.inner_text("#contactTitle") == "Where should a reply go?" and await pg.evaluate("document.documentElement.classList.contains('popping')")
     assert box["x"] == 0 and abs(box["width"] - 390) < 1 and abs(box["y"] + box["height"] - 844) < 1.5 and box["y"] >= 844 * 0.08 - 1, box      # a sheet from the bottom, the page dimmed above it
     assert await pg.evaluate("getComputedStyle(document.getElementById('contactPop')).backgroundColor") == "rgba(21, 20, 17, 0.5)"
     assert await pg.inner_text("#proPrivacy") == "Only the general contractors you pick will see your project. Nobody calls you until you say so."
@@ -784,7 +797,7 @@ async def phone(b):
     assert "comes from Google’s list and has not joined HueQuote" in await pg.inner_text("#cGoogleNote")
     await pg.fill("#cFirst", "Dana")
     await pg.click("#contactClose")                                                                              # put away: back at the list, and what was typed is kept
-    assert not await pg.locator("#contactPop").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.locator("#pickNext").is_visible()
+    assert not await pg.locator("#contactPop").is_visible() and await pg.locator("#proPop").is_visible() and await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.locator("#pickNext").is_visible()
     await pg.click("#pickNext"); assert await pg.input_value("#cFirst") == "Dana"
     if SHOTS:
         await pg.wait_for_timeout(450); await shot("lab-11c-reply-pop-up")
@@ -965,17 +978,22 @@ async def desktop(b):
     zbox = await pg.locator("#zipBox").bounding_box()
     assert await pg.locator("#zipPop").is_visible() and abs(zbox["x"] + zbox["width"] / 2 - 640) < 2 and zbox["width"] <= 440 and 100 <= zbox["y"] <= 170 and await pg.evaluate("document.activeElement.id") == "zip", zbox
     assert await pg.inner_text("#zipGo") == "Find flooring companies" and "flooring companies who work near you" in await pg.inner_text("#zipWhy")
-    await pg.fill("#zip", "08997"); await pg.keyboard.press("Enter"); await pg.wait_for_selector("#pickStep:not([hidden])")      # Enter does what the button does
+    await pg.fill("#zip", "08997"); await pg.keyboard.press("Enter"); await pg.wait_for_selector("#pickStep:not([hidden])"); await pg.wait_for_timeout(450)      # Enter does what the button does
     assert not await pg.locator("#zipPop").is_visible() and await pg.inner_text("#proTitle") == "Flooring companies near you" and await pg.inner_text("#zipChange") == "Zip 08997 · Change"
+    pbox = await pg.locator("#proBox").bounding_box()                                                            # on a computer the list's pop-up is in the middle too, wider than the zip code's, and all of it on the screen
+    assert await pg.locator("#proPop").is_visible() and abs(pbox["x"] + pbox["width"] / 2 - 640) < 2 and 440 < pbox["width"] <= 520 and 20 <= pbox["y"] <= 80 and pbox["y"] + pbox["height"] <= 800 - 16, pbox
+    card = await pg.locator("#priceCard").bounding_box()
+    assert card["width"] <= 460 + 1, card                                                                        # the price stays as it was behind it, on its own in the panel
     names = "[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)"
     assert await pg.evaluate(names) == ["Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]      # by name or Google's category words; no big-box store, painters or builders
     await pg.locator("#googleList .pickrow").first.click()
+    await pg.keyboard.press("Escape"); assert not await pg.locator("#proPop").is_visible() and await pg.evaluate("M.picked.length") == 1      # Escape puts the list away; the pick is kept
     # a look that now needs another kind of pro: the list is dropped and asked for again
     await pg.click("#priceBack"); await pg.locator("#partList [data-part=walls]").click(); await pg.locator("#choiceRoll .color[title=Sage]").click()
     assert await pg.evaluate("[tradeOf(priced()), M.trade, M.picked.length, document.getElementById('pickStep').hidden]") == ["general", "", 0, True]
     await pg.click("#undoBtn"); await pg.click("#priceBtn"); await pg.wait_for_function("S.step === 'price'")
     await pg.click("#proBtn"); await pg.wait_for_selector("#pickStep:not([hidden])")                             # the zip code is known from before in this visit: straight to the list, nothing to type
-    assert not await pg.locator("#zipPop").is_visible() and await pg.inner_text("#proBtn") == "Get this confirmed by a local flooring company" and not await pg.is_disabled("#proBtn")
+    assert await pg.locator("#proPop").is_visible() and not await pg.locator("#zipPop").is_visible() and await pg.inner_text("#proBtn") == "Get this confirmed by a local flooring company" and not await pg.is_disabled("#proBtn")
     assert await pg.evaluate(names) == ["Garden State Flooring", "Crafted Surfaces", "Windsor Carpet & Tile"]
     await pg.locator("#googleList .pickrow").first.click()
     assert await pg.inner_text("#pickNext") == "Continue with 1 flooring company"; await pg.click("#pickNext"); await pg.wait_for_selector("#contactPop:not([hidden])")

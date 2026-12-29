@@ -4,6 +4,10 @@ going from room to room with each one exactly as it was left and nothing asked o
 and not made real, a kept room saving itself, renaming and removing a room, and My projects with its rooms.
 
     python tests/run_local.py &        then        python tests/browser_rooms.py [folder for screenshots]
+    and, on a server started afresh:               ROOMS=fresh python tests/browser_rooms.py [folder for screenshots]
+
+The second run is a new project started from My projects (V50). It is kept apart because the stand-in server's daily
+allowance of AI does not stretch to every part in one go.
 """
 import asyncio, os, sys
 from playwright.async_api import async_playwright
@@ -378,11 +382,90 @@ async def price(b):
     await ctx.close()
 
 
+async def started(pg, projects, name):
+    """The new project's first room is open and kept whole, and the account now has this many projects."""
+    await pg.wait_for_function("document.getElementById('waitSheet').hidden && Acct.kept() && Acct.projects.length === %d && Acct.projects[0].rooms.length === 1 && Acct.projects[0].rooms[0].name === %r && Acct.projects[0].rooms[0].whole" % (projects, name), timeout=90000)
+    await pg.wait_for_function("S.pic.emptying === 'ready' && !!S.scan && S.scan !== 'running' && !S.busy", timeout=60000)
+
+
+async def fresh(b):
+    """A new project from My projects (V50). It starts with a photo of its first room, in the pop-up a room is added
+    with, and is kept from the start. With no room open there is nothing to save first; a room that is open is saved
+    first, in its project if it has one and as a project of its own if it has not. A photo that cannot be read brings
+    the pop-up back with the reason, and nothing is made."""
+    ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e))); asked, sent = watch(pg)
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready")
+    # signed in at the door, with no room open: My projects is empty, and says where a project starts
+    await pg.tap("#acctBtn"); await pg.wait_for_selector("#acctPop:not([hidden])"); await pg.evaluate(GOOGLE % "fresh@example.com")
+    await pg.wait_for_selector("#acctKind:not([hidden])"); await pg.tap("#acctKind [data-kind=home]"); await pg.wait_for_selector("#acctMine:not([hidden])")
+    assert await pg.inner_text("#projNew") == "+ New project" and await pg.inner_text("#projNone") == "Nothing saved yet. Start a new project here, or open a room and tap Save this room."
+    new, lst = await pg.locator("#projNew").bounding_box(), await pg.locator("#projNone").bounding_box()
+    assert new["height"] >= 48 and new["y"] + new["height"] <= lst["y"] and new["width"] >= 300, (new, lst)      # a full button, above the list
+    await shot(pg, "fresh-1-my-projects")
+    await pg.tap("#projNew"); await pg.wait_for_selector("#roomPop:not([hidden])"); await pg.wait_for_timeout(450)
+    assert not await pg.locator("#acctPop").is_visible() and await pg.inner_text("#roomTitle") == "New project" and "A project starts with its first room." in await pg.inner_text("#roomWhy")
+    assert await pg.inner_text("#roomFine") == "It takes about half a minute." and await pg.get_attribute("#roomName", "placeholder") == "Room 1"      # no room is open, so none is said to be saved first
+    assert await pg.locator("#roomAdd").is_visible() and not await pg.locator("#roomEdit").is_visible() and await pg.is_disabled("#roomGo") and await pg.locator("#roomCodeField").is_visible()
+    await shot(pg, "fresh-2-new-project")
+    # the same way in as for any room: a photo, a yes, and the access code. A code that is refused brings the pop-up back.
+    await pg.locator("#roomNames .chip", has_text="Kitchen").tap(); await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])")
+    assert await pg.is_disabled("#roomGo"); await pg.check("#roomConsent"); assert await pg.is_disabled("#roomGo")
+    await pg.fill("#roomCode", "wrong-access-code-00000000"); assert not await pg.is_disabled("#roomGo")
+    await pg.tap("#roomGo"); await pg.wait_for_function("!document.getElementById('roomPop').hidden && !document.getElementById('roomMsg').hidden", timeout=30000)
+    assert await pg.inner_text("#roomMsg") == "That access code was not accepted." and await pg.inner_text("#roomTitle") == "New project" and await pg.input_value("#roomName") == "Kitchen" and await pg.locator("#roomThumb").is_visible()
+    assert await pg.evaluate("[Acct.projects.length, document.getElementById('stage').hidden, document.getElementById('intro').hidden, document.getElementById('waitSheet').hidden, S.busy]") == [0, True, False, True, False]      # still at the door, nothing made
+    await pg.fill("#roomCode", CODE); await pg.tap("#roomGo"); await pg.wait_for_timeout(300)
+    assert await pg.locator("#waitSheet").is_visible() and not await pg.locator("#roomPop").is_visible()         # the wait a first photo gets, with what can be done in the room
+    await started(pg, 1, "Kitchen")
+    assert await pg.locator("#stage").is_visible() and await pg.evaluate(CHIPS % "roomRow") == ["Kitchen*", "+ Add a room"]
+    assert (await pg.evaluate("Acct.projects[0].name")).startswith("My project, ") and asked.count("POST segment") == 2      # the refused try, and the one that opened the room
+    await shot(pg, "fresh-3-first-room")
+    # with a kept room open and changed: it is saved where it is first, and the next project starts beside it
+    await pg.evaluate("(() => { setPaint('walls', '#2F4058'); renderAll(); })()")
+    await pg.tap("#tabBar [data-tab=versions]"); await pg.tap("#versionsCard .myprojects"); await pg.wait_for_selector("#projList .proj"); assert await pg.locator("#projList .proj").count() == 1 and not await pg.locator("#projNone").is_visible()
+    await pg.tap("#projNew"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    assert await pg.inner_text("#roomFine") == "It takes about half a minute. The room you are in is saved first, so you can come back to it." and not await pg.locator("#roomCodeField").is_visible() and await pg.is_checked("#roomConsent")
+    await pg.fill("#roomName", "Den"); await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])"); await pg.tap("#roomGo")
+    await started(pg, 2, "Den")
+    assert await pg.evaluate(CHIPS % "roomRow") == ["Den*", "+ Add a room"] and await pg.evaluate("Acct.projects.map((p) => p.rooms.map((r) => [r.name, r.whole]))") == [[["Den", True]], [["Kitchen", True]]]
+    assert await pg.evaluate("S.paint") == {} and asked.count("POST segment") == 3                               # the new room is as its photo is
+    await pg.tap("#tabBar [data-tab=versions]"); await pg.tap("#versionsCard .myprojects"); await pg.wait_for_selector("#projList .proj"); assert await pg.locator("#projList .proj").count() == 2
+    await shot(pg, "fresh-4-two-projects")
+    await pg.locator("#projList .proj").nth(1).locator(".chip.main").tap(); await toast(pg, "Opened “My project, ")
+    assert await pg.evaluate("S.paint.walls") == "#2F4058" and await pg.evaluate(CHIPS % "roomRow") == ["Kitchen*", "+ Add a room"] and asked.count("POST segment") == 3      # as it was left, navy walls and all, and nothing asked of the AI
+    assert errs == [], errs
+    await ctx.close()
+    # a room opened at the door and never saved: it is saved to My projects first, as a project of its own, so starting another loses nothing
+    ctx = await b.new_context(viewport={"width": 1440, "height": 800}); pg = await ctx.new_page(); errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e))); asked, sent = watch(pg)
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready"); await open_room(pg)
+    await pg.evaluate(GOOGLE % "loose@example.com"); await pg.wait_for_function("!!Acct.user")
+    await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); renderAll(); })()"); await pg.wait_for_timeout(300)
+    assert await pg.evaluate("[Acct.kept(), Acct.projects.length]") == [False, 0]
+    await pg.click("#acctBtn"); await pg.wait_for_selector("#acctMine:not([hidden])"); await pg.click("#projNew"); await pg.wait_for_selector("#roomPop:not([hidden])"); await pg.wait_for_timeout(450)
+    assert await pg.inner_text("#roomFine") == "It takes about half a minute. The room you are in is saved to My projects first, so you can come back to it."
+    box = await pg.locator("#roomBox").bounding_box(); assert abs(box["x"] + box["width"] / 2 - 720) < 2 and box["y"] >= 10 and box["y"] + box["height"] <= 800, box
+    await shot(pg, "fresh-5-new-project-computer")
+    await pg.fill("#roomName", "Office"); await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])"); await pg.click("#roomGo")
+    await started(pg, 2, "Office")
+    assert await pg.evaluate("Acct.projects.map((p) => p.rooms.map((r) => [r.name, r.whole]))") == [[["Office", True]], [["Room 1", True]]] and asked.count("POST segment") == 2
+    await pg.click("#acctBtn"); await pg.wait_for_selector("#projList .proj"); await pg.locator("#projList .proj").nth(1).locator(".chip.main").click(); await toast(pg, "Opened “My project, ")
+    assert (await pg.evaluate("S.paint.walls")).upper() == "#B9C4A7" and asked.count("POST segment") == 2          # the room that was open came through with its sage walls
+    assert errs == [], errs
+    await ctx.close()
+
+
 async def main():
+    # ROOMS names the parts to run. The stand-in server allows itself 500 units of AI a day, as the real one does at most,
+    # and all five parts together open more rooms than that pays for: "fresh" is run by itself, on a server just started.
+    parts = {"phone": phone, "computer": computer, "trouble": trouble, "price": price, "fresh": fresh}
+    which = os.environ.get("ROOMS", "phone computer trouble price").split()
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        await phone(b); await computer(b); await trouble(b); await price(b)
+        for name in which:
+            await parts[name](b)
         await b.close()
-    print("rooms: ok")
+    print("rooms: ok (" + ", ".join(which) + ")")
 
 asyncio.run(main())
