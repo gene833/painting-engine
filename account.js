@@ -7,10 +7,13 @@
    The price is for the whole project (V48): what is asked once for the job (who buys the paint, the stairs) is kept
    with the project and worked into each room's answers, and the price screen lists every room with what it could
    cost and the total. A room that is not open is priced by the page's own priced(), run on what is kept of that room.
-   If accounts are not connected on the server, none of this shows. */
+   If accounts are not connected on the server, none of this shows.
+   A new project can be started from My projects (V50): it begins with a photo of its first room and is kept from
+   the start, and a room that is open is saved before it gives way.
+*/
 const Acct = (() => {
   if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };      // a page from before V46 that a browser still holds: accounts wait for its next load
-  const KEY = 'hqAccount', MAX_ROOMS = 10, NAMES = ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Dining room', 'Hallway', 'Office', 'Basement'];
+  const KEY = 'hqAccount', MAX_ROOMS = 10, MAX_PROJECTS = 60, NAMES = ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Dining room', 'Hallway', 'Office', 'Basement'];
   let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
   // saved: the room that is open, when it is kept: its project, its room there, the room it is (S.raw), the parts the
   //        server holds, and what it looked like when it was last kept (see mark).
@@ -406,13 +409,16 @@ const Acct = (() => {
     working = true;
     try { const r = await store(); if (r.why && tell) flash('This room could not be kept in the project yet: ' + r.why, 7000); }
     catch (e) {
-      if (e.status >= 400 && e.status < 500 && e.status !== 401 && !kept()) { local.into = 0; flash('This room could not join the project: ' + e.message, 8000); }      // a room too many, or the project is gone: it stays open as a room of its own
+      if (e.status >= 400 && e.status < 500 && e.status !== 401 && !kept()) {      // a room too many, or the project is gone: it stays open as a room of its own
+        const fresh = local.fresh; local.into = 0; local.fresh = false;
+        flash(fresh ? 'This room is open, but its new project could not be saved: ' + e.message : 'This room could not join the project: ' + e.message, 8000);
+      }
       else if (tell) flash('This room is not saved yet: ' + e.message, 7000);
     }
     working = false; rooms();
   }
   const calm = () => !!user && !!S.pic && !!S.raw && !S.busy && !S.drag && !$('stage').hidden && $('acctPop').hidden && $('roomPop').hidden && $('waitSheet').hidden;
-  const due = () => (kept() ? mark() !== saved.mark : !!local.into);
+  const due = () => (kept() ? mark() !== saved.mark : !!(local.into || local.fresh));
   setInterval(() => { if (every && !working && calm() && Date.now() - tried >= every && due()) quiet(); }, 1000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && every && !working && calm() && due()) quiet(); });      // the page is put away: what has changed is kept now
   // Before the kept room that is open gives way to another: what the AI is still doing for it is let finish, so it
@@ -538,6 +544,7 @@ const Acct = (() => {
       return b;
     }));
   }
+  const fine = (text) => { const el = $('roomFine'); if (el) el.textContent = text; };      // the small print under the button (absent on a page from before V50)
   const gate = () => { $('roomGo').disabled = !(pop && pop.mode === 'add' && pop.photo && $('roomConsent').checked && (FREE_USE || $('code').value.trim().length >= 24)) || S.busy || working; };
   function editRoom(p, r) {
     if (S.busy || working) return;
@@ -563,8 +570,32 @@ const Acct = (() => {
     $('roomThumb').hidden = true; $('roomPick').textContent = 'Take or choose a photo';
     $('roomConsent').checked = $('consent').checked;
     $('roomCodeField').hidden = FREE_USE || $('code').value.trim().length >= 24; $('roomCode').value = '';
+    fine('It takes about half a minute. The room you are in is saved first, so you can come back to it.');
     gate();
     showRoom('Add a room', 'Give the next room a name and a photo. It joins this project, and the room you are in stays as it is.');
+  }
+  // A new project, from My projects (V50). It starts with a photo of its first room, as adding a room does, and it is
+  // kept from the start. A room that is open is saved first: where it is if it is in a project, as a project of its
+  // own if it is not, so nothing is lost by starting another.
+  const roomOpen = () => !!S.pic && !!S.raw && !S.sample && !$('stage').hidden;      // a room of their own is on the screen
+  async function newProject() {
+    if (!cfg.ready || !user || S.busy || working) return;
+    const loose = roomOpen() && !kept();
+    if (projects.length + (loose && !local.into ? 1 : 0) >= MAX_PROJECTS) return note('mineMsg', 'That is the most projects one account can keep. Delete one to add another.');
+    if (free && free.on) {      // free use: a new project's first room is a room opened, so say now if there are none left
+      const f = await allowance();
+      if (f && f.who === 'account' && f.rooms[0] >= f.rooms[1]) return note('mineMsg', 'You have used your ' + f.rooms[1] + ' free room' + (f.rooms[1] === 1 ? '' : 's') + '. More rooms are coming soon as a paid pack. The rooms you have opened still work.');
+    }
+    close();
+    pop = { mode: 'add', photo: '', fresh: true };
+    $('roomAdd').hidden = false; $('roomEdit').hidden = true; $('roomName').value = ''; $('roomName').placeholder = 'Room 1';
+    nameChips([]);
+    $('roomThumb').hidden = true; $('roomPick').textContent = 'Take or choose a photo';
+    $('roomConsent').checked = $('consent').checked;
+    $('roomCodeField').hidden = FREE_USE || $('code').value.trim().length >= 24; $('roomCode').value = '';
+    fine('It takes about half a minute.' + (loose ? ' The room you are in is saved to My projects first, so you can come back to it.' : roomOpen() ? ' The room you are in is saved first, so you can come back to it.' : ''));
+    gate();
+    showRoom('New project', 'A project starts with its first room. Give that room a name and a photo. More rooms can be added after.');
   }
   $('roomClose').onclick = closeRoom;
   $('roomPop').onclick = (e) => { if (e.target === $('roomPop')) closeRoom(); };
@@ -580,29 +611,35 @@ const Acct = (() => {
   $('roomCode').oninput = () => { $('code').value = $('roomCode').value.trim(); $('code').dataset.typed = $('code').value ? '1' : ''; ready(); gate(); };      // for this visit only, as on the first screen
   $('roomName').onkeydown = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); if (pop && pop.mode === 'edit') $('roomSave').click(); else $('roomName').blur(); };
   // Add a room: the room being left is kept whole first, then the new photo is read as on the first screen, and the
-  // new room opens and joins the project.
+  // new room opens and joins the project. A new project goes the same way, except that its room starts a project of
+  // its own, and there may be no room open to keep first.
   $('roomGo').onclick = async () => {
     if (!pop || pop.mode !== 'add' || !pop.photo || $('roomGo').disabled || S.busy || working) return;
-    const photo = pop.photo, name = typedName(), help = $('waitSheet').querySelector('.help'), helpWas = help.textContent;
+    const photo = pop.photo, name = typedName(), fresh = !!pop.fresh, here = roomOpen(), sample = S.sample, picWas = S.pic, help = $('waitSheet').querySelector('.help'), helpWas = help.textContent;
     working = true; S.busy = true; $('roomPop').hidden = true; document.documentElement.classList.remove('popping');
     ready(); waiting(true); $('waitPhoto').src = photo; rooms();
     let failed = null;
     try {
-      if (unsettled()) help.textContent = 'Finishing the room you were in, then finding the walls, trim, floor and furniture in this one. A minute or two.';
-      await settle();
-      if (!kept() || mark() !== saved.mark) { const r = await store(); if (r.why) throw Error('The room you are in could not be saved, so another cannot be added yet: ' + r.why); }
-      const pid = saved.id, seg = await callWhenFree('segment', { photo });
+      if (here) {
+        if (unsettled()) help.textContent = 'Finishing the room you were in, then finding the walls, trim, floor and furniture in this one. A minute or two.';
+        await settle();
+        if (!kept() || mark() !== saved.mark) { const r = await store(); if (r.why) throw Error('The room you are in could not be saved, so ' + (fresh ? 'a new project cannot be started yet: ' : 'another cannot be added yet: ') + r.why); }
+      }
+      const pid = fresh ? 0 : saved.id;
+      S.sample = null;      // the photo is their own (the sample room, if it was open, never reaches the AI)
+      const seg = await callWhenFree('segment', { photo });
       log('Found walls, floor and things', seg._seconds, segUnits(seg));
       $('waitBar').style.width = '100%';
-      next = { name, into: pid }; S.photo = photo;
+      next = { name, into: pid, fresh }; S.photo = photo;
       await openRoom(seg, false);
-    } catch (e) { failed = e; next = null; }
+    } catch (e) { failed = e; next = null; if (sample && S.pic === picWas) S.sample = sample; }      // the sample room, if that is still what is open, is the sample room again
     help.textContent = helpWas; S.busy = false; working = false; waiting(false); ready();
     if (failed) {      // the pop-up comes back with the photo still chosen and the reason in words
-      renderAll(); pop = { mode: 'add', photo }; $('roomName').value = name; gate(); showRoom('Add a room', ''); return note('roomMsg', failed.message);
+      if (S.pic && !$('stage').hidden) renderAll();
+      pop = { mode: 'add', photo, fresh }; $('roomName').value = name; gate(); showRoom(fresh ? 'New project' : 'Add a room', ''); return note('roomMsg', failed.message);
     }
     pop = null;
-    await quiet(true);      // the new room joins the project now; its furniture-free picture and its size follow when they are in
+    await quiet(true);      // the new room joins the project now (or starts its own); its furniture-free picture and its size follow when they are in
   };
   $('roomSave').onclick = async () => {
     if (!pop || pop.mode !== 'edit') return;
@@ -635,6 +672,7 @@ const Acct = (() => {
     host.scrollLeft += e.deltaY; e.preventDefault();
   }, { passive: false });
   $('acctBtn').onclick = () => open();
+  if ($('projNew')) $('projNew').onclick = newProject;      // (a page from before V50 that a browser still holds has no such button)
   $('acctClose').onclick = close;
   $('acctPop').onclick = (e) => { if (e.target === $('acctPop')) close(); };
   addEventListener('keydown', (e) => { if (e.key === 'Escape') { close(); closeRoom(); } });
