@@ -394,6 +394,25 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 .roomchip:disabled{opacity:.55;cursor:default}
 .proj .roomchip{min-height:30px;padding:3px 11px;font-size:13px}
 .proj .rooms{display:flex;flex-wrap:wrap;gap:6px}
+/* a project's requests to pros, with the replies so far (V52): under the project, as wide as the list */
+.proj{flex-wrap:wrap}
+.reqs{flex:0 0 100%;min-width:0;display:flex;flex-direction:column;gap:10px}
+.req{padding:14px 16px 12px;border-radius:20px;background:#fff;box-shadow:var(--ring)}
+.req .reqhead strong{display:block;font-size:15.5px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
+.req .reqhead small{display:block;margin-top:3px}
+.req small{font-size:13px;line-height:1.4;color:var(--muted)}
+.reqline{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.reqline>span{min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14.5px;line-height:1.3}
+.reqline>span em{font-style:normal;font-weight:500}
+.reqline>b{flex:none;font-size:15.5px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+.reqline .tagline{display:inline-flex;align-self:flex-start;padding:1px 8px;border-radius:999px;background:var(--ink);color:#fff;font-size:11.5px;font-weight:500}
+.req .reqgo{display:inline-flex;align-items:center;min-height:40px;margin-top:12px;padding:6px 16px;font-size:14px;text-decoration:none}      /* the way on: a full-size chip, not the small ones of the project's row */
+#reqLoose{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+#reqLoose h4{margin:0;font-size:15px;font-weight:600;letter-spacing:-.01em}
+#reqLoose>small{display:block;margin:3px 0 10px;font-size:13px;color:var(--muted)}
+/* replies are waiting: a dot on the way to My projects */
+.chip.news{position:relative}
+.chip.news::after{content:"";position:absolute;top:-3px;right:-3px;width:11px;height:11px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
 #roomPop .btn{margin-top:12px}
 #roomPop .chips{margin-top:0}
 #roomPop .chip{min-height:34px;padding:4px 12px;font-size:13.5px}
@@ -506,7 +525,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V51</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V52</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -684,7 +703,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V51</p>
+          <p class="fine">Private preview · V52</p>
         </details>
       </div>
       </div>
@@ -873,6 +892,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       <p class="fine" id="acctFree" style="margin-top:8px" hidden></p>
       <button type="button" class="btn outline" id="projNew">+ New project</button>
       <div id="projList"></div>
+      <div id="reqLoose" hidden></div>
       <p class="note" id="projNone" style="margin-top:14px" hidden>Nothing saved yet. Start a new project here, or open a room and tap Save this room.</p>
       <p class="fine" style="margin-top:10px">Tap a project’s name to change it. Open, or a room’s name, brings that room back as you saved it.</p>
       <label class="field" id="codeAsk" style="margin-top:12px" hidden>Access code<input id="acctCode" type="password" autocomplete="off" placeholder="Private preview code"><span class="hint">Needed for new AI pictures and for sending to pros in a room you open. It is not saved.</span></label>
@@ -1066,6 +1086,7 @@ function tradeOf(p) { return p.paint && p.floor ? 'general' : p.floor ? 'floorin
 // One request can cover a whole project (V51, account.js). While a project with several rooms is open, sendHook says
 // which kind of pro its rooms need together, asks which rooms go, and sends them. One room goes as it always has.
 let sendHook = null;
+let sentHook = null;      // a one-room request that was just sent, by its link: the account script ties it to the account (V52)
 const forProject = () => !!sendHook && sendHook.on();
 const tradeNow = (p) => (forProject() && sendHook.trade()) || tradeOf(p);
 
@@ -3095,6 +3116,7 @@ $('contactForm').onsubmit = async (e) => {
       // The picture they send is the room as it stands now, and the photo it started from.
       const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
       d = await call('match/jobs', Object.assign(who, { photos: [{ painted: c.toDataURL('image/jpeg', 0.82), before: S.first.toDataURL('image/jpeg', 0.82) }], job: jobFile(p, pic.baked, rearrangedNow()) }));
+      if (sentHook) await sentHook(d.token);      // signed in: its replies will show in My projects
     }
     try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
     location.href = 'status.html#' + d.token;
@@ -3104,6 +3126,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=51"></script>
+<script src="account.js?v=52"></script>
 </body>
 </html>

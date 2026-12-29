@@ -307,8 +307,8 @@ bottom of the screen as before, so nothing there moved. None of this touches the
   and how many rooms). Changing, renaming or deleting the rooms or the project afterwards changes
   nothing that was sent. `jobs.project_id` and `jobs.user_id` say which project and account it came
   from (cleared when that project or account is deleted; the request itself stays until it runs out or
-  is withdrawn from its own page). They are there for showing replies inside the project, which comes
-  next.
+  is withdrawn from its own page). They are what My projects goes by to show replies inside the
+  project (V52, below).
 - *The pro's page* shows the project room by room: each room's name, its two pictures, its estimate
   line by line, what is wanted, its colors and its size. The price to say yes to, or to answer with
   another, is one price for all of it. A job page a browser still holds from before V51 reads the keys
@@ -322,6 +322,34 @@ bottom of the screen as before, so nothing there moved. None of this touches the
   was. An older page with the new `account.js` sends one room, as it did. Checked on PostgreSQL 16 with a
   database made by the V50 code: the two new columns are added, a V50 request still reads, and a project
   whose rooms were kept by V50 is refused until its rooms are kept again.
+
+**Replies inside the project, in My projects (V52).** `ai_beta/accounts.py` and `account.js`, with checks
+in `tests/test_my_requests.py` and the walk-through `ROOMS=send` in `tests/browser_rooms.py`.
+
+- *What the account is told.* `GET /api/account/me` and signing in answer with `requests` beside
+  `projects`: every request of this account that is open or has a pro chosen, newest first (at most
+  40). For each: its link, its project, its state, the kind of pro, when it was sent and runs out,
+  the rooms that went, the estimate, and for each pro picked the name (one of the owner's pros), the
+  answer, the price, the note and whether that one was chosen. No phone, email or address is in it. A
+  pro from Google's list has no name in it: nothing is looked up from Google for this list; the
+  request's own page does that, with Google's attribution. A request that ran out or was withdrawn is
+  not listed.
+- *My projects.* Under each project, as wide as the list: a card for each of its requests. Its title
+  says where it stands ("Sent to 2 painters", "1 of 2 painters replied", "You chose …"), then each
+  reply so far, then the way on to the request's own page ("Compare and choose", "See how to reach
+  them"), which opens in a tab of its own so a room that is open stays as it is. Comparing, choosing
+  and withdrawing stay on that page. A request whose project was deleted, or that was sent from a room
+  in no project, is listed after the projects. While a reply waits for a choice there is a dot on the
+  account button, and the way to My projects inside a room says "My projects · 1 reply". The list is
+  read again each time My projects opens.
+- *A one-room request.* It is still sent the way it always was, byte for byte, with no account in it.
+  Right after, if the customer is signed in, the page ties it to the account by its own link, with the
+  room it came from (`POST /api/account/requests`, through `sentHook` in the page): whoever holds
+  that link can already read the request, choose and withdraw. It lands in that room's project, or in
+  the account alone when the room is in none. Another account cannot take a request that is tied.
+- Nothing of the engine is changed and the lock holds. A V51 page with the new `account.js` shows no
+  requests (it has no place for them) and ties nothing; everything else works as it did. The checks in
+  `tests/test_my_requests.py` were also run on PostgreSQL 16.
 
 **One price for the project (V48).** The second of three passes on rooms in a project. (The third, one request
 to pros for the whole project, is V51, above.)

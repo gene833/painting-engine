@@ -456,6 +456,9 @@ async def fresh(b):
     await ctx.close()
 
 
+REQ = """(sel) => [...document.querySelectorAll(sel + ' .req')].map((c) => ({ title: c.querySelector('.reqhead strong').textContent, sub: c.querySelector('.reqhead small').textContent,
+    lines: [...c.querySelectorAll('.reqline')].map((l) => [l.querySelector('em').textContent, [...l.querySelectorAll('small')].map((s) => s.textContent).join(' | '), l.querySelector('b') ? l.querySelector('b').textContent : '']),
+    go: c.querySelector('.reqgo').textContent, href: c.querySelector('.reqgo').getAttribute('href'), target: c.querySelector('.reqgo').target }))"""
 SEND = "[...document.querySelectorAll('#sendList .pickrow')].map((b) => [b.querySelector('strong').lastChild.textContent, b.querySelector('.amount') ? b.querySelector('.amount').textContent : '', b.querySelector('small') ? b.querySelector('small').textContent : '', b.disabled ? 'off' : b.getAttribute('aria-pressed') || 'opens'])"
 
 
@@ -465,7 +468,9 @@ async def send(b):
     with nothing to price says why and opens from there. The kind of pro is the one the ticked rooms need together.
     Then the same steps as ever (zip code, pros, where a reply should go) and one request goes out, without any
     picture in it: the server takes the pictures kept with each room. The customer's page lists the rooms that went;
-    the pro's page shows each room with its pictures and estimate, and one price for all of it to say yes to."""
+    the pro's page shows each room with its pictures and estimate, and one price for all of it to say yes to.
+    Then (V52) the replies inside the project: My projects shows the request under its project with each reply so
+    far; a one-room request sent while signed in is there too; a request whose project is deleted is listed after."""
     ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e))); asked, sent = watch(pg); posts = []
     pg.on("request", lambda r: posts.append(r) if r.method == "POST" and r.url.endswith("/request") else None)
@@ -596,6 +601,77 @@ async def send(b):
     assert "General contractor project (2 rooms) for Ines, Roomtown 08997" in await ad.inner_text("#panel"), await ad.inner_text("#panel")
     await ad.click("[data-tab=jobs]"); await ad.wait_for_selector("#jobList .card")
     assert "· project of 2 rooms · AI estimate " + want in await ad.inner_text("#jobList")
+    await ad.close()
+    # ---- the replies inside the project (V52). Back in the app, a dot on the way to My projects says a reply is waiting…
+    mine = await pg.evaluate("location.hash.slice(1)"); claims = []
+    pg.on("request", lambda r: claims.append(json.loads(r.post_data)) if r.method == "POST" and r.url.endswith("/api/account/requests") else None)
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready && Acct.user && Acct.requests.length === 1", timeout=20000)
+    assert await pg.evaluate("document.getElementById('acctBtn').classList.contains('news')") and await pg.get_attribute("#acctBtn", "aria-label") == "My projects, 1 reply waiting, signed in as ines@example.com"
+    # …and in My projects the request is inside its project, under it and as wide as the list: who answered, with what, and the way on
+    await pg.tap("#acctBtn"); await pg.wait_for_selector("#projList .proj .req"); await pg.wait_for_timeout(450)
+    (card,) = await pg.evaluate(REQ, "#projList .proj")
+    assert card["title"] == "Your general contractor replied" and card["sub"].startswith("Sent ") and " · Room 1, Bedroom · Open until " in card["sub"], card
+    assert card["lines"] == [["A general contractor from Google’s list", "Will do it at the estimate", want]] and card["go"] == "Compare and choose" and card["href"] == "status.html#" + mine and card["target"] == "_blank", card
+    row, box, pic = [await pg.locator(q).first.bounding_box() for q in ("#projList .proj", "#projList .proj .reqs", "#projList .proj .pic")]
+    assert abs(box["x"] - row["x"]) < 1 and abs(box["width"] - row["width"]) < 1 and box["y"] >= pic["y"] + pic["height"] and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth"), (row, box, pic)
+    assert (await pg.locator("#projList .req .reqgo").bounding_box())["height"] >= 40 and not await pg.locator("#reqLoose").is_visible()
+    assert "555" not in await pg.inner_text("#acctMine") and "Roomtown" not in await pg.inner_text("#acctMine")       # no contact details here
+    await shot(pg, "rooms-18-replies-in-project")
+    await pg.set_viewport_size({"width": 1440, "height": 800}); await pg.wait_for_timeout(500)
+    assert await pg.locator("#projList .req").is_visible() and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    await shot(pg, "rooms-18b-replies-computer")
+    await pg.set_viewport_size({"width": 390, "height": 844}); await pg.wait_for_timeout(500)
+    # with a room open, the way to My projects says so too (on a phone it is on the Versions tab)
+    await pg.fill("#acctCode", CODE); await pg.locator("#projList .rooms .roomchip").nth(1).tap(); await toast(pg, "Opened “Bedroom”, as you saved it.")
+    await pg.tap("#tabBar [data-tab=versions]")
+    assert await pg.inner_text("#versionsCard .myprojects") == "My projects · 1 reply"
+    await pg.tap("#versionsCard .myprojects"); await pg.wait_for_selector("#projList .proj .req"); await pg.wait_for_timeout(450)
+    # its way on opens the request's own page in a tab of its own, so the room stays as it is; there one is chosen
+    async with ctx.expect_page() as opened:
+        await pg.tap("#projList .req .reqgo")
+    st = await opened.value; st.on("pageerror", lambda e: errs.append(str(e))); await st.wait_for_selector("#open:not([hidden])")
+    assert st.url.endswith("status.html#" + mine) and await pg.locator("#acctPop").is_visible() and await pg.evaluate("!!S.pic && Acct.kept()")
+    await st.locator("#replies .reply .btn").first.tap(); await st.wait_for_selector("#confirm:not([hidden])"); await st.tap("#confirmYes"); await st.wait_for_selector("#matched:not([hidden])"); await st.close()
+    # My projects opened again: which one was chosen, and the way to their details. Nothing is waiting any more.
+    await pg.tap("#acctClose"); await pg.tap("#versionsCard .myprojects")
+    await pg.wait_for_function("(document.querySelector('#projList .req .reqhead strong') || {}).textContent === 'You chose a general contractor from Google’s list'", timeout=20000)
+    (card,) = await pg.evaluate(REQ, "#projList .proj")
+    assert card["lines"] == [["A general contractor from Google’s list", "Will do it at the estimate", want]] and card["go"] == "See how to reach them" and "Open until" not in card["sub"] and card["sub"].endswith(" · Room 1, Bedroom"), card
+    assert not await pg.evaluate("document.getElementById('acctBtn').classList.contains('news')") and await pg.evaluate("document.querySelector('#versionsCard .myprojects').textContent") == "My projects"
+    await shot(pg, "rooms-19-chosen")
+    # ---- a one-room request sent while signed in is in its project too. A new project, one room, sent the way one room always was…
+    first = await pg.evaluate("Acct.projects[0].id")
+    await pg.tap("#projNew"); await pg.wait_for_selector("#roomPop:not([hidden])")
+    await pg.locator("#roomNames .chip", has_text="Kitchen").tap(); await pg.set_input_files("#roomFile", ROOM); await pg.wait_for_selector("#roomThumb:not([hidden])"); await pg.check("#roomConsent")
+    if await pg.locator("#roomCodeField").is_visible(): await pg.fill("#roomCode", CODE)
+    await pg.tap("#roomGo"); await started(pg, 2, "Kitchen")
+    await pg.evaluate("(() => { setPaint('walls', '#B9785A'); renderAll(); })()"); await see_price(pg, {"supply": "me", "move": "me"}); p3 = await pg.evaluate("priced().total")
+    assert await pg.inner_text("#proBtn") == "Get this confirmed by a local painter"
+    await pg.tap("#proBtn"); await pg.wait_for_selector("#zipPop:not([hidden])"); assert not await pg.locator("#sendPop").is_visible()
+    await pg.fill("#zip", "08997"); await pg.tap("#zipGo"); await pg.wait_for_selector("#pickStep:not([hidden])"); await pg.wait_for_timeout(450)
+    await pg.locator("#googleList .pickrow").first.tap(); await pg.tap("#pickNext"); await pg.wait_for_selector("#contactPop:not([hidden])"); await pg.wait_for_timeout(450)
+    await pg.fill("#cFirst", "Ines"); await pg.fill("#cTown", "Roomtown"); await pg.fill("#cPhone", "6095550177"); await pg.check("#cAgree")
+    second, kitchen = await pg.evaluate("Acct.saved.id"), await pg.evaluate("Acct.saved.room"); asked.clear(); posts.clear(); await pg.tap("#contactSend")
+    await pg.wait_for_function("location.pathname.endsWith('status.html')", timeout=60000); await pg.wait_for_selector("#open:not([hidden])")
+    one = await pg.evaluate("location.hash.slice(1)")
+    assert "POST match/jobs" in asked and posts == [] and claims == [{"token": one, "room": kitchen}], (asked, claims)      # …then tied to the account by its link, with the room it came from
+    assert await pg.locator("#roomsSent .line").count() == 0 and (await pg.inner_text("#estimate")).replace("\u00a0", " ") == words(p3)
+    # …and there it is, in the new project. Nobody has answered, so nothing is said to be waiting.
+    await pg.goto(BASE); await pg.wait_for_function("Acct.ready && Acct.user && Acct.requests.length === 2", timeout=20000)
+    assert not await pg.evaluate("document.getElementById('acctBtn').classList.contains('news')")
+    await pg.tap("#acctBtn"); await pg.wait_for_selector("#projList .proj .req"); await pg.wait_for_timeout(450)
+    assert await pg.evaluate("[...document.querySelectorAll('#projList .proj')].map((r) => [+r.dataset.id, r.querySelectorAll('.req').length])") == [[second, 1], [first, 1]]
+    (card,) = await pg.evaluate(REQ, "#projList .proj[data-id='%d']" % second)
+    assert card["title"] == "Sent to 1 painter" and card["sub"].startswith("Sent ") and " · Open until " in card["sub"] and "Kitchen" not in card["sub"], card
+    assert card["lines"] == [["A painter from Google’s list", "Not on HueQuote yet. We are reaching out to them for you.", ""]] and card["go"] == "Open the request" and card["href"] == "status.html#" + one, card
+    await shot(pg, "rooms-20-two-projects")
+    # the first project is deleted: its request stands, listed after the projects
+    await pg.locator("#projList .proj[data-id='%d'] .chip" % first, has_text="Delete").tap(); await pg.locator("#projList .proj[data-id='%d'] .chip" % first, has_text="Tap again").tap()
+    await pg.wait_for_selector("#reqLoose:not([hidden])")
+    assert await pg.inner_text("#reqLoose h4") == "One more request" and await pg.inner_text("#reqLoose > small") == "Sent from a room that is not in a project now."
+    (card,) = await pg.evaluate(REQ, "#reqLoose")
+    assert card["title"] == "You chose a general contractor from Google’s list" and card["href"] == "status.html#" + mine and await pg.locator("#projList .proj").count() == 1 and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    await shot(pg, "rooms-21-one-more-request")
     assert not errs, errs
     await ctx.close()
 
