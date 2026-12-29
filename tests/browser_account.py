@@ -37,11 +37,12 @@ async def phone(b):
     # the first screen: Sign in, top right. The pop-up says what an account is for and asks for no password.
     assert await pg.inner_text("#acctBtn") == "Sign in" and await pg.locator("#acctBtn").is_visible() and not await pg.locator("#acctPop").is_visible()
     await pg.tap("#acctBtn")
-    assert await pg.locator("#acctPop").is_visible() and await pg.inner_text("#acctTitle") == "Sign in to HomeQuoter" and "No password to remember" in await pg.inner_text("#acctIn")
+    assert await pg.locator("#acctPop").is_visible() and await pg.inner_text("#acctTitle") == "Sign in to HueQuote" and "No password to remember" in await pg.inner_text("#acctIn")
     assert not await pg.locator("#acctKind").is_visible() and not await pg.locator("#acctMine").is_visible()
     await shot(pg, "acct-1-sign-in")
     # a note that is not Google's is refused, in words
-    await pg.evaluate("Acct.withGoogle({ credential: 'forged' })"); await pg.wait_for_selector("#acctMsg:not([hidden])")
+    await pg.evaluate("Acct.withGoogle({ credential: 'forged' })")       # wait for the refusal itself: here Google's own script cannot load, and says so in the same line
+    await pg.wait_for_function("document.querySelector('#acctMsg').textContent.includes('Google did not accept')")
     assert "Google did not accept" in await pg.inner_text("#acctMsg") and await pg.evaluate("Acct.user") is None
     # Google vouches for the address: a new account is asked one question, then lands on My projects
     await pg.evaluate(GOOGLE % "dana@example.com"); await pg.wait_for_selector("#acctKind:not([hidden])")

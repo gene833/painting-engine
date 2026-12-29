@@ -1,8 +1,17 @@
-# HomeQuoter (painting-engine)
+# HueQuote (painting-engine)
 
 A room photo goes in, the walls come out repaintable. One web page (`index.html`) plus a small
-Python backend (`ai_beta/`) that talks to two AI services. The name on screen is HomeQuoter
-(it was "paint studio" until V31; the repository keeps its name).
+Python backend (`ai_beta/`) that talks to two AI services. The name on screen is HueQuote
+(it was "paint studio" until V31 and HomeQuoter until V49; the repository keeps its name).
+
+**Addresses (V49).** The pages are published by GitHub Pages and the backend runs on Railway. The
+backend answers the pages at three addresses and no others: `https://huequote.com`,
+`https://www.huequote.com` and the first test address, `https://gene833.github.io` (`ORIGINS` in
+`ai_beta/app.py`). It names the one address that asked, never a list. Moving the pages to
+huequote.com is then three settings and no code: the custom domain in the repository's Pages
+settings, the DNS records at the registrar, and the new address under "Authorized JavaScript
+origins" on the Google sign-in client. Saved sign-ins belong to an address, so people sign in once
+more at the new one; their projects are kept on the server and come with them.
 
 ## The look
 

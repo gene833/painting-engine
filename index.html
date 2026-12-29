@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<title>HomeQuoter: see your room in a new look</title>
+<title>HueQuote: see your room in a new look</title>
 <link rel="preload" href="vendor/geist/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="match.css">
 <style>
@@ -493,7 +493,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HomeQuoter</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V48</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V49</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -535,7 +535,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
     </div>
     <input id="camera" type="file" accept="image/*" capture="environment" hidden>
     <input id="library" type="file" accept="image/*" hidden>
-    <label class="field" id="codeField" style="margin-top:14px">Access code <small>HomeQuoter is in private preview.</small><input id="code" type="password" autocomplete="off" placeholder="Private preview code"></label>
+    <label class="field" id="codeField" style="margin-top:14px">Access code <small>HueQuote is in private preview.</small><input id="code" type="password" autocomplete="off" placeholder="Private preview code"></label>
     <button type="button" class="btn text small" id="codeLink" style="margin-top:10px" hidden>I have an access code</button>
     <label class="check"><input type="checkbox" id="consent"><span>I agree to send this photo to OpenAI and Fal.ai for processing.</span></label>
     <button class="btn" type="submit" id="buildBtn" disabled>Open my room</button>
@@ -665,7 +665,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <div class="stack" id="pickList" style="margin-top:12px"></div>
           <div class="gbox" id="googleBox" hidden>
             <h4 id="googleTitle"></h4>
-            <p class="fine" id="googleNote" style="margin:4px 0 10px">These painters have not joined HomeQuoter. Pick one and we reach out to them for you, so a reply can take longer.</p>
+            <p class="fine" id="googleNote" style="margin:4px 0 10px">These painters have not joined HueQuote. Pick one and we reach out to them for you, so a reply can take longer.</p>
             <div class="stack" id="googleList"></div>
             <p class="gcredit"><span class="gmaps" translate="no">Google Maps</span><span id="googleCredits"></span></p>
           </div>
@@ -689,7 +689,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V48</p>
+          <p class="fine">Private preview · V49</p>
         </details>
       </div>
       </div>
@@ -823,7 +823,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 <div class="pop" id="acctPop" role="dialog" aria-modal="true" aria-labelledby="acctTitle" hidden>
   <div class="box" id="acctBox" tabindex="-1">
     <button type="button" class="x" id="acctClose" aria-label="Close">&times;</button>
-    <h3 id="acctTitle">Sign in to HomeQuoter</h3>
+    <h3 id="acctTitle">Sign in to HueQuote</h3>
     <div id="acctIn">
       <p class="note" id="acctWhy" style="margin-top:8px">Keep your rooms and come back to them on any phone or computer.</p>
       <div id="googleBtn"></div>
@@ -2824,7 +2824,7 @@ function roomPicture() {
   if (look) x.drawImage(look.img, 0, 0, pic.w, pic.h); else { const r = document.createElement('canvas'); r.width = pic.w; r.height = pic.h; draw(r.getContext('2d'), false); x.drawImage(r, 0, 0); }
   x.fillStyle = '#151411'; x.fillRect(0, pic.h, pic.w, strip);
   x.fillStyle = '#fff'; x.font = '600 ' + Math.round(strip * 0.42) + 'px Geist, system-ui, sans-serif'; x.textBaseline = 'middle';
-  x.fillText((look || pic.baked ? 'AI preview of this room' : 'Preview of this room') + ' · HomeQuoter', strip * 0.5, pic.h + strip / 2 + 1);
+  x.fillText((look || pic.baked ? 'AI preview of this room' : 'Preview of this room') + ' · HueQuote', strip * 0.5, pic.h + strip / 2 + 1);
   return c;
 }
 $('shareBtn').onclick = async () => {
@@ -2981,13 +2981,13 @@ function renderPick() {
   const n = M.picked.length, g = M.picked.filter((k) => k[0] === 'g').length;
   // the contact details are a pop-up: Continue, at the foot of the list, opens it once at least one is picked
   $('pickGo').hidden = !n; $('pickNext').textContent = 'Continue with ' + (n === 1 ? '1 ' + one : n + ' ' + many); if (!n) closeContact();
-  $('googleNote').textContent = 'These ' + many + ' have not joined HomeQuoter. Pick one and we reach out to them for you, so a reply can take longer.';
+  $('googleNote').textContent = 'These ' + many + ' have not joined HueQuote. Pick one and we reach out to them for you, so a reply can take longer.';
   $('proPrivacy').textContent = 'Only the ' + many + ' you pick will see your project. Nobody calls you until you say so.';
   $('proFine').textContent = Many + ' see your first name and town, your picture and the estimate. Your phone or email goes only to the ' + one + ' you choose. The price is an AI estimate until a ' + one + ' confirms it, and the agreement for the job is between you and the ' + one + '.';
   $('cAgreeText').textContent = 'Send my picture' + (M.trade === 'flooring' ? '' : ', colors') + ' and estimate to the ' + (n === 1 ? one : n + ' ' + many) + ' I picked.';
   $('contactSend').textContent = 'Send to ' + (n === 1 ? '1 ' + one : n + ' ' + many);
   $('cGoogleNote').hidden = !g;
-  $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This ' + one + ' comes' : 'These ' + many + ' come') : g + ' of your ' + many + ' ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined HomeQuoter. We reach out to them for you, so a reply can take longer.' : '';
+  $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This ' + one + ' comes' : 'These ' + many + ' come') : g + ' of your ' + many + ' ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined HueQuote. We reach out to them for you, so a reply can take longer.' : '';
 }
 function openContact() {
   if (!M.picked.length || !$('contactPop').hidden) return;
@@ -3034,6 +3034,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=48"></script>
+<script src="account.js?v=49"></script>
 </body>
 </html>

@@ -667,7 +667,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V48')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V49')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)
@@ -761,7 +761,7 @@ async def phone(b):
     await pg.click("#zipClose"); assert not await pg.locator("#zipPop").is_visible() and await pg.locator("#pickStep").is_visible()
     assert await pg.inner_text("#googleTitle") == "Top rated on Google near 08997" and "Google Maps" in await pg.inner_text("#googleBox")
     assert await pg.evaluate("[...document.querySelectorAll('#googleList .pickrow strong')].map(e => e.textContent)") == ["Not A Painter Builders", "Princeton Build Group", "Mercer Home Remodeling"]      # no painters, no flooring stores
-    assert "These general contractors have not joined HomeQuoter" in await pg.inner_text("#googleNote")
+    assert "These general contractors have not joined HueQuote" in await pg.inner_text("#googleNote")
     await pg.locator("#googleList .pickrow").first.click()
     if SHOTS:
         await pg.evaluate("document.getElementById('proCard').scrollIntoView({ block: 'start' })"); await pg.wait_for_timeout(400); await shot("lab-11b-contractors")
@@ -781,7 +781,7 @@ async def phone(b):
     assert await pg.evaluate("getComputedStyle(document.getElementById('contactPop')).backgroundColor") == "rgba(21, 20, 17, 0.5)"
     assert await pg.inner_text("#proPrivacy") == "Only the general contractors you pick will see your project. Nobody calls you until you say so."
     assert await pg.inner_text("#contactSend") == "Send to 1 general contractor" and "agreement for the job is between you and the general contractor" in await pg.inner_text("#proFine")
-    assert "comes from Google’s list and has not joined HomeQuoter" in await pg.inner_text("#cGoogleNote")
+    assert "comes from Google’s list and has not joined HueQuote" in await pg.inner_text("#cGoogleNote")
     await pg.fill("#cFirst", "Dana")
     await pg.click("#contactClose")                                                                              # put away: back at the list, and what was typed is kept
     assert not await pg.locator("#contactPop").is_visible() and not await pg.evaluate("document.documentElement.classList.contains('popping')") and await pg.locator("#pickNext").is_visible()

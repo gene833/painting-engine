@@ -20,7 +20,8 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 16_000_000
 warnings.simplefilter("error", Image.DecompressionBombWarning)
-ORIGIN = "https://gene833.github.io"
+ORIGIN = "https://gene833.github.io"                                    # where the pages have been from the start
+ORIGINS = frozenset((ORIGIN, "https://huequote.com", "https://www.huequote.com"))   # V49: and under the app's own name
 LOCK = threading.Lock()
 SLOT = threading.BoundedSemaphore(1)
 COUNTER = {"day": "", "calls": 0}
@@ -90,8 +91,9 @@ def cleanup_enabled():
 @app.after_request
 def headers(resp):
     allow.settle(resp.status_code)      # a free room or AI picture is counted once it has succeeded
-    if request.headers.get("Origin") == ORIGIN:
-        resp.headers["Access-Control-Allow-Origin"] = ORIGIN
+    asking = request.headers.get("Origin")
+    if asking in ORIGINS:
+        resp.headers["Access-Control-Allow-Origin"] = asking       # one address, the one that asked: never a list, never a star
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Account"
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, OPTIONS"
         resp.headers["Vary"] = "Origin"
@@ -122,7 +124,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="48.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="49.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
