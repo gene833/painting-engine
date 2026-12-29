@@ -351,12 +351,19 @@ html.popping{overflow:hidden}
 @media(prefers-reduced-motion:reduce){.pop,.pop .box{animation:none}}
 /* the list of pros (V50): a pop-up in the place the zip code's was. It is as tall as the screen allows and scrolls
    inside; with one picked, the way on stays in sight at its foot. */
-#proPop .box{max-width:520px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding-bottom:20px}
-#proPop .box:has(#pickGo:not([hidden])){padding-bottom:0}
+#proPop .box,#sendPop .box{max-width:520px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding-bottom:20px}
+#proPop .box:has(#pickGo:not([hidden])),#sendPop .box{padding-bottom:0}
 #proPop .ziprow{display:flex;margin:2px 0 0 -16px}
 #proPop .ziprow .btn{margin:0}
-#proPop .pickgo{margin:6px -20px 0;padding:16px 20px;background:linear-gradient(rgba(250,250,249,0),var(--bg) 30%)}
-@media(min-width:700px){#proPop{padding-top:min(8vh,64px)}#proPop .box{max-height:calc(100vh - min(8vh,64px) - 24px)}}
+#proPop .pickgo,#sendPop .pickgo{margin:6px -20px 0;padding:16px 20px;background:linear-gradient(rgba(250,250,249,0),var(--bg) 30%)}
+/* the rooms of a request (V51): a room that cannot go yet is quieter, and says what it needs */
+#sendPop .pickrow.off{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+#sendPop .pickrow.off i{border-style:dashed}
+#sendPop .pickrow.off strong{color:var(--muted)}
+#sendPop .pickrow>span{flex:1;min-width:0}      /* the words fill the row, so every room's estimate stands at its right edge, one under the other */
+#sendPop .pickrow .amount{float:right;margin-left:12px;font-weight:500;font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+#sendPop #sendTotal{margin-top:14px}
+@media(min-width:700px){#proPop,#sendPop{padding-top:min(8vh,64px)}#proPop .box,#sendPop .box{max-height:calc(100vh - min(8vh,64px) - 24px)}}
 /* accounts: the name in the corner, and the list of saved projects */
 .barend{display:flex;align-items:center;gap:12px}
 #googleBtn{display:flex;justify-content:center;min-height:44px;margin-top:18px}
@@ -499,7 +506,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V50</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V51</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -677,7 +684,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V50</p>
+          <p class="fine">Private preview · V51</p>
         </details>
       </div>
       </div>
@@ -772,6 +779,21 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </div>
 
 <!-- the zip code: a pop-up at the top of the screen, so a phone's keyboard comes up under it and what is typed stays in sight -->
+<!-- one request for the whole project (V51, account.js): which rooms go to the pros. The first of the pop-ups that follow
+     one another in place: rooms, zip code, pros, where a reply should go. -->
+<div class="pop top" id="sendPop" role="dialog" aria-modal="true" aria-labelledby="sendTitle" hidden>
+  <div class="box" id="sendBox" tabindex="-1">
+    <button type="button" class="x" id="sendClose" aria-label="Close">&times;</button>
+    <h3 id="sendTitle">Which rooms go to the pros?</h3>
+    <p class="sub" id="sendWhy">Each pro you pick sees every room you tick: its name, its picture, what you chose and its estimate.</p>
+    <div class="stack" id="sendList" style="margin-top:12px"></div>
+    <div class="priceline total" id="sendTotal"><div>Total<small id="sendCount"></small></div><b id="sendSum"></b></div>
+    <p class="fine" id="sendNote"></p>
+    <p class="msg" id="sendMsg" role="alert" hidden></p>
+    <div class="pickgo" id="sendGo"><button class="btn" type="button" id="sendNext">Continue</button></div>
+  </div>
+</div>
+
 <div class="pop top" id="zipPop" role="dialog" aria-modal="true" aria-labelledby="zipTitle" hidden>
   <div class="box" id="zipBox" tabindex="-1">
     <button type="button" class="x" id="zipClose" aria-label="Close">&times;</button>
@@ -1041,6 +1063,11 @@ const M = { zip: '', trade: '', painters: [], google: [], picked: [], limit: 3 }
 // contractor when it is both, so one company does the whole job. For each: one, many, and many at the start of a line.
 const TRADE = { painter: ['painter', 'painters', 'Painters'], flooring: ['flooring company', 'flooring companies', 'Flooring companies'], general: ['general contractor', 'general contractors', 'General contractors'] };
 function tradeOf(p) { return p.paint && p.floor ? 'general' : p.floor ? 'flooring' : 'painter'; }
+// One request can cover a whole project (V51, account.js). While a project with several rooms is open, sendHook says
+// which kind of pro its rooms need together, asks which rooms go, and sends them. One room goes as it always has.
+let sendHook = null;
+const forProject = () => !!sendHook && sendHook.on();
+const tradeNow = (p) => (forProject() && sendHook.trade()) || tradeOf(p);
 
 // ---------------------------------------------------------------- small helpers
 function loadImage(src) { return new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(Error('That picture could not be read')); im.src = src; }); }
@@ -2332,7 +2359,7 @@ function renderStep() {
   $('changeCard').hidden = !design; $('chatCard').hidden = !design; $('versionsCard').hidden = !design; $('actionBar').hidden = !design;
   $('dock').hidden = !design; $('film').hidden = !design;
   $('askCard').hidden = S.step !== 'ask'; $('priceCard').hidden = S.step !== 'price';
-  if (S.step !== 'price') { closePros(); closeContact(); closeZip(); }
+  if (S.step !== 'price') { closePros(); closeContact(); closeZip(); if (sendHook) sendHook.close(); }
   if (!design) $('viewerCard').hidden = true;
   document.documentElement.classList.toggle('asking', S.step === 'ask');
   if (S.step === 'ask') renderAsk();
@@ -2888,7 +2915,7 @@ function priceLines(p) {
 }
 function renderPrice() {
   if (!S.pic) return;
-  const p = priced(), host = $('priceLines'), lines = priceLines(p), t = tradeOf(p), [one, many, Many] = TRADE[t]; host.replaceChildren();
+  const p = priced(), host = $('priceLines'), lines = priceLines(p), whole = forProject(), t = tradeNow(p), [one, many, Many] = TRADE[t]; host.replaceChildren();
   const line = (title, sub, range, total) => {
     const row = document.createElement('div'), a = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'); row.className = 'priceline' + (total ? ' total' : '');
     a.textContent = title; s.textContent = sub; if (sub) a.append(s); b.textContent = range ? money(range[0]) + ' – ' + money(range[1]) : 'On site'; row.append(a, b); host.append(row);
@@ -2901,10 +2928,10 @@ function renderPrice() {
       : p.sized ? 'Sized from your photo: ' + size + '. An AI guess, so a pro confirms it. '
       : 'Based on a mid-size room, ' + size + '. ') + 'Estimates at typical published rates, not quotes.';
   // who it can go to: painters, flooring companies, or a general contractor for both
-  $('proBtn').disabled = !(p.paint || p.floor);
-  $('proBtn').textContent = S.sample ? 'Now try it on your room' : 'Get this confirmed by a local ' + one;
+  $('proBtn').disabled = whole ? !sendHook.any() : !(p.paint || p.floor);
+  $('proBtn').textContent = S.sample ? 'Now try it on your room' : 'Get this ' + (whole ? 'project ' : '') + 'confirmed by a local ' + one;
   $('proNote').textContent = S.sample ? 'This is a sample room, so there is nothing to send to a ' + one + '. On your own photo, up to three local ' + many + ' can confirm the price.'
-    : t === 'general' ? 'Paint and a new floor together go to general contractors, so one company does the whole job.' : '';
+    : t === 'general' ? (whole ? 'Paint and new floors in one project go to general contractors, so one company does the whole job.' : 'Paint and a new floor together go to general contractors, so one company does the whole job.') : '';
   $('proTitle').textContent = Many + ' near you'; $('zipGo').textContent = 'Find ' + many;
   $('zipWhy').textContent = 'It finds ' + many + ' who work near you. Nobody is contacted yet.';
   if (M.trade && M.trade !== t) { Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); $('pickStep').hidden = true; closePros(); closeContact(); }      // the look now needs another kind of pro: the list is asked for again
@@ -2941,19 +2968,23 @@ async function findPros(zip) {
   const go = $('zipGo'), words = go.textContent;
   go.disabled = true; go.textContent = 'Looking nearby…';
   try {
-    const trade = tradeOf(priced()), d = await call('match/painters?zip=' + zip + '&trade=' + trade, null, 'GET');
+    const trade = tradeNow(priced()), d = await call('match/painters?zip=' + zip + '&trade=' + trade, null, 'GET');
     Object.assign(M, { zip: d.zip, trade, painters: d.painters, google: Array.isArray(d.google) ? d.google : [], picked: [], limit: d.limit || 3 });
     closeZip(); $('pickStep').hidden = false; renderPick(); openPros();
   } catch (err) { openZip(); note('zipMsg', err.status === 503 ? 'Local pros are not connected yet. Check back soon.' : err.message); }
   finally { go.disabled = false; go.textContent = words; }
 }
-$('proBtn').onclick = async () => {
-  if (S.sample) { showSetup(true); return scrollTo(0, 0); }
-  if (M.trade === tradeOf(priced()) && !$('pickStep').hidden) return openPros(true);      // the list for this look is already here, with what was picked
+async function toPros() {      // on to the pros: the list, if it is here already; or the zip code first
+  if (M.trade === tradeNow(priced()) && !$('pickStep').hidden) return openPros(true);      // the list for this look is already here, with what was picked
   zipBack = false;
   if (!/^\d{5}$/.test(M.zip)) return openZip();
   const b = $('proBtn'); b.disabled = true; b.textContent = 'Looking nearby…';      // the zip code is known from earlier in this visit
   await findPros(M.zip); renderPrice();
+}
+$('proBtn').onclick = () => {
+  if (S.sample) { showSetup(true); return scrollTo(0, 0); }
+  if (forProject()) return sendHook.start();      // a project with several rooms: which of them go, first
+  toPros();
 };
 $('zipForm').onsubmit = (e) => {
   e.preventDefault();
@@ -2977,10 +3008,10 @@ function pickRow(key, name, fill) {
   return b;
 }
 function renderPick() {
-  const host = $('pickList'), total = M.painters.length + M.google.length, [one, many, Many] = TRADE[M.trade || 'painter']; host.replaceChildren();
+  const host = $('pickList'), total = M.painters.length + M.google.length, [one, many, Many] = TRADE[M.trade || 'painter'], rooms = forProject() ? sendHook.count() : 0; host.replaceChildren();
   $('zipChange').textContent = M.zip ? 'Zip ' + M.zip + ' · Change' : 'Change zip code';
   $('pickSub').textContent = !total ? 'No verified ' + many + ' cover ' + M.zip + ' yet. We are adding ' + many + ' town by town.'
-    : 'Pick up to ' + ['one', 'two', 'three'][Math.min(M.limit, total) - 1] + '. Each one gets your picture and estimate, and replies with a price.';
+    : 'Pick up to ' + ['one', 'two', 'three'][Math.min(M.limit, total) - 1] + (rooms ? '. Each one gets your project, room by room, and replies with one price for all of it.' : '. Each one gets your picture and estimate, and replies with a price.');
   if (M.painters.length && M.google.length) { const label = document.createElement('p'); label.className = 'picklabel'; label.textContent = 'Verified. Checked by us, and they cover ' + M.zip + '.'; host.append(label); }
   for (const p of M.painters) host.append(pickRow('p' + p.id, p.business, (text) => {
     const row = document.createElement('span'); row.className = 'tags';
@@ -3010,8 +3041,8 @@ function renderPick() {
   $('pickGo').hidden = !n; $('pickNext').textContent = 'Continue with ' + (n === 1 ? '1 ' + one : n + ' ' + many); if (!n) closeContact();
   $('googleNote').textContent = 'These ' + many + ' have not joined HueQuote. Pick one and we reach out to them for you, so a reply can take longer.';
   $('proPrivacy').textContent = 'Only the ' + many + ' you pick will see your project. Nobody calls you until you say so.';
-  $('proFine').textContent = Many + ' see your first name and town, your picture and the estimate. Your phone or email goes only to the ' + one + ' you choose. The price is an AI estimate until a ' + one + ' confirms it, and the agreement for the job is between you and the ' + one + '.';
-  $('cAgreeText').textContent = 'Send my picture' + (M.trade === 'flooring' ? '' : ', colors') + ' and estimate to the ' + (n === 1 ? one : n + ' ' + many) + ' I picked.';
+  $('proFine').textContent = Many + ' see your first name and town, ' + (rooms ? 'and each room you ticked: its name, its picture and its estimate' : 'your picture and the estimate') + '. Your phone or email goes only to the ' + one + ' you choose. The price is an AI estimate until a ' + one + ' confirms it, and the agreement for the job is between you and the ' + one + '.';
+  $('cAgreeText').textContent = (rooms ? 'Send my project, ' + (rooms === 1 ? '1 room' : rooms + ' rooms') + ' with pictures and estimates,' : 'Send my picture' + (M.trade === 'flooring' ? '' : ', colors') + ' and estimate') + ' to the ' + (n === 1 ? one : n + ' ' + many) + ' I picked.';
   $('contactSend').textContent = 'Send to ' + (n === 1 ? '1 ' + one : n + ' ' + many);
   $('cGoogleNote').hidden = !g;
   $('cGoogleNote').textContent = g ? (g === n ? (n === 1 ? 'This ' + one + ' comes' : 'These ' + many + ' come') : g + ' of your ' + many + ' ' + (g === 1 ? 'comes' : 'come')) + ' from Google’s list and ' + (g === 1 ? 'has' : 'have') + ' not joined HueQuote. We reach out to them for you, so a reply can take longer.' : '';
@@ -3033,30 +3064,38 @@ $('contactClose').onclick = leaveContact;
 $('contactPop').onclick = (e) => { if (e.target === $('contactPop')) leaveContact(); };      // a tap on the dimmed page puts it away
 addEventListener('keydown', (e) => {      // Escape steps back one pop-up
   if (e.key !== 'Escape') return;
-  if (!$('contactPop').hidden) leaveContact(); else if (!$('zipPop').hidden) leaveZip(); else closePros();
+  if (!$('contactPop').hidden) leaveContact(); else if (!$('zipPop').hidden) leaveZip(); else if (!$('proPop').hidden) closePros(); else if (sendHook) sendHook.close();
 });
+// The job file of a room, as the customer saw its estimate, line by line. One price to say yes to: the painting estimate
+// plus the middle of each other line. baked: its picture is an AI picture of the look, not the photo recolored.
+function jobFile(p, baked, rearranged) {
+  const est = p.paint ? p.paint.est : null, lines = priceLines(p), wants = [];
+  const price = (est ? est.price.total : 0) + lines.slice(est ? 1 : 0).reduce((sum, l) => sum + (l.range ? to5((l.range[0] + l.range[1]) / 2) : 0), 0);
+  if (rearranged) wants.push('The picture shows the room the way they would like it, which may include things moved, added or taken out');
+  return { dimensions: Object.assign({}, p.d, est ? { P: est.P, A: est.A, C: est.C, T: est.T } : {}), scope: p.paint ? p.paint.scope : { move: S.ans.move === 'pro' }, sheen: p.paint ? 'Eggshell' : '', price, range: p.total, lines,
+           colors: Object.entries(p.spec.colors).map(([where, col]) => ({ where, name: col.name, hex: col.hex })), size_source: p.sized ? 'photos' : 'rough', noticed: [], wants, preview: baked ? 'ai' : 'paint' };
+}
+const rearrangedNow = () => S.pic.baked || tags().some((g) => g.said || /( moved| removed| turned)$|^Added /.test(g.text));
 $('contactForm').onsubmit = async (e) => {
   e.preventDefault();
-  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic, trade = tradeOf(p), [one, many] = TRADE[trade];
-  if (!p.paint && !p.floor) return note('contactMsg', 'Pick a color or a floor first, so there is a price to confirm.');
-  if (trade !== M.trade) return note('contactMsg', 'Your look changed. Find ' + many + ' for it again.');
+  const first = $('cFirst').value.trim(), town = $('cTown').value.trim(), phone = $('cPhone').value.trim(), email = $('cEmail').value.trim(), p = priced(), pic = S.pic, whole = forProject(), trade = tradeNow(p), [one, many] = TRADE[trade];
+  if (whole ? !sendHook.count() : !p.paint && !p.floor) return note('contactMsg', whole ? 'Tick at least one room to send.' : 'Pick a color or a floor first, so there is a price to confirm.');
+  if (trade !== M.trade) return note('contactMsg', (whole ? 'Your project changed.' : 'Your look changed.') + ' Find ' + many + ' for it again.');
   if (!first) return note('contactMsg', 'Add your first name.');
   if (!town) return note('contactMsg', 'Add your town.');
   if (!phone && !email) return note('contactMsg', 'Add a phone number or an email, so the ' + one + ' you choose can reach you.');
   if (!$('cAgree').checked) return note('contactMsg', 'Tick the box to send your project to the ' + many + ' you picked.');
   note('contactMsg', ''); $('contactSend').disabled = true; $('contactSend').textContent = 'Sending';
   try {
-    // The picture they send is the room as it stands now, and the photo it started from.
-    const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
-    // The estimate goes as the customer saw it, line by line. One price to say yes to: the painting estimate plus the middle of each other line.
-    const est = p.paint ? p.paint.est : null, lines = priceLines(p), wants = [], rearranged = pic.baked || tags().some((g) => g.said || /( moved| removed| turned)$|^Added /.test(g.text));
-    const price = (est ? est.price.total : 0) + lines.slice(est ? 1 : 0).reduce((sum, l) => sum + (l.range ? to5((l.range[0] + l.range[1]) / 2) : 0), 0);
-    if (rearranged) wants.push('The picture shows the room the way they would like it, which may include things moved, added or taken out');
-    const d = await call('match/jobs', { zip: M.zip, trade, first_name: first, town, phone, email, agree: true,
-      painters: M.picked.filter((k) => k[0] === 'p').map((k) => +k.slice(1)), places: M.picked.filter((k) => k[0] === 'g').map((k) => k.slice(1)),
-      photos: [{ painted: c.toDataURL('image/jpeg', 0.82), before: S.first.toDataURL('image/jpeg', 0.82) }],
-      job: { dimensions: Object.assign({}, p.d, est ? { P: est.P, A: est.A, C: est.C, T: est.T } : {}), scope: p.paint ? p.paint.scope : { move: S.ans.move === 'pro' }, sheen: p.paint ? 'Eggshell' : '', price, range: p.total, lines,
-             colors: Object.entries(p.spec.colors).map(([where, col]) => ({ where, name: col.name, hex: col.hex })), size_source: p.sized ? 'photos' : 'rough', noticed: [], wants, preview: pic.baked ? 'ai' : 'paint' } });
+    const who = { zip: M.zip, trade, first_name: first, town, phone, email, agree: true,
+      painters: M.picked.filter((k) => k[0] === 'p').map((k) => +k.slice(1)), places: M.picked.filter((k) => k[0] === 'g').map((k) => k.slice(1)) };
+    let d;
+    if (whole) d = await sendHook.send(who);      // every room ticked, each with the picture kept for it (account.js)
+    else {
+      // The picture they send is the room as it stands now, and the photo it started from.
+      const c = document.createElement('canvas'); c.width = pic.w; c.height = pic.h; draw(c.getContext('2d'), false);
+      d = await call('match/jobs', Object.assign(who, { photos: [{ painted: c.toDataURL('image/jpeg', 0.82), before: S.first.toDataURL('image/jpeg', 0.82) }], job: jobFile(p, pic.baked, rearrangedNow()) }));
+    }
     try { localStorage.setItem('paintStudioRequest', d.token); } catch (err) { /* private browsing */ }
     location.href = 'status.html#' + d.token;
   } catch (err) { renderPick(); note('contactMsg', err.status === 413 ? 'Your picture is too large to send.' : err.status === 503 ? 'Local pros are not connected yet. Check back soon.' : err.message); }
@@ -3065,6 +3104,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=50"></script>
+<script src="account.js?v=51"></script>
 </body>
 </html>

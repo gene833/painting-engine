@@ -155,7 +155,7 @@ async def reopen(b):
     # 1. saved on the photo itself, with a wall color and a floor waiting
     await pg.evaluate("(() => { setPaint('walls', '#B9C4A7'); setFloor('natural'); renderAll(); })()")
     await pg.click("#film .saveroom"); await toast(pg, "Saved to My projects."); await pg.wait_for_function("Acct.projects[0].room === true")
-    assert len(sent) == 3 and sent[0].startswith("p") and sent[1:] == ["empty", "index"], sent      # the photo with its outlines, the furniture-free picture, the index
+    assert len(sent) == 5 and sent[0].startswith("p") and sent[1:] == ["empty", "before", "look", "index"], sent      # the photo with its outlines, the furniture-free picture, the two pictures a request to pros would go out with (V51), the index
     was, look = await pg.evaluate(STATE), await pg.evaluate(SUM)
     assert was["tags"] == ["Natural oak hardwood", "Sage walls"] or "Sage walls" in was["tags"], was
     await again()
@@ -166,7 +166,7 @@ async def reopen(b):
     await pg.evaluate("say('add a tall plant by the window')"); await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
     await pg.evaluate("(() => { setPaint('walls', '#2F4058'); renderAll(); })()")
     sent.clear(); await pg.click("#film .saveroom"); await toast(pg, "Saved again.")
-    assert await pg.evaluate("Acct.projects.length") == 1 and len(sent) == 2 and sent[0].startswith("p") and sent[1] == "index", sent      # only the new picture and the index travel
+    assert await pg.evaluate("Acct.projects.length") == 1 and len(sent) == 3 and sent[0].startswith("p") and sent[1:] == ["look", "index"], sent      # only the new picture, the room as it now looks and the index travel
     was, look = await pg.evaluate(STATE), await pg.evaluate(SUM)
     assert was["baked"] and len(was["versions"]) == 2 and "Navy walls" in was["tags"], was
     await again()
@@ -175,9 +175,13 @@ async def reopen(b):
     # the first photo is still there to go back to, with its furniture ready, and still nothing is asked of the AI
     await pg.locator("#versionStrip .ver").first.click(); await pg.wait_for_function("!S.pic.baked && !S.busy")
     assert await pg.evaluate("[S.pic.emptying, S.pic.emptied, V.length]") == ["ready", True, 2] and not (set(asked) & AI), asked
-    # saved once more after being opened: nothing but the index travels
+    # saved once more after being opened, now showing its first photo: the room as it now looks and the index travel, and no picture of the room itself
     sent.clear(); await pg.click("#film .saveroom"); await toast(pg, "Saved again.")
-    assert sent == ["index"] and await pg.evaluate("Acct.projects.length") == 1, sent
+    assert sent == ["look", "index"] and await pg.evaluate("Acct.projects.length") == 1, sent
+    # and with nothing changed in how it looks, the index alone: the look is not sent twice
+    await pg.evaluate("(() => { S.ans = Object.assign({}, S.ans, { move: 'me' }); })()")
+    sent.clear(); await pg.click("#film .saveroom"); await toast(pg, "Saved again.")
+    assert sent == ["index"], sent
     assert errs == [], errs
     await ctx.close()
 

@@ -281,8 +281,50 @@ upright, is `(max-width:899px), (orientation:portrait)`.
 `#actionBar` now lives in the panel (`#dock`) rather than under the photo; on a phone it is pinned to the
 bottom of the screen as before, so nothing there moved. None of this touches the engine: the lock holds.
 
-**One price for the project (V48).** The second of three passes on rooms in a project. (One request to pros
-for the whole project is next; until then a request covers the room that is open, and the price screen says so.)
+**One request to pros for the whole project (V51).** The third of three passes on rooms in a project.
+`ai_beta/accounts.py` (the request), `ai_beta/match.py` (the job), `account.js` (the rooms step) and
+`job.html` (the pro's page), with checks in `tests/test_project_request.py` and a walk-through in
+`tests/browser_rooms.py`, run with `ROOMS=send` on a server just started.
+
+- *Which rooms go.* On the price screen of a project with several rooms, "Get this project confirmed by a
+  local …" first asks which rooms go (`#sendPop`). Every room that has a price is ticked; a tap leaves one
+  out, and it stays in the project. A room with nothing picked, or with a question still open, says so
+  and opens from its line. The kind of pro is the one the ticked rooms need together: all paint,
+  painters; all floors, flooring companies; any mix, general contractors. Then the steps are the ones a
+  one-room request has: zip code, pros, where a reply should go. A project of one room, a room that is
+  in no project and a visitor who is not signed in send one room, exactly as before.
+- *What is sent.* `POST /api/account/projects/<id>/request` with who is asking and, for each ticked
+  room, its id and its job file (the one `jobFile()` in the page puts together for a one-room request;
+  for a room that is not open, from what is kept of it, by the page's own sums). No picture is in the
+  request. The server takes each room's two pictures from what the account keeps of it: part `look`,
+  the room as it stands, and part `before`, the photo it began as (at most 1280 px, kept up as the
+  room is saved; a room may now hold 16 parts). Room names, the order and the totals are the server's:
+  the project's price and range are the sums of the rooms'.
+- *A room kept before V51* has a price but no picture to send. Its line says "Open it once so its
+  picture can be sent"; opened, it is kept again with both pictures, without any AI, and can go. The
+  server refuses a request that names such a room, and says which room.
+- *The job is a copy.* `jobs.details` holds every room's file under `rooms`, with `project` (its name
+  and how many rooms). Changing, renaming or deleting the rooms or the project afterwards changes
+  nothing that was sent. `jobs.project_id` and `jobs.user_id` say which project and account it came
+  from (cleared when that project or account is deleted; the request itself stays until it runs out or
+  is withdrawn from its own page). They are there for showing replies inside the project, which comes
+  next.
+- *The pro's page* shows the project room by room: each room's name, its two pictures, its estimate
+  line by line, what is wanted, its colors and its size. The price to say yes to, or to answer with
+  another, is one price for all of it. A job page a browser still holds from before V51 reads the keys
+  a one-room file has; they are all there, with one line for each room. The customer's page lists the
+  rooms that went, each with its estimate. The owner's Outreach and Jobs lists say "project (N rooms)".
+- *Who may send.* Signed in, the project one's own, and the access code while the preview is private.
+  The page sends both keys itself and tells a session that has run out from a code that was not
+  accepted. The checks on name, town, phone, email, zip and the pros picked are the ones a one-room
+  request has (`read_request()`), in the same order and words, and a refusal writes nothing.
+- Nothing of the engine is changed and the lock holds: a one-room request is byte for byte what it
+  was. An older page with the new `account.js` sends one room, as it did. Checked on PostgreSQL 16 with a
+  database made by the V50 code: the two new columns are added, a V50 request still reads, and a project
+  whose rooms were kept by V50 is refused until its rooms are kept again.
+
+**One price for the project (V48).** The second of three passes on rooms in a project. (The third, one request
+to pros for the whole project, is V51, above.)
 
 - *Asked once for the job:* who buys the paint, and whether stairs get the new floor. Their answers are kept
   with the project (`projects.job`, a new column the server adds to an older database by itself) and worked
@@ -342,8 +384,8 @@ again).
 
 **Rooms in a project (V46).** A project holds the rooms of one job, up to ten. `ai_beta/accounts.py`
 (tables `rooms` and `room_parts`) and `account.js`, with checks in `tests/test_accounts.py` and a walk-through
-in `tests/browser_rooms.py`. This is the first of three passes: the price and the request to pros are still
-for the room that is open (one price for the project, and one request to pros, come next).
+in `tests/browser_rooms.py`. This was the first of three passes; one price for the project (V48) and one
+request to pros for it (V51) followed.
 
 - *The row of rooms.* The rooms of the open room's project by name: in the top bar on a wide screen
   (`#roomTabs`), first in the panel on a phone or an upright tablet (`#roomRow`). The dark one is open; a tap
@@ -374,7 +416,7 @@ for the room that is open (one price for the project, and one request to pros, c
   saved by the V45 code.
 - *The project's picture and summary* in My projects are its first room's. My projects lists a project's
   rooms by name; each opens that room.
-- Limits: 10 rooms to a project, 14 parts to a room, 150 MB to an account (all its rooms together).
+- Limits: 10 rooms to a project, 16 parts to a room (14 before V51; two more for the pictures a request goes out with), 150 MB to an account (all its rooms together).
 - Routes: `POST /api/account/projects/<id>/rooms`, `POST /api/account/rooms/<id>` (name, summary, picture),
   `POST /api/account/rooms/<id>/delete` (not the last room), `POST|GET /api/account/rooms/<id>/parts/<name>`.
 - The engine is not touched: the lock holds. `takeFile()` now makes its picture through `photoOf()`, the

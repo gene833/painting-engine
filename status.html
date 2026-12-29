@@ -22,8 +22,9 @@
     <div class="replies" id="replies"></div>
     <div class="note" id="onlyNote">Only the painters you picked can see your project. Nobody calls you until you say so.</div>
     <div class="card">
-      <p class="eyebrow">Your AI estimate</p>
+      <p class="eyebrow" id="estimateLabel">Your AI estimate</p>
       <div class="range" id="estimate"></div>
+      <div id="roomsSent" style="margin-top:10px" hidden></div>
       <p class="fine" id="estimateFine">Before tax. An estimate from your photos and answers. It becomes a price when a painter confirms it. The agreement for the job is between you and the painter.</p>
     </div>
     <h2>Keep this page</h2>
@@ -154,6 +155,13 @@ function render() {
     : 'Replies will appear here. You do not need to do anything yet.';
   const host = $('replies'); host.replaceChildren(...v.picks.map((k) => replyCard(k, true)));
   $('estimate').textContent = money(v.estimate.range[0]) + ' to ' + money(v.estimate.range[1]);
+  // a request for a whole project (V51): the rooms that went, each with its own estimate
+  const went = Array.isArray(v.rooms) ? v.rooms : [], list = $('roomsSent'); list.replaceChildren(); list.hidden = !went.length;
+  $('estimateLabel').textContent = went.length ? 'Your AI estimate for ' + (went.length === 1 ? '1 room' : went.length + ' rooms') : 'Your AI estimate';
+  went.forEach((r, i) => {
+    const d = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); d.className = 'line'; if (i === went.length - 1) d.style.borderBottom = '0';
+    a.textContent = r.name; b.style.whiteSpace = 'nowrap'; b.textContent = Array.isArray(r.range) ? money(r.range[0]) + ' – ' + money(r.range[1]) : ''; d.append(a, b); list.append(d);
+  });
   $('expires').textContent = 'This request stays open until ' + new Date(v.expires).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
   if (seen >= 0 && replied > seen) document.title = '(' + replied + ') New reply | HueQuote';
   seen = replied;

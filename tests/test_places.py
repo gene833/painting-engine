@@ -203,7 +203,7 @@ def test_a_google_pick_saves_only_the_place_id_and_goes_to_outreach(c, google):
     assert out["problem"] is None and len(out["outreach"]) == 2 and {o["status"] for o in out["outreach"]} == {"not_called"}
     row = next(o for o in out["outreach"] if o["place"] == "place-brightside-01")
     assert out["places"]["place-brightside-01"]["name"] == "Brightside Painting" and out["places"]["place-brightside-01"]["phone"] == "(609) 555-0111"
-    assert len(row["token"]) >= 32 and row["job"] == {"state": "open", "first_name": "Dana", "town": "East Windsor", "zip": "08520", "sent": row["job"]["sent"], "price": 1245}
+    assert len(row["token"]) >= 32 and row["job"] == {"state": "open", "first_name": "Dana", "town": "East Windsor", "zip": "08520", "sent": row["job"]["sent"], "price": 1245, "rooms": 0}      # (rooms: how many a request for a whole project has, V51; a one-room request has none)
     assert c.get("/api/match/pick/" + row["token"]).get_json()["first_name"] == "Dana"       # that link opens the job file for the painter
     # more than three in all is refused, and so is a made-up place
     assert request_job(c, [mine["id"]], places=["place-brightside-01", "place-cedarlane-003", "place-nostore-00004"]).status_code == 422

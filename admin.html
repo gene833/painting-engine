@@ -227,7 +227,7 @@ function renderOutreach() {
       card.append(reach);
       for (const c of g.credits || []) if (!credits.includes(c)) credits.push(c);
     }
-    card.append(el('p', 'fine', TRADE[o.trade][0] + ' job for ' + o.job.first_name + ', ' + o.job.town + ' ' + o.job.zip + ' · sent ' + when(o.job.sent) + ' · AI estimate ' + money(o.job.price) + ' · request ' + STATE[o.job.state].toLowerCase()));
+    card.append(el('p', 'fine', TRADE[o.trade][0] + (o.job.rooms ? ' project (' + (o.job.rooms === 1 ? '1 room' : o.job.rooms + ' rooms') + ')' : ' job') + ' for ' + o.job.first_name + ', ' + o.job.town + ' ' + o.job.zip + ' · sent ' + when(o.job.sent) + ' · AI estimate ' + money(o.job.price) + ' · request ' + STATE[o.job.state].toLowerCase()));
     card.append(el('p', 'sub', replyText(o, o.job.price) + (o.chosen ? '. The customer chose them.' : '')));
     if (o.note) card.append(el('p', 'fine', '“' + o.note + '”'));
     const act = el('div', 'row'); act.style.marginTop = '10px';
@@ -278,7 +278,7 @@ function renderJobs() {
   for (const j of jobs) {
     const card = el('div', 'card'), head = el('div', 'row');
     head.append(el('h3', null, j.first_name + ', ' + j.town + ' ' + j.zip), el('span', 'badge grey', TRADE[j.trade][0]), el('span', 'badge' + (j.state === 'matched' ? ' dark' : j.state === 'open' ? '' : ' grey'), STATE[j.state]));
-    card.append(head, el('p', 'fine', 'Sent ' + when(j.created) + ' · AI estimate ' + money(j.estimate.price) + ' (' + money(j.estimate.range[0]) + ' to ' + money(j.estimate.range[1]) + ')' + ([j.phone, j.email].filter(Boolean).length ? ' · ' + [j.phone, j.email].filter(Boolean).join(' · ') : '')));
+    card.append(head, el('p', 'fine', 'Sent ' + when(j.created) + (j.rooms ? ' · project of ' + (j.rooms === 1 ? '1 room' : j.rooms + ' rooms') : '') + ' · AI estimate ' + money(j.estimate.price) + ' (' + money(j.estimate.range[0]) + ' to ' + money(j.estimate.range[1]) + ')' + ([j.phone, j.email].filter(Boolean).length ? ' · ' + [j.phone, j.email].filter(Boolean).join(' · ') : '')));
     const table = el('table'), body = el('tbody');
     for (const k of j.picks) {
       const tr = el('tr'), who = el('td');

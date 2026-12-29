@@ -35,7 +35,8 @@ CODES_PER_EMAIL = 3          # codes one address can ask for in ten minutes
 CODES_PER_HOUR = 120         # for everyone together: a ceiling on what a flood of requests can cost in emails
 MAX_PROJECTS = 60
 MAX_ROOMS = 10                        # rooms in one project
-MAX_PARTS = 14                        # of one room: the index, the furniture-free picture, the photo, up to eight AI pictures, the room under moved furniture, with two to spare
+MAX_PARTS = 16                        # of one room: the index, the furniture-free picture, the photo, up to eight AI pictures, the room under moved furniture,
+                                      # the two pictures a request to pros is sent with (V51), with two to spare
 MAX_KEPT = 150 * 1024 * 1024          # what one account's saved rooms may take up, as kept (squeezed)
 PART_NAME = re.compile(r"[a-z0-9]{1,24}")
 KINDS = ("home", "pro")
@@ -488,6 +489,7 @@ def delete_me():
         conn.execute(projects.delete().where(projects.c.user_id == u.id))
         conn.execute(sessions.delete().where(sessions.c.user_id == u.id))
         conn.execute(codes.delete().where(codes.c.email == u.email))
+        conn.execute(M.jobs.update().where(M.jobs.c.user_id == u.id).values(project_id=None, user_id=None))      # requests already sent stand on their own, tied to no account
         conn.execute(users.delete().where(users.c.id == u.id))
     return jsonify(deleted=True)
 
@@ -582,7 +584,54 @@ def delete_project(pid):
         conn.execute(rooms.delete().where(rooms.c.project_id == pid))
         conn.execute(parts.delete().where(parts.c.project_id == pid))
         conn.execute(projects.delete().where(projects.c.id == pid))
+        conn.execute(M.jobs.update().where(M.jobs.c.project_id == pid).values(project_id=None))      # a request already sent stands on its own; it no longer points at a project
     return jsonify(deleted=True)
+
+
+# ---------------------------------------------------------------- one request to pros for the whole project (V51)
+def sent_picture(conn, rid, name):
+    """A picture kept with a room for sending: the room as it stands ("look") or the photo it began as ("before").
+    None when the room was last saved before these were kept."""
+    row = conn.execute(sa.select(room_parts.c.data).where(room_parts.c.room_id == rid, room_parts.c.name == name)).first()
+    if row is None:
+        return None
+    try:
+        return M.clean_photo(json.loads(gzip.decompress(row.data)).get("img"))
+    except (OSError, ValueError, AttributeError):
+        raise Refused("A photo could not be read")
+
+
+@bp.post("/api/account/projects/<int:pid>/request")
+@guarded
+def request_pros(pid):
+    """Send several rooms of one project to the pros picked, as one request. The page sends who it is from, who it
+    goes to and, for each room, its id and its job file. The pictures are not sent again: they are the ones kept
+    with each room. The room names and the total are the server's own. It is a copy: what is changed, removed or
+    deleted in the project afterwards does not change the request."""
+    if not M._access_ok():
+        raise Refused("Private beta access token required", 401)
+    j = request.get_json(silent=True) or {}
+    who = M.read_request(j)
+    asked = j.get("rooms")
+    if not (isinstance(asked, list) and 1 <= len(asked) <= MAX_ROOMS and all(isinstance(a, dict) and isinstance(a.get("id"), int) and not isinstance(a.get("id"), bool) for a in asked)
+            and len({a["id"] for a in asked}) == len(asked)):
+        raise Refused("Choose the rooms to send, one to %d of them" % MAX_ROOMS)
+    with M.engine().begin() as conn:
+        u = signed_in(conn)
+        p = own_project(conn, u, pid)
+        files = [M.clean_details(a.get("job")) for a in asked]
+        names = {r.id: r.name for r in conn.execute(sa.select(rooms.c.id, rooms.c.name).where(rooms.c.project_id == pid))}
+        its_rooms, images = [], []
+        for a, d in zip(asked, files):
+            if a["id"] not in names:
+                raise Refused("One of those rooms is no longer in this project. Go back and choose the rooms again.", 409)
+            painted = sent_picture(conn, a["id"], "look")
+            if painted is None:
+                raise Refused("“%s” was saved before pictures were kept for sending. Open it once, then send again." % names[a["id"]], 409)
+            images.append((painted, sent_picture(conn, a["id"], "before")))
+            its_rooms.append(dict(d, name=names[a["id"]]))
+        token = M.open_job(conn, who, M.project_details(p.name, its_rooms), images, project_id=pid, user_id=u.id)
+    return jsonify(token=token, days=M.OPEN_DAYS, rooms=len(its_rooms)), 201
 
 
 @bp.post("/api/account/projects/<int:pid>/rooms")

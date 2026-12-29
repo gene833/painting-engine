@@ -9,6 +9,16 @@
 <title>Job request | HueQuote</title>
 <link rel="preload" href="vendor/geist/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="match.css">
+<style>
+/* a room of a project (V51): its name leads, with a rule above it from the second room on; the parts under it are quieter than the page's own headings */
+.room{margin-top:30px;padding-top:6px;border-top:1.5px solid var(--ink)}
+.room:first-child{margin-top:22px}
+.room h2{margin:14px 0 0;font-size:23px;letter-spacing:-.03em}
+.room h2 small{display:block;margin-top:3px;font-size:14px;font-weight:400;letter-spacing:0;color:var(--muted)}
+.room h3{margin:20px 0 8px;font-size:15px;line-height:1.2;font-weight:600;letter-spacing:-.01em}
+.room .line:last-child{border-bottom:0}
+.room .line.sum{font-weight:600}
+</style>
 </head>
 <body>
 <main>
@@ -35,11 +45,15 @@
     <div class="photos" id="photos"></div>
 
     <div class="card">
-      <p class="eyebrow">AI estimate</p>
+      <p class="eyebrow" id="estimateLabel">AI estimate</p>
       <div class="range" id="estimate"></div>
       <p class="fine" id="estimateNote"></p>
     </div>
 
+    <!-- a request for a whole project (V51): every room, in the order the customer sent them, each with its pictures, what is wanted, its size and its estimate -->
+    <div id="rooms" hidden></div>
+
+    <div id="single">
     <div id="linesBlock" hidden><h2>What is in the estimate</h2><div class="card" style="padding:6px 16px" id="lines"></div><p class="fine">Shown to the customer as ranges, at typical published rates. Your reply is one price for all of it.</p></div>
     <h2 id="scopeTitle">What they want painted</h2>
     <div class="card" style="padding:6px 16px" id="scope"></div>
@@ -49,6 +63,7 @@
     <h2>Room size</h2>
     <div class="card" style="padding:6px 16px" id="sizes"></div>
     <p class="fine" id="sizeNote"></p>
+    </div>
 
     <div id="replyBlock">
       <h2 id="replyTitle">Your reply</h2>
@@ -57,7 +72,7 @@
         <button class="btn plain" type="button" data-answer="counter" aria-pressed="false">I’d do it for $___</button>
         <button class="btn plain" type="button" data-answer="visit" aria-pressed="false">I need to see it first</button>
       </div>
-      <label class="field" id="priceField" hidden style="margin-top:14px">Your price for this job, in dollars<input id="price" inputmode="numeric" autocomplete="off" placeholder="1400"></label>
+      <label class="field" id="priceField" hidden style="margin-top:14px"><span id="priceLabel">Your price for this job, in dollars</span><input id="price" inputmode="numeric" autocomplete="off" placeholder="1400"></label>
       <label class="field" style="margin-top:14px">Note for the customer <small>Optional. When you could start, anything they should know.</small><textarea id="note" maxlength="500"></textarea></label>
       <p class="msg" id="msg" role="alert" hidden></p>
       <button class="btn" type="button" id="send" disabled>Send reply</button>
@@ -90,6 +105,83 @@ function line(host, label, value) {
 function contactLink(label, href, text) {
   const a = document.createElement('a'); a.className = 'btn plain'; a.href = href; a.textContent = label + ': ' + text; return a;
 }
+// The parts of a job, filled the same way for the one room of a request and for each room of a project (V51).
+const PROJECT = { painter: 'Paint project', flooring: 'Flooring project', general: 'Paint and flooring project' };
+function pictures(host, v, j, n, lead) {      // what the customer saw with their look, and the room as it is
+  for (const kind of ['painted', 'before']) {
+    const f = document.createElement('figure'), im = document.createElement('img'), c = document.createElement('figcaption');
+    const look = j.preview === 'ai';              // an AI picture of the whole look they want, not just their photo recolored
+    const paint = j.scope.walls || j.scope.ceiling || j.scope.trim || j.scope.doors, floor = (j.lines || []).some((l) => /floor/i.test(l.label));
+    const what = j.name === undefined ? ({ flooring: 'floor', general: 'colors and floor' }[v.trade] || 'colors') : paint && floor ? 'colors and floor' : floor ? 'floor' : 'colors';
+    im.loading = 'lazy'; im.alt = kind === 'painted' ? (look ? 'AI picture of the look the customer wants' : 'Room with the ' + what + ' the customer picked') : 'Room as it is now';
+    im.src = API + '/api/match/photo/' + encodeURIComponent(token) + '/' + n + '/' + kind;
+    im.onerror = () => f.remove();
+    c.textContent = lead + (kind === 'painted' ? (look ? 'the look they want (AI picture, not a photo)' : 'with the ' + what + ' they picked (AI preview)') : 'as it is now');
+    f.append(im, c); host.append(f);
+  }
+}
+function estimateLines(list, rows) {
+  list.replaceChildren();
+  for (const r of rows) {
+    const d = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); d.className = 'line';
+    a.textContent = r.label; if (r.sub) { const u = document.createElement('small'); u.style.cssText = 'display:block;font-weight:400;color:var(--muted)'; u.textContent = r.sub; a.append(u); }
+    b.style.whiteSpace = 'nowrap'; b.textContent = r.range ? money(r.range[0]) + ' – ' + money(r.range[1]) : 'On site'; d.append(a, b); list.append(d);
+  }
+}
+function scopeLines(scope, j, T) {
+  const s = j.scope, paint = s.walls || s.ceiling || s.trim || s.doors; scope.replaceChildren();
+  if (paint) { for (const [k, label] of [['walls', 'Walls'], ['ceiling', 'Ceiling'], ['trim', 'Trim'], ['doors', 'Doors']]) line(scope, label, s[k] ? 'Yes' : 'No'); line(scope, 'Finish', j.sheen || 'Not chosen'); }
+  line(scope, 'Moving furniture', s.move ? T[2] : 'Customer');
+  if (paint) line(scope, 'Paint supplied by', s.supply ? 'Customer' : T[2]);
+  return paint;
+}
+function colorChips(colors, list) {
+  colors.replaceChildren();
+  for (const c of list) {
+    const sp = document.createElement('span'), i = document.createElement('i'), text = document.createElement('span'), nums = document.createElement('small'); i.style.background = c.hex;
+    // the numbers a paint counter can work from: the color code, its red, green and blue, and how much light it reflects (LRV)
+    const rgb = [1, 3, 5].map((k) => parseInt(c.hex.slice(k, k + 2), 16)), lin = rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    nums.textContent = c.hex.toUpperCase() + ' · RGB ' + rgb.join(', ') + ' · LRV ' + Math.round((0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]) * 100);
+    text.append(document.createTextNode((c.where ? c.where + ': ' : '') + (c.name || c.hex)), nums); sp.append(i, text); colors.append(sp);
+  }
+}
+function sizeLines(sizes, d) {
+  const ft = (n) => (Math.round(n * 10) / 10) + ' ft'; sizes.replaceChildren();
+  if (d.L && d.W) line(sizes, 'Floor', ft(d.L) + ' × ' + ft(d.W));
+  if (d.H) line(sizes, 'Ceiling height', ft(d.H));
+  if (d.D != null) line(sizes, 'Doors', String(d.D));
+  if (d.V != null) line(sizes, 'Windows', String(d.V));
+  if (d.A) line(sizes, 'Wall area', Math.round(d.A) + ' sq ft');
+  if (d.C) line(sizes, 'Ceiling area', Math.round(d.C) + ' sq ft');
+}
+const sizeWords = (j) => j.size_source === 'measured' || j.measured ? 'The customer measured the room.' : j.size_source === 'photos' ? 'An AI guess from the customer’s photos. Nothing was measured.' : 'The customer picked a rough room size. Nothing was measured.';
+function plainRows(host, items) {
+  host.replaceChildren();
+  for (const item of items) { const row = document.createElement('div'); row.className = 'line'; row.style.justifyContent = 'flex-start'; row.textContent = item; host.append(row); }
+}
+// One room of a project: its name and estimate, its two pictures, then the same parts a one-room job has.
+function roomBlock(v, r, at, n, T) {
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const card = () => { const c = el('div', 'card'); c.style.padding = '6px 16px'; return c; };
+  const sec = el('section', 'room'), head = el('h2', '', (n > 1 ? (at + 1) + '. ' : '') + (r.name || 'Room ' + (at + 1))), est = el('small', '', 'AI estimate ' + money(r.range[0]) + ' to ' + money(r.range[1]));
+  head.append(est); sec.append(head);
+  const shots = el('div', 'photos'); pictures(shots, v, r, at, ''); sec.append(shots);
+  const rows = r.lines || [];
+  if (rows.length) {
+    const list = card(); estimateLines(list, rows);
+    if (rows.length > 1) { const d = el('div', 'line sum'), a = el('span', '', 'This room'), b = el('b', '', money(r.range[0]) + ' – ' + money(r.range[1])); b.style.whiteSpace = 'nowrap'; d.append(a, b); list.append(d); }
+    sec.append(el('h3', '', 'What is in its estimate'), list);
+  }
+  const scope = card(), paint = scopeLines(scope, r, T), title = el('h3', '', paint ? 'What they want painted' : 'The job');
+  sec.append(title, scope);
+  if ((r.colors || []).length) { const sw = el('div', 'swatches'); colorChips(sw, r.colors); sec.append(el('h3', '', 'Colors they picked'), sw); }
+  if ((r.wants || []).length) { const w = card(); plainRows(w, r.wants); sec.append(el('h3', '', 'The customer also wants'), w, el('p', 'fine', 'Not priced in the estimate.')); }
+  if ((r.noticed || []).length) { const w = card(); plainRows(w, r.noticed); sec.append(el('h3', '', 'What the AI noticed'), w); }
+  const sizes = card(); sizeLines(sizes, r.dimensions || {});
+  if (sizes.childElementCount) sec.append(el('h3', '', 'Room size'), sizes);
+  sec.append(el('p', 'fine', sizeWords(r)));
+  return sec;
+}
 function render() {
   const v = view;
   $('loading').hidden = true;
@@ -100,62 +192,37 @@ function render() {
     return;
   }
   $('closed').hidden = true; $('job').hidden = false;
-  const j = v.job, s = j.scope, T = TRADE[v.trade] || TRADE.painter, paint = s.walls || s.ceiling || s.trim || s.doors;
-  $('title').textContent = T[1] + ' in ' + v.town;
-  $('subtitle').textContent = v.first_name + ' would like you to look at this job. Sent ' + new Date(v.sent).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
-  // photos: what the customer saw with their colors, and the room as it is
-  const host = $('photos'); host.replaceChildren();
-  for (let n = 0; n < v.photos; n++) for (const kind of ['painted', 'before']) {
-    const f = document.createElement('figure'), im = document.createElement('img'), c = document.createElement('figcaption');
-    const look = j.preview === 'ai';              // an AI picture of the whole look they want, not just their photo recolored
-    const what = { flooring: 'floor', general: 'colors and floor' }[v.trade] || 'colors';
-    im.loading = 'lazy'; im.alt = kind === 'painted' ? (look ? 'AI picture of the look the customer wants' : 'Room with the ' + what + ' the customer picked') : 'Room as it is now';
-    im.src = API + '/api/match/photo/' + encodeURIComponent(token) + '/' + n + '/' + kind;
-    im.onerror = () => f.remove();
-    c.textContent = (v.photos > 1 ? 'Photo ' + (n + 1) + ': ' : '') + (kind === 'painted' ? (look ? 'the look they want (AI picture, not a photo)' : 'with the ' + what + ' they picked (AI preview)') : 'as it is now');
-    f.append(im, c); host.append(f);
-  }
+  const j = v.job, T = TRADE[v.trade] || TRADE.painter, project = Array.isArray(j.rooms) && j.rooms.length ? j.rooms : null, n = project ? project.length : 0;
+  $('title').textContent = (project ? PROJECT[v.trade] || PROJECT.painter : T[1]) + ' in ' + v.town;
+  $('subtitle').textContent = v.first_name + ' would like you to look at this ' + (project ? 'project: ' + (n === 1 ? '1 room' : n + ' rooms') : 'job') + '. Sent ' + new Date(v.sent).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) + '.';
+  $('estimateLabel').textContent = project ? 'AI estimate for the whole project' : 'AI estimate';
   $('estimate').textContent = money(j.price);
-  $('estimateNote').textContent = 'Range shown to the customer: ' + money(j.range[0]) + ' to ' + money(j.range[1]) + ', before tax. An AI estimate from their photos and answers, not a measured quote.';
-  // the estimate line by line, when the job has more to it than painting one room
-  const rows = j.lines || [], list = $('lines'); list.replaceChildren();
-  $('linesBlock').hidden = !rows.length;
-  for (const r of rows) {
-    const d = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); d.className = 'line';
-    a.textContent = r.label; if (r.sub) { const u = document.createElement('small'); u.style.cssText = 'display:block;font-weight:400;color:var(--muted)'; u.textContent = r.sub; a.append(u); }
-    b.style.whiteSpace = 'nowrap'; b.textContent = r.range ? money(r.range[0]) + ' – ' + money(r.range[1]) : 'On site'; d.append(a, b); list.append(d);
+  $('estimateNote').textContent = 'Range shown to the customer: ' + money(j.range[0]) + ' to ' + money(j.range[1]) + ', before tax. An AI estimate from their photos and answers, not a measured quote.' + (project && n > 1 ? ' It is the sum of the rooms below.' : '');
+  $('photos').hidden = !!project; $('single').hidden = !!project; $('rooms').hidden = !project;
+  if (project) {
+    // every room, in the order sent: its name, its pictures, its estimate line by line, what is wanted, its colors and its size
+    const host = $('rooms'); host.replaceChildren();
+    project.forEach((r, at) => host.append(roomBlock(v, r, at, n, T)));
+    const notes = [];
+    if (project.some((r) => (r.lines || []).length)) notes.push('Each line was shown to the customer as a range, at typical published rates. Your reply is one price for the whole project.');
+    if (project.some((r) => (r.colors || []).length)) notes.push('Colors on a screen are approximate. These are HueQuote’s own colors, not a paint brand’s: match the nearest real paint and confirm it with a sample.');
+    for (const words of notes) { const f = document.createElement('p'); f.className = 'fine'; f.textContent = words; host.append(f); }
+  } else {
+    const s = j.scope, paint = s.walls || s.ceiling || s.trim || s.doors;
+    // photos: what the customer saw with their colors, and the room as it is
+    const host = $('photos'); host.replaceChildren();
+    for (let at = 0; at < v.photos; at++) pictures(host, v, j, at, v.photos > 1 ? 'Photo ' + (at + 1) + ': ' : '');
+    // the estimate line by line, when the job has more to it than painting one room
+    $('linesBlock').hidden = !(j.lines || []).length; estimateLines($('lines'), j.lines || []);
+    $('scopeTitle').textContent = paint ? 'What they want painted' : 'The job';
+    scopeLines($('scope'), j, T);
+    $('colorsBlock').hidden = !j.colors.length; colorChips($('colors'), j.colors);
+    sizeLines($('sizes'), j.dimensions); $('sizeNote').textContent = sizeWords(j);
+    $('noticedBlock').hidden = !(j.noticed || []).length; plainRows($('noticed'), j.noticed || []);
+    $('wantsBlock').hidden = !(j.wants || []).length; plainRows($('wants'), j.wants || []);
   }
-  const scope = $('scope'); scope.replaceChildren();
-  $('scopeTitle').textContent = paint ? 'What they want painted' : 'The job';
-  const parts = [['walls', 'Walls'], ['ceiling', 'Ceiling'], ['trim', 'Trim'], ['doors', 'Doors']];
-  if (paint) { for (const [k, label] of parts) line(scope, label, s[k] ? 'Yes' : 'No'); line(scope, 'Finish', j.sheen || 'Not chosen'); }
-  line(scope, 'Moving furniture', s.move ? T[2] : 'Customer');
-  if (paint) line(scope, 'Paint supplied by', s.supply ? 'Customer' : T[2]);
-  $('colorsBlock').hidden = !j.colors.length;
-  const colors = $('colors'); colors.replaceChildren();
-  for (const c of j.colors) {
-    const sp = document.createElement('span'), i = document.createElement('i'), text = document.createElement('span'), nums = document.createElement('small'); i.style.background = c.hex;
-    // the numbers a paint counter can work from: the color code, its red, green and blue, and how much light it reflects (LRV)
-    const rgb = [1, 3, 5].map((k) => parseInt(c.hex.slice(k, k + 2), 16)), lin = rgb.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
-    nums.textContent = c.hex.toUpperCase() + ' · RGB ' + rgb.join(', ') + ' · LRV ' + Math.round((0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]) * 100);
-    text.append(document.createTextNode((c.where ? c.where + ': ' : '') + (c.name || c.hex)), nums); sp.append(i, text); colors.append(sp);
-  }
-  const d = j.dimensions, sizes = $('sizes'); sizes.replaceChildren();
-  const ft = (n) => (Math.round(n * 10) / 10) + ' ft';
-  if (d.L && d.W) line(sizes, 'Floor', ft(d.L) + ' × ' + ft(d.W));
-  if (d.H) line(sizes, 'Ceiling height', ft(d.H));
-  if (d.D != null) line(sizes, 'Doors', String(d.D));
-  if (d.V != null) line(sizes, 'Windows', String(d.V));
-  if (d.A) line(sizes, 'Wall area', Math.round(d.A) + ' sq ft');
-  if (d.C) line(sizes, 'Ceiling area', Math.round(d.C) + ' sq ft');
-  $('sizeNote').textContent = j.size_source === 'measured' || j.measured ? 'The customer measured the room.' : j.size_source === 'photos' ? 'An AI guess from the customer’s photos. Nothing was measured.' : 'The customer picked a rough room size. Nothing was measured.';
-  const seen = j.noticed || [], noticed = $('noticed'); noticed.replaceChildren();
-  $('noticedBlock').hidden = !seen.length;
-  const wishes = j.wants || [], wants = $('wants'); wants.replaceChildren();
-  $('wantsBlock').hidden = !wishes.length;
-  for (const item of wishes) { const row = document.createElement('div'); row.className = 'line'; row.style.justifyContent = 'flex-start'; row.textContent = item; wants.append(row); }
-  for (const item of seen) { const row = document.createElement('div'); row.className = 'line'; row.style.justifyContent = 'flex-start'; row.textContent = item; noticed.append(row); }
-  $('aAccept').textContent = 'I’ll do it at this price (' + money(j.price) + ')';
+  $('priceLabel').textContent = project ? 'Your price for the whole project, in dollars' : 'Your price for this job, in dollars';
+  $('aAccept').textContent = 'I’ll do ' + (project ? 'all of it' : 'it') + ' at this price (' + money(j.price) + ')';
   // chosen: contact details appear, and the reply is final
   const chosen = v.state === 'chosen';
   $('chosen').hidden = !chosen;
