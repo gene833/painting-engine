@@ -226,6 +226,30 @@ def test_the_pages_are_wired_for_proposals(c):
     assert "<h2>Proposals from a business</h2>" in read("terms.html")
 
 
+def test_a_proposal_is_marked_won_or_lost_by_its_business(c):
+    pat = pro(c); other = pro(c, "olive@example.com")
+    pid, (kitchen, den) = project(c, pat)
+    token = propose(c, pat, pid, [dict(KIT, id=kitchen)]).get_json()["proposal"]["token"]
+    first = c.get("/api/account/me", headers=pat).get_json()["proposals"][0]
+    assert first["outcome"] is None and first["decided"] is None
+    mark = lambda how, who=pat, t=token: c.post("/api/account/proposals/%s/outcome" % t, json={"outcome": how}, headers=who)
+    won = mark("won").get_json()["proposal"]
+    assert won["outcome"] == "won" and won["decided"] and won["state"] == "sent" and won["token"] == token
+    assert mark("won").get_json()["proposal"]["decided"] == won["decided"]                           # said again: the day it was won stays
+    assert c.get("/api/account/me", headers=pat).get_json()["proposals"][0]["outcome"] == "won"
+    seen = c.get("/api/proposal/" + token).get_json()                                                # the customer's page is as it was: the mark is the business's own note
+    assert "outcome" not in seen and "won" not in json.dumps(seen).lower().replace("won't", "")
+    assert mark("lost").get_json()["proposal"]["outcome"] == "lost"
+    back = mark(None).get_json()["proposal"]; assert back["outcome"] is None and back["decided"] is None
+    for bad in ("maybe", "WON", 1, True, ["won"]):
+        assert mark(bad).status_code == 422, bad
+    assert mark("won", other).status_code == 404 and mark("won", {}).status_code == 401 and mark("won", t="A" * 32).status_code == 404
+    assert c.get("/api/account/me", headers=pat).get_json()["proposals"][0]["outcome"] is None       # nobody else's word marked it
+    # a withdrawn proposal keeps the mark it had, and takes no new one
+    assert mark("won").status_code == 200 and c.post("/api/account/proposals/%s/withdraw" % token, headers=pat).get_json()["proposal"]["outcome"] == "won"
+    r = mark("lost"); assert r.status_code == 409 and r.get_json()["error"] == "A proposal that was withdrawn cannot be marked"
+
+
 def test_a_database_from_before_proposals_gains_what_they_need_and_keeps_its_accounts(c):
     pat = sign_in(c, "pat@example.com")
     assert c.post("/api/account/me", json={"kind": "pro", "rates": {"wall": 1.5}}, headers=pat).status_code == 200
@@ -234,10 +258,24 @@ def test_a_database_from_before_proposals_gains_what_they_need_and_keeps_its_acc
         conn.execute(sa.text("ALTER TABLE users DROP COLUMN business"))
         for t in ("proposal_photos", "proposals", "logos"):
             conn.execute(sa.text("DROP TABLE " + t))
-    M._engine = None                                                  # the server starts again, on V55
+    M._engine = None                                                  # the server starts again, on the new version
     insp = sa.inspect(M.engine())
     assert "business" in {col["name"] for col in insp.get_columns("users")} and {"proposals", "proposal_photos", "logos"} <= set(insp.get_table_names())
     me = c.get("/api/account/me", headers=pat).get_json()
     assert me["user"]["kind"] == "pro" and me["user"]["rates"] == {"wall": 1.5} and me["user"]["business"] is None and me["proposals"] == [] and me["logo"] is False
     assert c.post("/api/account/me", json={"business": BUSINESS}, headers=pat).status_code == 200
     assert propose(c, pat, pid, [dict(KIT, id=kitchen)]).status_code == 201                       # from a room the older version kept
+
+
+def test_a_database_from_v55_gains_the_mark_and_keeps_its_proposals(c):
+    pat = pro(c)
+    pid, (kitchen, den) = project(c, pat)
+    token = propose(c, pat, pid, [dict(KIT, id=kitchen)]).get_json()["proposal"]["token"]
+    with M.engine().begin() as conn:                                  # as V55 left it: proposals with no place for how they ended
+        conn.execute(sa.text("ALTER TABLE proposals DROP COLUMN outcome"))
+    M._engine = None
+    assert "outcome" in {col["name"] for col in sa.inspect(M.engine()).get_columns("proposals")}
+    mine = c.get("/api/account/me", headers=pat).get_json()["proposals"]
+    assert [q["token"] for q in mine] == [token] and mine[0]["outcome"] is None and mine[0]["state"] == "sent"
+    assert c.post("/api/account/proposals/%s/outcome" % token, json={"outcome": "lost"}, headers=pat).get_json()["proposal"]["outcome"] == "lost"
+    assert c.get("/api/proposal/" + token).status_code == 200

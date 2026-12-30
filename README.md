@@ -323,6 +323,35 @@ bottom of the screen as before, so nothing there moved. None of this touches the
   database made by the V50 code: the two new columns are added, a V50 request still reads, and a project
   whose rooms were kept by V50 is refused until its rooms are kept again.
 
+**The pro's dashboard (V56).** The third pass of the pro side: a business account's first screen.
+The dashboard is in `pro.js` and `index.html`, the proposal card and what the dashboard asks of the
+account in `account.js`, the won or lost mark in `ai_beta/proposals.py`. Checks in `tests/test_dash.py`
+and `tests/test_proposals.py`, a walk-through in `tests/browser_dash.py`.
+
+- *Where the door is.* For a business account the dashboard stands in the door's place (`#dash`,
+  inside `#intro`, shown by the class `prodash` on the page). A visitor and a home account keep the
+  door. A browser whose account was a business account last time gets the class before anything is
+  drawn (`hqPro` on the device), so the door does not flash by; the dashboard is filled in when the
+  account is read (`Acct.arrived`).
+- *Needs you*, on top, most pressing first: the business's details if a proposal cannot go out
+  without them; each proposal that waits (the price ran out, the customer opened it, the price runs
+  out within three days, it sits unopened for three days); each room with no price yet.
+- *A few numbers:* what is out with customers, how many of those were opened, and what was won in
+  the last 30 days.
+- *Proposals:* the same card as in My projects, sorted Open, Won, Lost, All.
+- *Won or lost* (`POST /api/account/proposals/<token>/outcome`, `proposals.outcome`): the business's
+  own mark, with Undo. The customer is told nothing and their page does not change.
+- *Projects:* each with its rooms, what it comes to when every room has a price, and one tap to open.
+  A kept room opens with no access code: none is needed until an AI is asked.
+- *New estimate, My rates, My business* are one tap each. New estimate is the door's own photo step.
+- *A room's summary says whether it has a price yet* (`summary.price`: `none`, `open` or `set`), and a
+  business account's summary carries its own price whenever the room has one, not only while the
+  price is on screen. A homeowner's is as before. A room kept before V56 does not say, so it is not
+  listed as needing a price.
+- *Nothing on the dashboard asks an AI for anything,* and the engine is not touched: the lock holds.
+  A page from before V56 that a browser still holds keeps the door and the V55 proposal card.
+  Checked on PostgreSQL 16 with a database made by the V55 code.
+
 **A proposal to the pro's own customer (V55).** The second pass of the pro side: a link a business
 sends its customer, with the room before and after, the scope of work and the price.
 `ai_beta/proposals.py` (new) and `proposal.html` (new, the page the customer opens), with the form in

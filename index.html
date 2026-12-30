@@ -318,6 +318,62 @@ button.priceline.own:focus-visible{outline:2px solid var(--ink);outline-offset:2
 #propPop .chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 #propPop .priceline.total{margin-top:6px}
 #propLink{font-size:14px!important}
+/* ---- the dashboard (V56): a business account's first screen, in the door's place. The door's own things step aside;
+   a message about a photo that could not be read still shows. */
+#dash{display:none}
+html.prodash #dash{display:block}
+html.prodash #intro{max-width:none}
+html.prodash #intro>:not(#dash):not(#doorMsg){display:none}
+.dashhead{display:flex;flex-direction:column;gap:16px;padding-top:18px}
+#intro .dashhead h1{margin-top:2px;overflow-wrap:anywhere}
+.dashacts{display:flex;flex-direction:column;gap:10px}
+#intro #dash .btn{margin-top:0}
+#intro #dash .btn.text{margin-top:8px}
+.dashacts .chips{margin-top:0}
+.dashgrid{display:flex;flex-direction:column}
+.dashmain,.dashside{display:contents}      /* on a phone the four parts are one column, in the order of use: what needs you, the numbers, proposals, projects */
+#dashNeeds{order:1}#dashNums{order:2}#dashPropsBox{order:3}#dashProjsBox{order:4}
+#dash .needs{padding:2px 18px}
+.need{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}
+.need:last-child{border-bottom:0}
+.need strong{display:block;font-size:15.5px;line-height:1.3;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+.need small{display:block;margin-top:2px;font-size:13.5px;line-height:1.35;color:var(--muted)}
+.need .chips{margin-top:0}
+.need a.chip{display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)}
+.dnums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:22px}
+.dnum{min-width:0;padding:14px 12px 12px;border-radius:20px;background:#fff;box-shadow:var(--lift);text-align:center}
+.dnum span{display:block;font-size:12.5px;font-weight:500;color:var(--quiet)}
+.dnum b{display:block;margin-top:4px;font-size:22px;line-height:1.1;font-weight:600;letter-spacing:-.04em;font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+.dnum small{display:block;margin-top:4px;font-size:12px;line-height:1.3;color:var(--quiet)}
+.dashrow{display:flex;align-items:flex-end;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.dashrow h2{margin-bottom:0}
+.dashrow .chips{margin-top:0;gap:6px}
+#dashTabs .chip{min-height:36px;padding:4px 12px;font-size:13.5px}
+#dashTabs .chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+#dashProps{margin-top:12px}
+#dashProps:empty{display:none}
+#dash .dprojs{padding:4px 12px}
+.dproj{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;padding:10px 6px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;font:inherit;color:inherit}
+.dproj:last-child{border-bottom:0}
+button.dproj{cursor:pointer}
+.dproj .pic{flex:none;width:64px;height:48px;border-radius:10px;object-fit:cover;background:var(--line)}
+.dproj .txt{flex:1;min-width:0}
+.dproj strong{display:block;font-size:15px;line-height:1.3;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dproj small{display:block;margin-top:2px;font-size:13px;line-height:1.35;color:var(--muted)}
+.dproj i{flex:none;font-style:normal;font-size:18px;color:var(--quiet)}
+@media(min-width:900px){
+  .dashhead{flex-direction:row;align-items:flex-end;justify-content:space-between;gap:24px}
+  .dashacts{flex:none;flex-direction:row-reverse;align-items:center;gap:14px}
+  #intro #dash .dashacts .btn{width:auto;min-width:210px}
+  .dashgrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 32px;align-items:start}
+  .dashmain,.dashside{display:block;min-width:0}
+  .dnums{margin-top:26px}
+}
+/* won or lost, on a proposal's card: the business's own note */
+.reqmark{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted)}
+.reqmark span{margin-right:auto}
+.reqmark .chip{min-height:36px}
+.req.lost{opacity:.74}
 /* a proposal in My projects: when it was opened, and the ways to it */
 .req .reqacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .req .reqacts .reqgo{margin-top:0}
@@ -567,8 +623,9 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </style>
 </head>
 <body>
+<script>try { if (localStorage.getItem('hqAccount') && localStorage.getItem('hqPro') === '1') document.documentElement.classList.add('prodash'); } catch (e) { /* private browsing: the door shows until the account is known */ }</script>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V55</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V56</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -598,6 +655,43 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
     <button class="btn text" type="button" id="sampleBtn" hidden>or play with a sample room</button>
     <p class="msg" id="doorMsg" role="alert" hidden></p>
     <ul class="promise"><li>Free to try</li><li>No sign-up</li><li>Nobody calls you until you say so</li></ul>
+    <!-- a business account's first screen (V56, pro.js): what needs it, a few numbers, its proposals and its projects -->
+    <div id="dash">
+      <div class="dashhead">
+        <div><p class="eyebrow">Dashboard</p><h1 id="dashName">Opening your dashboard</h1></div>
+        <div class="dashacts" id="dashActs" hidden>
+          <button type="button" class="btn" id="dashNew">New estimate</button>
+          <span class="chips"><button type="button" class="chip" id="dashRates">My rates</button><button type="button" class="chip" id="dashBiz">My business</button></span>
+        </div>
+      </div>
+      <div class="dashgrid" id="dashBody" hidden>
+        <div class="dashmain">
+          <section id="dashNeeds" aria-labelledby="needTitle">
+            <h2 id="needTitle">Needs you</h2>
+            <div class="card needs" id="needList"></div>
+            <p class="fine" id="needNone" hidden>Nothing needs you right now.</p>
+            <p class="fine" id="needMore" hidden></p>
+          </section>
+          <section id="dashPropsBox" aria-labelledby="dashPropsTitle">
+            <div class="dashrow"><h2 id="dashPropsTitle">Proposals</h2>
+              <span class="chips" id="dashTabs" role="group" aria-label="Which proposals to show"><button type="button" class="chip" data-tab="open">Open</button><button type="button" class="chip" data-tab="won">Won</button><button type="button" class="chip" data-tab="lost">Lost</button><button type="button" class="chip" data-tab="all">All</button></span>
+            </div>
+            <div class="reqs" id="dashProps"></div>
+            <p class="fine" id="dashNoProps" hidden></p>
+            <button type="button" class="btn text small" id="dashAllProps" hidden></button>
+          </section>
+        </div>
+        <div class="dashside">
+          <div class="dnums" id="dashNums" role="group" aria-label="Your numbers"></div>
+          <section id="dashProjsBox" aria-labelledby="dashProjsTitle">
+            <h2 id="dashProjsTitle">Projects</h2>
+            <div class="card dprojs" id="dashProjs"></div>
+            <p class="fine" id="dashNoProjs" hidden>No projects yet. Tap New estimate to start with a photo of the room.</p>
+            <button type="button" class="btn text small" id="dashAllProjs" hidden>All projects</button>
+          </section>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- the photo they picked: the code while this is a private preview, their yes to the photo being processed, and go -->
@@ -750,7 +844,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V55</p>
+          <p class="fine">Private preview · V56</p>
         </details>
       </div>
       </div>
@@ -1368,6 +1462,7 @@ function door(at) {
   heroPlay(at === 'door');
   if (!room) { $('viewerCard').hidden = true; $('tabBar').hidden = true; S.run++; }      // anything still running in the background is for the old photo
   if (roomsHook) roomsHook();
+  if (proHook && proHook.door) proHook.door(at);      // a business account's dashboard stands where the door does (V56)
 }
 function showSetup(on) { if (on) { S.photo = ''; S.sample = null; $('thumb').hidden = true; } door(on ? 'door' : 'room'); }
 // Back, on the photo. From the price it returns to the room. From the room it leaves for a new photo, and it asks
@@ -3273,7 +3368,7 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=55"></script>
-<script src="pro.js?v=55"></script>
+<script src="account.js?v=56"></script>
+<script src="pro.js?v=56"></script>
 </body>
 </html>

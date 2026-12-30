@@ -14,7 +14,7 @@
 const Acct = (() => {
   if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };      // a page from before V46 that a browser still holds: accounts wait for its next load
   const KEY = 'hqAccount', MAX_ROOMS = 10, MAX_PROJECTS = 60, NAMES = ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Dining room', 'Hallway', 'Office', 'Basement'];
-  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], requests = [], proposals = [], hasLogo = false, logoShown = '', after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
+  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], requests = [], proposals = [], hasLogo = false, logoShown = '', arrived = false, after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
   // saved: the room that is open, when it is kept: its project, its room there, the room it is (S.raw), the parts the
   //        server holds, and what it looked like when it was last kept (see mark).
   // local: the room that is open, when it is not kept yet: its name, and the project it will join (0: a new one).
@@ -127,25 +127,42 @@ const Acct = (() => {
   // ---- a proposal a business sent its own customer (V55): who it is for, what it came to, whether the link was
   //      opened, and the ways to it. Withdrawn, its link says so and its pictures are gone from the server.
   const linkOf = (q) => new URL('proposal.html#' + q.token, location.href).href;
+  const MARKS = !!$('dash');      // won or lost, and the dashboard that counts them (V56; a page from before it shows the card as it was)
+  const tell = (text) => { if ($('acctPop').hidden) flash(text, 7000); else note('mineMsg', text); };      // a card is also on the dashboard, where My projects' own line is out of sight
+  const redraw = () => { if (!$('acctPop').hidden && !$('acctMine').hidden) list(); if (typeof proHook !== 'undefined' && proHook && proHook.dash) proHook.dash(); };
+  async function markProposal(token, how, btn) {      // how it ended, as the business says: 'won', 'lost', or null to take the mark back
+    const q = proposals.find((x) => x.token === token); if (!q) return;
+    if (btn) btn.disabled = true;
+    try { Object.assign(q, (await api('/proposals/' + token + '/outcome', { outcome: how })).proposal); redraw(); }
+    catch (e) { if (btn) btn.disabled = false; tell(e.message); }
+  }
   function proposalCard(q) {
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-    const gone = q.state === 'withdrawn', card = el('div', 'req prop' + (gone ? ' gone' : '')), head = el('div', 'reqhead'), line = el('div', 'reqline'), text = el('span');
+    const gone = q.state === 'withdrawn', done = MARKS && (q.outcome === 'won' || q.outcome === 'lost'), seen = !q.opens ? 'never opened' : q.opens === 1 ? 'opened once' : 'opened ' + q.opens + ' times';
+    const card = el('div', 'req prop' + (gone ? ' gone' : '') + (done ? ' ' + q.outcome : '')), head = el('div', 'reqhead'), line = el('div', 'reqline'), text = el('span');
     card.dataset.token = q.token;
     head.append(el('strong', '', 'Proposal for ' + q.customer));
     head.append(el('small', '', ['Made ' + day(q.made), q.rooms.join(', '), gone ? '' : q.good ? 'Price good until ' + day(q.good_until) : 'Price was good until ' + day(q.good_until)].filter(Boolean).join(' · ')));
-    text.append(el('em', '', gone ? 'Withdrawn' : !q.opens ? 'Not opened yet' : q.opens === 1 ? 'Opened once' : 'Opened ' + q.opens + ' times'));
-    text.append(el('small', '', gone ? 'Its link says it was withdrawn.' : !q.opens ? 'Send your customer the link.' : q.opens === 1 ? 'On ' + day(q.opened) : 'First on ' + day(q.opened) + ', last on ' + day(q.last_open)));
+    text.append(el('em', '', gone ? 'Withdrawn' : done ? (q.outcome === 'won' ? 'Won' : 'Lost') : !q.opens ? 'Not opened yet' : q.opens === 1 ? 'Opened once' : 'Opened ' + q.opens + ' times'));
+    text.append(el('small', '', gone ? 'Its link says it was withdrawn.' + (done ? ' Marked ' + q.outcome + ' on ' + day(q.decided) + '.' : '') : done ? 'Marked on ' + day(q.decided) + ', ' + seen
+      : !q.opens ? 'Send your customer the link.' : q.opens === 1 ? 'On ' + day(q.opened) : 'First on ' + day(q.opened) + ', last on ' + day(q.last_open)));
     line.append(text, el('b', '', money(q.total))); card.append(head, line);
     if (gone) return card;
     const acts = el('div', 'reqacts'), go = el('a', 'chip main reqgo', 'Open it'), copy = el('button', 'chip', 'Copy the link'), back = el('button', 'chip', 'Withdraw');
     go.href = linkOf(q); go.target = '_blank'; go.rel = 'noopener'; copy.type = back.type = 'button';
-    copy.onclick = async () => { try { await navigator.clipboard.writeText(linkOf(q)); flash('The link is copied.'); } catch (e) { note('mineMsg', linkOf(q)); } };
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(linkOf(q)); flash('The link is copied.'); } catch (e) { tell(linkOf(q)); } };
     back.onclick = async () => {
       if (armed !== q.token) { armed = q.token; back.textContent = 'Tap again to withdraw it'; setTimeout(() => { if (armed === q.token) { armed = 0; back.textContent = 'Withdraw'; } }, 4000); return; }
       armed = 0;
-      try { Object.assign(q, (await api('/proposals/' + q.token + '/withdraw')).proposal); list(); } catch (e) { note('mineMsg', e.message); }
+      try { Object.assign(q, (await api('/proposals/' + q.token + '/withdraw')).proposal); redraw(); } catch (e) { tell(e.message); }
     };
     acts.append(go, copy, back); card.append(acts);
+    if (MARKS) {      // how it ended: the business's own note. The customer's page does not change.
+      const row = el('div', 'reqmark'), chip = (label, how) => { const b = el('button', 'chip', label); b.type = 'button'; b.onclick = () => markProposal(q.token, how, b); row.append(b); };
+      row.append(el('span', '', done ? (q.outcome === 'won' ? 'You got this job.' : 'This one went elsewhere.') : 'Did you get the job?'));
+      if (done) chip('Undo', null); else { chip('Won', 'won'); chip('Lost', 'lost'); }
+      card.append(row);
+    }
     return card;
   }
   function list() {
@@ -226,7 +243,13 @@ const Acct = (() => {
     note('acctMsg', ''); $('acctWhy').textContent = asked ? asked.why : 'Keep your rooms and come back to them on any phone or computer.'; $('acctPop').hidden = false; document.documentElement.classList.add('popping'); $('acctBox').scrollTop = 0; $('acctBox').focus({ preventScroll: true });
     state(user ? 'mine' : 'in');
     if (!user) showGoogle();
-    else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo; render(); }).catch(() => {});
+    else refresh().catch(() => {});
+  }
+  // What the account holds, read again from the server.
+  async function refresh(quiet) {
+    const d = await api('/me', null, 'GET');
+    user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo;
+    if (!quiet) render();
   }
   function close() {
     if ($('acctPop').hidden) return;
@@ -567,8 +590,11 @@ const Acct = (() => {
     const full = document.createElement('canvas'), small = document.createElement('canvas');
     full.width = S.pic.w; full.height = S.pic.h; draw(full.getContext('2d'), false);
     small.width = 480; small.height = Math.round(480 * S.pic.h / S.pic.w); small.getContext('2d').drawImage(full, 0, 0, small.width, small.height);
-    const words = tags().map((g) => g.text).join(' · ').slice(0, 200), p = S.step === 'price' ? priced() : null, r = p && p.total[1] ? own(p) : null;      // (a business account: its own price, one number)
-    return { thumb: small.toDataURL('image/jpeg', 0.8), summary: Object.assign({ rooms: 1 }, words ? { colors: words } : {}, r ? { range: [Math.round(r[0]), Math.round(r[1])], trade: tradeOf(p) } : {}) };
+    const words = tags().map((g) => g.text).join(' · ').slice(0, 200), p = priced(), any = !!(p.paint || p.floor) && p.total[1] > 0, left = any ? asking().filter((a) => !S.ans[a]).length : 0;
+    // The price goes in the list once it has been seen: a homeowner's while it is on the screen, as before; a business
+    // account's own (one number) whenever the room has one, so its dashboard can add its projects up (V56).
+    const r = any && (S.step === 'price' || (pro() && !left)) ? own(p) : null;
+    return { thumb: small.toDataURL('image/jpeg', 0.8), summary: Object.assign({ rooms: 1, price: !any ? 'none' : left ? 'open' : 'set' }, words ? { colors: words } : {}, r ? { range: [Math.round(r[0]), Math.round(r[1])], trade: tradeOf(p) } : {}) };
   }
   // Keep the room that is open: again in its own place; or as one more room of the project it is joining; or as the
   // first room of a new project. Answers { again, whole, why }: whole, when the room itself is kept and can be opened
@@ -907,10 +933,12 @@ const Acct = (() => {
 
   // ---- on arrival: is sign-in connected, and is this browser already signed in?
   (async () => {
-    try { cfg = await api('/config', null, 'GET'); } catch (e) { return; }
+    try { cfg = await api('/config', null, 'GET'); } catch (e) { arrived = true; if (typeof proHook !== 'undefined' && proHook) proHook.account(); return; }
     await allowance();
+    const known = cfg.ready && !!token();      // (arrived: this check is done, so what is on screen is what the account is. A business account's dashboard waits for it, V56)
+    if (!known) arrived = true;
     render();
-    if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo; } catch (e) { /* not signed in any more */ } render(); }
+    if (known) { try { await refresh(true); } catch (e) { /* not signed in any more */ } arrived = true; render(); }
   })();
 
   // ---- a proposal (V55, pro.js). The room that is open is kept first: the proposal's pictures are the ones the account
@@ -944,6 +972,11 @@ const Acct = (() => {
       return row;
     });
   }
+  // A room of a project, opened from the dashboard (the first one that can be opened, when none is named).
+  function openProject(pid, rid) {
+    const p = proj(pid), r = p && (rid ? p.rooms.find((x) => x.id === rid) : p.rooms.find((x) => x.whole));
+    return p && r && r.whole ? enter(p, r, 'dash') : Promise.resolve(false);
+  }
   async function sendProposal(body) {
     const d = await api('/projects/' + saved.id + '/proposal', body);
     proposals.unshift(d.proposal); return d.proposal;
@@ -964,6 +997,6 @@ const Acct = (() => {
 
   // Change what the account is: its kind (home or pro), or a business account's rates.
   async function update(patch) { user = (await api('/me', patch)).user; render(); return user; }
-  return { open, close, save, update, withGoogle, allowance, kept, leave: leaveNow, rooms, proposalRooms, sendProposal, logoUrl, setLogo, get logo() { return hasLogo; }, get proposals() { return proposals; }, get every() { return every; }, set every(ms) { every = ms; },
+  return { open, close, save, update, withGoogle, allowance, kept, leave: leaveNow, rooms, proposalRooms, sendProposal, logoUrl, setLogo, refresh, openProject, proposalCard, markProposal, proposalLink: linkOf, get arrived() { return arrived; }, get logo() { return hasLogo; }, get proposals() { return proposals; }, get every() { return every; }, set every(ms) { every = ms; },
            get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get requests() { return requests; }, get ready() { return cfg.ready; } };
 })();
