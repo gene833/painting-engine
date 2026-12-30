@@ -110,7 +110,7 @@ def test_sign_in_by_emailed_code(c):
     assert c.post("/api/account/code/check", json={"email": "fay@example.com", "code": "12"}).status_code == 422
     r = c.post("/api/account/code/check", json={"email": "fay@example.com", "code": code[:3] + " " + code[3:], "kind": "home", "name": "Fay"})
     d = r.get_json()
-    assert r.status_code == 201 and d["new"] is True and d["user"] == {"email": "fay@example.com", "name": "Fay", "kind": "home", "since": d["user"]["since"]}
+    assert r.status_code == 201 and d["new"] is True and d["user"] == {"email": "fay@example.com", "name": "Fay", "kind": "home", "since": d["user"]["since"], "rates": None}
     assert c.get("/api/account/me", headers={"X-Account": d["session"]}).status_code == 200
     assert c.post("/api/account/code/check", json={"email": "fay@example.com", "code": code}).status_code == 401       # a code works once
     # Google later, same address: the same account
@@ -167,7 +167,7 @@ def test_projects_are_kept_changed_and_deleted_and_only_by_their_owner(c):
 
 def test_the_name_and_kind_can_be_changed_and_the_account_deleted_with_all_it_kept(c):
     dana, _ = google(c, "dana@example.com"); eve, _ = google(c, "eve@example.com")
-    assert c.post("/api/account/me", json={"name": "  Dana   R. ", "kind": "pro"}, headers=dana).get_json()["user"] == {"email": "dana@example.com", "name": "Dana R.", "kind": "pro", "since": c.get("/api/account/me", headers=dana).get_json()["user"]["since"]}
+    assert c.post("/api/account/me", json={"name": "  Dana   R. ", "kind": "pro"}, headers=dana).get_json()["user"] == {"email": "dana@example.com", "name": "Dana R.", "kind": "pro", "since": c.get("/api/account/me", headers=dana).get_json()["user"]["since"], "rates": None}
     assert c.post("/api/account/me", json={"kind": "owner"}, headers=dana).status_code == 422
     c.post("/api/account/projects", json={"name": "Home"}, headers=dana); c.post("/api/account/projects", json={"name": "Eve's place"}, headers=eve)
     assert c.post("/api/account/delete", json={}, headers=dana).status_code == 422 and c.post("/api/account/delete", json={"confirm": "eve@example.com"}, headers=dana).status_code == 422
