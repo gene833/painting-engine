@@ -127,7 +127,8 @@ ADDED = (("painters", "place_id", "VARCHAR(200)"), ("picks", "place_id", "VARCHA
          ("jobs", "project_id", "INTEGER"), ("jobs", "user_id", "INTEGER"),      # V51: a request for a whole project
          ("picks", "mailed", "INTEGER"),                                          # V53: how many notices of this pro's replies went to the customer
          ("users", "rates", "JSON"),                                              # V54: a business account's own rates (accounts.py)
-         ("users", "business", "JSON"))                                           # V55: what the business is called on its proposals (proposals.py)
+         ("users", "business", "JSON"),                                           # V55: what the business is called on its proposals (proposals.py)
+         ("proposals", "outcome", "JSON"))                                        # V56: a proposal marked won or lost by its business (proposals.py)
 
 _engine = None
 _engine_url = None

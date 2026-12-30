@@ -217,6 +217,8 @@ def clean_summary(value):
     rooms = d.get("rooms")
     if isinstance(rooms, int) and not isinstance(rooms, bool) and 0 < rooms < 100:
         out["rooms"] = rooms
+    if d.get("price") in ("none", "open", "set"):      # V56: nothing picked yet; picked, with questions left; priced
+        out["price"] = d["price"]
     return out
 
 

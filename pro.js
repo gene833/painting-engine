@@ -12,6 +12,8 @@
 //   - The price: a line for each thing, an amount for each. A line's amount can be typed over, a line added (a repair
 //     at the pro's rate, or anything in their own words), the total typed over, and the room's sizes corrected.
 //     What was changed by hand is kept with the room, in S.pro, as its answers are in S.ans.
+//   - The dashboard (V56): a business account's first screen, where the door is for everyone else: what needs the
+//     business, a few numbers, its proposals (each can be marked won or lost) and its projects.
 //   - A proposal (V55): from the price screen, a link the business sends its own customer, with each room's before
 //     and after, the scope of work and the price (proposal.html). The scope is written here from the look and the
 //     answers and can be reworded; a line goes out with how much of the thing there is, never the rate.
@@ -445,6 +447,109 @@
     if (!on()) hide();
     if (S.pic && S.step === 'ask') renderAsk();      // the questions and the price on screen are the ones for this kind of account
     if (S.pic && S.step !== 'design') renderPrice();
+    dash();
+  }
+
+  // ---------------------------------------------------------------- the dashboard (V56): a business account's first screen
+  // It stands where the door does. Everything on it is what the account already holds: its proposals, its projects and
+  // what each room's summary says. Nothing here asks an AI for anything.
+  const DASH = !!$('dash'), DAY = 864e5, FEW = 5;      // (a page from before V56 has no dashboard: the door stays)
+  let tab = 'open', every = false, was = null, fresh = Date.now();
+  let hinted = DASH && HTML.classList.contains('prodash');      // this browser's account was a business account last time: its dashboard is shown at once, and filled in when the account is read
+  const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const short = (n) => (n >= 100000 ? '$' + Math.round(n / 1000).toLocaleString('en-US') + 'k' : money(n));      // a tile is narrow on a phone
+  const sum = (list) => list.reduce((n, q) => n + q.total, 0);
+  const waitingOnes = () => Acct.proposals.filter((q) => q.state === 'sent' && !q.outcome);      // out with a customer, and not marked won or lost
+  async function copyLink(q) { try { await navigator.clipboard.writeText(Acct.proposalLink(q)); flash('The link is copied.'); } catch (e) { flash(Acct.proposalLink(q), 9000); } }
+
+  // What needs the business, most pressing first: its details if a proposal cannot go out without them; each proposal
+  // that waits on it (the price ran out, the customer opened it, the price runs out soon, it sits unopened); each room
+  // that has no price yet.
+  function needs() {
+    const out = [], now = Date.now(), act = (text, fn, main) => ({ text, fn, main });
+    if (!ready()) out.push({ strong: 'Add your business details', small: 'Your name and a phone or email go at the top of every proposal.', acts: [act('My business', () => openBusiness(), true)] });
+    for (const q of waitingOnes()) {
+      const left = Math.ceil((new Date(q.good_until).getTime() - now) / DAY), age = now - new Date(q.made).getTime();
+      const won = act('Won', (b) => Acct.markProposal(q.token, 'won', b)), lost = act('Lost', (b) => Acct.markProposal(q.token, 'lost', b)), see = { text: 'Open it', href: Acct.proposalLink(q) }, copy = act('Copy the link', () => copyLink(q));
+      const soon = q.good && left <= 3 ? ' The price is good until ' + day(q.good_until) + '.' : '';
+      if (!q.good) out.push({ strong: 'The price for ' + q.customer + ' ran out', small: 'It was good until ' + day(q.good_until) + '. Did you get the job?', acts: [won, lost, see] });
+      else if (q.opens) out.push({ strong: q.customer + ' opened your proposal', small: (q.opens === 1 ? 'Once, on ' + day(q.opened) : q.opens + ' times, last on ' + day(q.last_open)) + '.' + (soon || ' A good time to follow up.'), acts: [won, lost, see] });
+      else if (soon) out.push({ strong: 'The price for ' + q.customer + ' runs out soon', small: 'Not opened yet.' + soon, acts: [copy, see] });
+      else if (age >= 3 * DAY) out.push({ strong: q.customer + ' has not opened your proposal', small: 'Made on ' + day(q.made) + '. Send the link again?', acts: [copy, see] });
+    }
+    for (const p of Acct.projects) for (const r of p.rooms) {
+      const how = r.whole && r.summary ? r.summary.price : '';      // (a room kept before V56 does not say: it is not listed)
+      if (how !== 'none' && how !== 'open') continue;
+      const many = p.rooms.length > 1;
+      out.push({ strong: (many ? r.name : p.name) + ' has no price yet', small: (many ? 'In ' + p.name + '. ' : '') + (how === 'none' ? 'No color or floor is picked.' : 'A few questions are left before its price.'), acts: [act('Open', () => Acct.openProject(p.id, r.id), true)] });
+    }
+    return out;
+  }
+  function needRow(n) {
+    const row = el('div', 'need'), text = el('div'), acts = el('div', 'chips');
+    text.append(el('strong', '', n.strong), el('small', '', n.small));
+    for (const a of n.acts) {
+      const b = el(a.href ? 'a' : 'button', 'chip' + (a.main ? ' main' : ''), a.text);
+      if (a.href) { b.href = a.href; b.target = '_blank'; b.rel = 'noopener'; } else { b.type = 'button'; b.onclick = () => a.fn(b); }
+      acts.append(b);
+    }
+    row.append(text, acts); return row;
+  }
+  // A project in a line: its picture, its name, its rooms, what it comes to when every room has a price, and when it was kept.
+  function projRow(p) {
+    const first = p.rooms.find((r) => r.whole), n = p.rooms.length, row = el(first ? 'button' : 'div', 'dproj'), pic = el(p.thumb ? 'img' : 'span', 'pic'), text = el('span', 'txt');
+    if (p.thumb) { pic.src = p.thumb; pic.alt = ''; }
+    const priced = p.rooms.filter((r) => r.summary && Array.isArray(r.summary.range)), lo = priced.reduce((t, r) => t + r.summary.range[0], 0), hi = priced.reduce((t, r) => t + r.summary.range[1], 0);
+    const price = !n || priced.length < n ? (n > 1 && priced.length ? priced.length + ' of ' + n + ' priced' : '') : lo !== hi ? money(lo) + ' to ' + money(hi) : money(n > 1 ? Math.max(lo, rates().minimum) : lo);
+    const sent = Acct.proposals.filter((q) => q.project === p.id && q.state !== 'withdrawn').length;
+    text.append(el('strong', '', p.name), el('small', '', [n > 1 ? n + ' rooms' : '', price, sent ? each(sent, 'proposal', 'proposals') : '', first ? 'Saved ' + day(p.updated) : 'Picture only'].filter(Boolean).join(' · ')));
+    row.append(pic, text);
+    if (first) { row.type = 'button'; row.setAttribute('aria-label', 'Open ' + p.name); row.append(el('i', '', '›')); row.onclick = () => Acct.openProject(p.id); }
+    return row;
+  }
+  function dash() {
+    if (!DASH) return;
+    const there = typeof Acct === 'object', waiting = hinted && !(there && Acct.arrived), live = on() || waiting;
+    if (there && Acct.arrived) { hinted = false; try { if (on()) localStorage.setItem('hqPro', '1'); else localStorage.removeItem('hqPro'); } catch (e) { /* private browsing: the door shows first next time */ } }
+    HTML.classList.toggle('prodash', live);
+    if (typeof heroPlay === 'function') { if (live) heroPlay(false); else if (was) heroPlay(!$('intro').hidden); }      // the door's moving picture rests while it is out of sight
+    was = live;
+    $('dashActs').hidden = $('dashBody').hidden = !on();
+    if (!on()) { $('dashName').textContent = 'Opening your dashboard'; return; }
+    $('dashName').textContent = business().name || 'Your business';
+    // what needs you
+    const list = needs();
+    $('needList').replaceChildren(...list.slice(0, 6).map(needRow)); $('needList').hidden = !list.length; $('needNone').hidden = !!list.length;
+    $('needMore').hidden = list.length <= 6; $('needMore').textContent = list.length > 6 ? 'And ' + (list.length - 6) + ' more, in Proposals and Projects.' : '';
+    // a few numbers
+    const out = waitingOnes(), seen = out.filter((q) => q.opens).length, won = Acct.proposals.filter((q) => q.outcome === 'won' && q.decided && Date.now() - new Date(q.decided).getTime() < 30 * DAY);
+    $('dashNums').replaceChildren(...[['Out', short(sum(out)), each(out.length, 'proposal', 'proposals')], ['Opened', out.length ? seen + ' of ' + out.length : '0', 'by customers'], ['Won', short(sum(won)), won.length ? each(won.length, 'job', 'jobs') + ' in 30 days' : 'last 30 days']]
+      .map(([label, big, small]) => { const t = el('div', 'dnum'); t.append(el('span', '', label), el('b', '', big), el('small', '', small)); return t; }));
+    // proposals
+    const all = Acct.proposals, sets = { open: out, won: all.filter((q) => q.outcome === 'won'), lost: all.filter((q) => q.outcome === 'lost'), all }, shown = sets[tab];
+    for (const b of $('dashTabs').children) { const n = sets[b.dataset.tab].length; b.setAttribute('aria-pressed', String(b.dataset.tab === tab)); b.textContent = { open: 'Open', won: 'Won', lost: 'Lost', all: 'All' }[b.dataset.tab] + (n ? ' ' + n : ''); }
+    $('dashTabs').hidden = !all.length;      // nothing to sort yet
+    $('dashProps').replaceChildren(...(every ? shown : shown.slice(0, FEW)).map((q) => Acct.proposalCard(q)));
+    $('dashNoProps').hidden = !!shown.length;
+    $('dashNoProps').textContent = !all.length ? 'No proposals yet. Price a room, then tap Send a proposal.' : { open: 'No proposal is waiting on a customer.', won: 'None marked won yet.', lost: 'None marked lost.', all: '' }[tab];
+    $('dashAllProps').hidden = every || shown.length <= FEW; $('dashAllProps').textContent = 'Show all ' + shown.length;
+    // projects
+    const projs = Acct.projects;
+    $('dashProjs').replaceChildren(...projs.slice(0, FEW).map(projRow)); $('dashProjs').hidden = !projs.length; $('dashNoProjs').hidden = !!projs.length;
+    $('dashAllProjs').hidden = !projs.length; $('dashAllProjs').textContent = projs.length > FEW ? 'All ' + projs.length + ' projects' : 'Manage projects';
+  }
+  // What the account holds is read again when the dashboard comes back into view, so an opening shows without a reload.
+  function renew() { if (!DASH || !on() || $('intro').hidden || Date.now() - fresh < 30000) return; fresh = Date.now(); Acct.refresh().catch(() => {}); }
+  if (DASH) {
+    $('dashNew').onclick = () => $('library').click();      // as the door's own button: on a phone this offers the camera or the photo library
+    $('dashRates').onclick = () => openRates();
+    $('dashBiz').onclick = () => openBusiness();
+    $('dashTabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; every = false; dash(); } };
+    $('dashAllProps').onclick = () => { every = true; dash(); };
+    $('dashAllProjs').onclick = () => Acct.open();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) renew(); });
+    setTimeout(() => { if (hinted) { hinted = false; dash(); } }, 12000);      // the account could not be read: the door, not a dashboard that never fills
   }
 
   // ---------------------------------------------------------------- the questions, in a pro's words. The answers mean what the homeowner's mean.
@@ -462,6 +567,8 @@
     sheet,                                         // and how a proposal lists it: its scope and its lines (V55)
     least: () => rates().minimum,
     close: hide,                                   // Escape
+    dash,                                          // the dashboard, drawn again when a proposal changes (V56)
+    door: (at) => { dash(); if (at === 'door') renew(); },      // the page says what is on screen before the room
   };
   account();
 })();

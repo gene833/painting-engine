@@ -55,6 +55,7 @@ proposals = sa.Table(
     sa.Column("opened_at", sa.DateTime),
     sa.Column("last_open", sa.DateTime),
     sa.Column("opens", sa.Integer, nullable=False, default=0),
+    sa.Column("outcome", sa.JSON),                           # V56: how it ended, as the business marked it: {"is": "won" or "lost", "at": when}
 )
 proposal_photos = sa.Table(
     "proposal_photos", M.md,
@@ -148,7 +149,8 @@ def mine_view(p):
     """A proposal as its own business sees it in the list: who it is for, what it came to, and whether it was opened."""
     return {"token": p.token, "project": p.project_id, "customer": p.customer, "total": p.total, "rooms": [r["name"] for r in p.body["rooms"]], "state": state_of(p),
             "made": M.stamp(p.created_at), "good_until": M.stamp(p.good_until), "good": good(p), "opened": M.stamp(p.opened_at) if p.opened_at else None,
-            "last_open": M.stamp(p.last_open) if p.last_open else None, "opens": p.opens or 0}
+            "last_open": M.stamp(p.last_open) if p.last_open else None, "opens": p.opens or 0,
+            "outcome": (p.outcome or {}).get("is"), "decided": (p.outcome or {}).get("at")}
 
 
 def list_proposals(conn, u):
@@ -279,6 +281,27 @@ def withdraw(token):
         if not p.withdrawn_at:
             conn.execute(proposals.update().where(proposals.c.id == p.id).values(withdrawn_at=M.now(), logo=None))
             conn.execute(proposal_photos.delete().where(proposal_photos.c.proposal_id == p.id))
+        return jsonify(proposal=mine_view(load(conn, token)))
+
+
+@bp.post("/api/account/proposals/<token>/outcome")
+@AC.guarded
+def outcome(token):
+    """How a proposal ended, as its business marks it: won, lost, or not marked (to take a mark back). It is the
+    business's own note: the customer's page does not change, and the customer is told nothing."""
+    with M.engine().begin() as conn:
+        u = AC.signed_in(conn)
+        p = load(conn, token)
+        if p.user_id != u.id:
+            raise Refused("That link is not valid", 404)
+        how = (request.get_json(silent=True) or {}).get("outcome")
+        if how not in ("won", "lost", None):
+            raise Refused("A proposal is marked won or lost")
+        if p.withdrawn_at:
+            raise Refused("A proposal that was withdrawn cannot be marked", 409)
+        was = p.outcome or {}
+        if how != was.get("is"):
+            conn.execute(proposals.update().where(proposals.c.id == p.id).values(outcome={"is": how, "at": M.stamp(M.now())} if how else None))
         return jsonify(proposal=mine_view(load(conn, token)))
 
 
