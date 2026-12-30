@@ -304,6 +304,24 @@ button.priceline.own b::after{content:"›";margin-left:8px;color:var(--quiet);f
 button.priceline.own:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
 .priceline .byhand{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:#EFEEEA;color:var(--muted);font-size:11.5px;font-weight:500;vertical-align:1px}
 #proTools{margin-top:12px}
+/* its profile and a proposal to send (V55) */
+#bizPop .box,#propPop .box{max-width:560px}
+#bizPop .btn,#propPop .btn{margin-top:16px}
+.logorow{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-weight:400;color:var(--muted)}
+.logorow img{max-width:160px;max-height:64px;border-radius:8px;background:#fff;box-shadow:var(--ring)}
+.logorow label.chip{cursor:pointer}
+#propRooms{margin-bottom:14px}
+#propRooms h4{display:flex;justify-content:space-between;gap:12px;margin:16px 0 6px;font-size:15px;font-weight:600;letter-spacing:-.01em}
+#propRooms h4 b{font-weight:600;font-variant-numeric:lining-nums tabular-nums}
+#propRooms textarea{width:100%;min-height:120px;padding:12px 16px;border-radius:14px;border:0;box-shadow:inset 0 0 0 1px var(--edge);background:#fff;font-size:15px;line-height:1.45;resize:vertical}
+#propPop .field>.chips{margin-top:2px;font-weight:400}
+#propPop .chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+#propPop .priceline.total{margin-top:6px}
+#propLink{font-size:14px!important}
+/* a proposal in My projects: when it was opened, and the ways to it */
+.req .reqacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.req .reqacts .reqgo{margin-top:0}
+.req.gone{opacity:.62}
 /* its rates: a name, a box for the dollars, and what the amount is for */
 #ratesPop .box{max-width:560px}
 #ratesList h4{margin:20px 0 4px;font-size:15px;font-weight:600;letter-spacing:-.01em}
@@ -550,7 +568,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V54</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V55</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -705,7 +723,8 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
         <p class="fine" id="priceNote"></p>
         <!-- a business account (pro.js): the room's sizes to check, a line to add, and the way to its rates -->
         <div class="chips" id="proTools" hidden><button type="button" class="chip" id="proSize">Room size</button><button type="button" class="chip" id="proAdd">+ Add a line</button><button type="button" class="chip" id="proRates">My rates</button></div>
-        <p class="fine" id="proNext" hidden>Sending this to your customer as a proposal comes next.</p>
+        <button type="button" class="btn" id="proSend" style="margin-top:14px" hidden>Send a proposal</button>
+        <p class="fine" id="proSendNote" style="margin-top:8px" hidden>A link for your customer: the before and after, the scope and your price.</p>
         <!-- a project with more than one room: each room with what it could cost, and the total (account.js) -->
         <div id="projPrice" hidden>
           <h4>The whole project</h4>
@@ -731,7 +750,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V54</p>
+          <p class="fine">Private preview · V55</p>
         </details>
       </div>
       </div>
@@ -822,6 +841,52 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       <div class="opts" id="askList" role="radiogroup" aria-labelledby="askTitle"></div>
     </div>
     <div class="foot"><button class="btn" type="button" id="askGo" disabled>Next</button></div>
+  </div>
+</div>
+
+<!-- a business account (V55, pro.js): what it is called on its proposals, and a proposal to send -->
+<div class="pop" id="bizPop" role="dialog" aria-modal="true" aria-labelledby="bizTitle" hidden>
+  <div class="box" id="bizBox" tabindex="-1">
+    <button type="button" class="x" id="bizClose" aria-label="Close">&times;</button>
+    <form id="bizForm" novalidate>
+      <h3 id="bizTitle">My business</h3>
+      <p class="note" id="bizWhy" style="margin-top:8px">This goes at the top of every proposal you send. Your customer sees it.</p>
+      <label class="field" style="margin-top:14px">Business name<input id="bizName" maxlength="60" autocomplete="organization" placeholder="Cedar Lane Painting"></label>
+      <label class="field">Phone<input id="bizPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(609) 555-0110"></label>
+      <label class="field">Email <small>Phone or email, one is enough.</small><input id="bizEmail" type="email" inputmode="email" maxlength="160" autocomplete="email" placeholder="office@cedarlane.com"></label>
+      <label class="field">Registration or license number <small>Optional</small><input id="bizReg" maxlength="40" autocomplete="off"></label>
+      <div class="field">Logo <small>Optional. A PNG or JPEG.</small>
+        <div class="logorow"><img id="bizLogo" alt="Your logo" hidden><span id="bizNoLogo">No logo yet</span><label class="chip" id="bizPick">Choose a picture<input type="file" id="bizFile" accept="image/png,image/jpeg,image/webp" hidden></label><button type="button" class="chip" id="bizDrop" hidden>Take it off</button></div>
+      </div>
+      <p class="msg" id="bizMsg" role="alert" hidden></p>
+      <button class="btn" type="submit" id="bizSave">Save</button>
+    </form>
+  </div>
+</div>
+<div class="pop" id="propPop" role="dialog" aria-modal="true" aria-labelledby="propTitle" hidden>
+  <div class="box" id="propBox" tabindex="-1">
+    <button type="button" class="x" id="propClose" aria-label="Close">&times;</button>
+    <form id="propForm" novalidate>
+      <h3 id="propTitle">Send a proposal</h3>
+      <p class="note" id="propWhy" style="margin-top:8px"></p>
+      <label class="field" style="margin-top:14px">Your customer’s name<input id="propCustomer" maxlength="60" autocomplete="off" placeholder="Dana Rivera"></label>
+      <div id="propRooms"></div>
+      <p class="fine" id="propLeft" hidden></p>
+      <div class="field">Your customer sees<div class="chips" id="propShow"><button type="button" class="chip" data-show="lines">Each line and its price</button><button type="button" class="chip" data-show="total">Only the total</button></div></div>
+      <div class="field">The price is good for<div class="chips" id="propDays"><button type="button" class="chip" data-days="7">7 days</button><button type="button" class="chip" data-days="14">14 days</button><button type="button" class="chip" data-days="30">30 days</button><button type="button" class="chip" data-days="60">60 days</button><button type="button" class="chip" data-days="90">90 days</button></div></div>
+      <label class="field">A note to your customer <small>Optional</small><textarea id="propNote" maxlength="600" rows="3" placeholder="We can start the week of the 12th."></textarea></label>
+      <div class="priceline total"><div>Your price<small id="propTotalSub"></small></div><b id="propTotal"></b></div>
+      <p class="msg" id="propMsg" role="alert" hidden></p>
+      <button class="btn" type="submit" id="propGo">Make the proposal link</button>
+      <p class="fine" style="margin-top:8px;text-align:center">A proposal, not a contract. The agreement for the work is between you and your customer.</p>
+    </form>
+    <div id="propDone" hidden>
+      <h3 id="propDoneTitle"></h3>
+      <p class="note" style="margin-top:8px">Send this link to your customer. It opens for anyone who has it. My projects shows you when it is opened.</p>
+      <label class="field" style="margin-top:14px">The link<input id="propLink" readonly></label>
+      <button class="btn" type="button" id="propShare">Share the link</button>
+      <div class="row" style="justify-content:center;gap:8px"><button class="btn text small" type="button" id="propCopy">Copy the link</button><a class="btn text small" id="propOpen" target="_blank" rel="noopener">Open it</a></div>
+    </div>
   </div>
 </div>
 
@@ -3208,7 +3273,7 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=54"></script>
-<script src="pro.js?v=54"></script>
+<script src="account.js?v=55"></script>
+<script src="pro.js?v=55"></script>
 </body>
 </html>

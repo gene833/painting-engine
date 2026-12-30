@@ -49,6 +49,7 @@ users = sa.Table(
     sa.Column("name", sa.String(80), nullable=False, default=""),
     sa.Column("kind", sa.String(8), nullable=False, default="home"),          # home or pro
     sa.Column("rates", sa.JSON),                                              # V54: a business account's own rates, as the page keeps them; none until they are set
+    sa.Column("business", sa.JSON),                                           # V55: what the business is called on its proposals: name, phone, email, registration number, and its usual choices
     sa.Column("google_sub", sa.String(64), unique=True),                      # Google's own id for the person, if they ever signed in with Google
     sa.Column("created_at", sa.DateTime, nullable=False),
     sa.Column("seen_at", sa.DateTime, nullable=False),
@@ -220,7 +221,20 @@ def clean_summary(value):
 
 
 def user_view(u):
-    return {"email": u.email, "name": u.name, "kind": u.kind, "since": M.stamp(u.created_at), "rates": u.rates if isinstance(u.rates, dict) else None}
+    return {"email": u.email, "name": u.name, "kind": u.kind, "since": M.stamp(u.created_at), "rates": u.rates if isinstance(u.rates, dict) else None,
+            "business": u.business if isinstance(u.business, dict) else None}
+
+
+# What other parts of the server add to an account (V55, proposals.py): more to send with its projects, each a name
+# and a function of (conn, user); and what to do when a project or the account is deleted.
+also = {}
+on_project_gone = []
+on_account_gone = []
+clean_business = None
+
+
+def more(conn, u):
+    return {name: fn(conn, u) for name, fn in also.items()}
 
 
 # ---------------------------------------------------------------- a business account's own rates (V54)
@@ -323,7 +337,7 @@ def find_or_make(conn, email, name="", kind=None, google_sub=None):
 
 def welcome(conn, u, new):
     token = start_session(conn, u.id)
-    return jsonify(session=token, new=new, user=user_view(u), projects=list_projects(conn, u.id), requests=list_requests(conn, u.id)), 201 if new else 200
+    return jsonify(session=token, new=new, user=user_view(u), projects=list_projects(conn, u.id), requests=list_requests(conn, u.id), **more(conn, u)), 201 if new else 200
 
 
 def adopt(conn, user_id):
@@ -496,7 +510,7 @@ def check_code():
 def me():
     with M.engine().begin() as conn:
         u = signed_in(conn)
-        return jsonify(user=user_view(u), projects=list_projects(conn, u.id), requests=list_requests(conn, u.id))
+        return jsonify(user=user_view(u), projects=list_projects(conn, u.id), requests=list_requests(conn, u.id), **more(conn, u))
 
 
 @bp.post("/api/account/me")
@@ -512,6 +526,8 @@ def change_me():
             change["kind"] = clean_kind(j.get("kind"))
         if "rates" in j:
             change["rates"] = clean_rates(j.get("rates"))
+        if "business" in j and clean_business:
+            change["business"] = clean_business(j.get("business"))
         if change:
             conn.execute(users.update().where(users.c.id == u.id).values(**change))
         return jsonify(user=user_view(conn.execute(sa.select(users).where(users.c.id == u.id)).first()))
@@ -544,6 +560,8 @@ def delete_me():
         conn.execute(sessions.delete().where(sessions.c.user_id == u.id))
         conn.execute(codes.delete().where(codes.c.email == u.email))
         conn.execute(M.jobs.update().where(M.jobs.c.user_id == u.id).values(project_id=None, user_id=None))      # requests already sent stand on their own, tied to no account
+        for gone in on_account_gone:
+            gone(conn, u.id)
         conn.execute(users.delete().where(users.c.id == u.id))
     return jsonify(deleted=True)
 
@@ -639,6 +657,8 @@ def delete_project(pid):
         conn.execute(parts.delete().where(parts.c.project_id == pid))
         conn.execute(projects.delete().where(projects.c.id == pid))
         conn.execute(M.jobs.update().where(M.jobs.c.project_id == pid).values(project_id=None))      # a request already sent stands on its own; it no longer points at a project
+        for gone in on_project_gone:
+            gone(conn, pid)
     return jsonify(deleted=True)
 
 

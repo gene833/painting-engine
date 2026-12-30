@@ -12,6 +12,9 @@
 //   - The price: a line for each thing, an amount for each. A line's amount can be typed over, a line added (a repair
 //     at the pro's rate, or anything in their own words), the total typed over, and the room's sizes corrected.
 //     What was changed by hand is kept with the room, in S.pro, as its answers are in S.ans.
+//   - A proposal (V55): from the price screen, a link the business sends its own customer, with each room's before
+//     and after, the scope of work and the price (proposal.html). The scope is written here from the look and the
+//     answers and can be reworded; a line goes out with how much of the thing there is, never the rate.
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -56,7 +59,8 @@
   }
 
   // ---------------------------------------------------------------- pop-ups: one at a time, the page still behind them
-  const POPS = ['ratesPop', 'linePop', 'sizePop'];
+  const CAN = !!$('propPop');      // (a page from before V55 that a browser still holds has no proposal step: it is left as it was)
+  const POPS = ['ratesPop', 'linePop', 'sizePop', 'bizPop', 'propPop'].filter((p) => $(p));
   function show(id) { for (const p of POPS) $(p).hidden = p !== id; HTML.classList.add('popping'); }
   function hide() { let was = false; for (const p of POPS) { was = was || !$(p).hidden; $(p).hidden = true; } if (was) HTML.classList.remove('popping'); return was; }
   for (const p of POPS) {
@@ -92,28 +96,28 @@
   // What the rates come to for this room: a line for each thing. How much of each there is comes from the page's own
   // sums (estimate gives the wall and ceiling areas, the run of baseboard and the gallons), the same as the homeowner's.
   function worked(p) {
-    const r = rates(), z = sized(p), A = S.ans, out = [], line = (key, label, sub, amount) => out.push({ key, label, sub, amount: Math.round(amount) });
+    const r = rates(), z = sized(p), A = S.ans, out = [], line = (key, label, sub, amount, qty) => out.push({ key, label, sub, amount: Math.round(amount), qty: qty || '' });      // qty: how much of it, without the rate, for a proposal
     if (p.paint) {
       const s = p.paint.scope, e = estimate(z, s, RATE_DEFAULTS, 55), a = Math.round(e.A), c = Math.round(e.C), t = Math.round(e.T), openings = z.D + z.V;
-      if (s.walls) line('walls', 'Walls', a + ' sq ft × ' + rate(r.wall), a * r.wall);
-      if (s.ceiling) line('ceiling', 'Ceiling', c + ' sq ft × ' + rate(r.ceil), c * r.ceil);
-      if (s.trim) line('baseboards', 'Baseboards', t + ' ft × ' + rate(r.baseboard), t * r.baseboard);
-      if (s.trim && openings) line('casings', 'Window and door casings', openings + ' × ' + rate(r.casing), openings * r.casing);
-      if (s.doors && z.D) line('doors', 'Doors', z.D + ' × ' + rate(r.door), z.D * r.door);
-      if (s.primer && s.walls) line('primer', 'Primer coat over the dark walls', a + ' sq ft × ' + rate(r.primer), a * r.primer);
+      if (s.walls) line('walls', 'Walls', a + ' sq ft × ' + rate(r.wall), a * r.wall, a + ' sq ft');
+      if (s.ceiling) line('ceiling', 'Ceiling', c + ' sq ft × ' + rate(r.ceil), c * r.ceil, c + ' sq ft');
+      if (s.trim) line('baseboards', 'Baseboards', t + ' ft × ' + rate(r.baseboard), t * r.baseboard, t + ' ft');
+      if (s.trim && openings) line('casings', 'Window and door casings', openings + ' × ' + rate(r.casing), openings * r.casing, String(openings));
+      if (s.doors && z.D) line('doors', 'Doors', z.D + ' × ' + rate(r.door), z.D * r.door, String(z.D));
+      if (s.primer && s.walls) line('primer', 'Primer coat over the dark walls', a + ' sq ft × ' + rate(r.primer), a * r.primer, a + ' sq ft');
       line('setup', 'Setup and prep', '', r.setup);
       const gallons = e.price.wg + e.price.cg + e.price.tg + e.price.pg;
-      if (!s.supply && gallons) line('paint', 'Paint', each(gallons, 'gallon', 'gallons') + ' × ' + rate(r.gallon), gallons * r.gallon);
+      if (!s.supply && gallons) line('paint', 'Paint', each(gallons, 'gallon', 'gallons') + ' × ' + rate(r.gallon), gallons * r.gallon, each(gallons, 'gallon', 'gallons'));
       if (s.move) line('furniture', 'Moving the furniture', '', r.furniture);
     }
     if (p.floor) {
       const mat = FLOORS[p.spec.floor].mat, area = Math.round(z.L * z.W);
       const per = cents(r[mat] * mid(floorRate(p.spec.floor, p.spec.floorOpt)) / mid(FLOOR_RATES[mat]));      // the pro's rate for the material, raised as the standard one is for wide planks, herringbone, large or diagonal tile
-      line('floor', 'New floor', p.floor.label + ', ' + area + ' sq ft × ' + rate(per), area * per);
-      if (OLD_FLOOR[A.old]) { const o = r[{ carpet: 'oldCarpet', wood: 'oldWood', tile: 'oldTile' }[A.old]]; line('old', 'Taking out the old ' + OLD_WORDS[A.old], area + ' sq ft × ' + rate(o), area * o); }
+      line('floor', 'New floor', p.floor.label + ', ' + area + ' sq ft × ' + rate(per), area * per, p.floor.label + ', ' + area + ' sq ft');
+      if (OLD_FLOOR[A.old]) { const o = r[{ carpet: 'oldCarpet', wood: 'oldWood', tile: 'oldTile' }[A.old]]; line('old', 'Taking out the old ' + OLD_WORDS[A.old], area + ' sq ft × ' + rate(o), area * o, area + ' sq ft'); }
       if (+A.stairs) {
         const steps = STEPS_A_FLIGHT * +A.stairs, per = { carpet: r.stairCarpet, vinyl: r.stairVinyl, wood: r.stairWood }[mat];
-        line('stairs', 'Stairs', per === undefined ? steps + ' steps in tile. Tap to set your price.' : steps + ' steps × ' + rate(per), per === undefined ? 0 : steps * per);
+        line('stairs', 'Stairs', per === undefined ? steps + ' steps in tile. Tap to set your price.' : steps + ' steps × ' + rate(per), per === undefined ? 0 : steps * per, steps + ' steps');
       }
       if (A.move === 'pro' && !p.paint) line('furniture', 'Moving the furniture', '', r.furniture);
     }
@@ -124,7 +128,7 @@
     if (!p.paint && !p.floor) return [];
     const e = S.pro || {}, set = e.set || {};
     const out = worked(p).map((l) => Number.isFinite(set[l.key]) && set[l.key] !== l.amount ? Object.assign(l, { was: l.amount, amount: set[l.key], own: true }) : l);
-    for (const x of Array.isArray(e.added) ? e.added : []) out.push({ key: 'add:' + x.id, label: x.label, sub: x.kind && x.n > 1 ? x.n + ' × ' + rate(x.each) : '', amount: x.amount, added: x });
+    for (const x of Array.isArray(e.added) ? e.added : []) out.push({ key: 'add:' + x.id, label: x.label, sub: x.kind && x.n > 1 ? x.n + ' × ' + rate(x.each) : '', amount: x.amount, added: x, qty: x.kind && x.n > 1 ? String(x.n) : '' });
     return out;
   }
   // The smallest job is a matter for the whole job: a room that is one of several in a project is not raised to it by
@@ -139,7 +143,8 @@
   // ---- the price screen of a business account. Answers true when it drew it, so the page leaves its own out.
   function price(p) {
     const pro = on(), sample = !!S.sample;
-    $('proTools').hidden = !pro; $('proNext').hidden = !pro || sample; $('proBtn').hidden = pro && !sample; $('proNote').hidden = pro;
+    $('proTools').hidden = !pro; $('proBtn').hidden = pro && !sample; $('proNote').hidden = pro;
+    if (CAN) $('proSend').hidden = $('proSendNote').hidden = !pro || sample; else if ($('proNext')) $('proNext').hidden = !pro || sample;
     if (!pro) return false;
     const host = $('priceLines'), x = summed(p), any = x.lines.length > 0; host.replaceChildren();
     const row = (label, sub, amount, tag, tap, total) => {
@@ -160,7 +165,7 @@
         : S.scan === 'running' ? 'Sizing the room from the photo. Until then this uses a mid-size room: ' + size + '. '
         : p.sized ? 'Sized from the photo: ' + size + '. An AI guess, so check it on site. '
         : 'A mid-size room: ' + size + '. Check it on site. ') + 'Worked out from your rates.';
-    $('proSize').hidden = !any; $('proAdd').hidden = !any;
+    $('proSize').hidden = !any; $('proAdd').hidden = !any; if (CAN) $('proSend').disabled = !any;
     if (sample) { $('proBtn').disabled = false; $('proBtn').textContent = 'Now try it on your room'; }
     return true;
   }
@@ -283,6 +288,149 @@
   };
   $('proRates').onclick = openRates;
 
+  // ---------------------------------------------------------------- a proposal to the pro's own customer (V55)
+  // What will be done in this room, in short lines, from what was picked and answered. The pro can reword it before it goes.
+  function scope(p) {
+    const out = [], A = S.ans;
+    if (p.paint) {
+      const s = p.paint.scope;
+      const by = new Map(), all = S.pic && Array.isArray(S.pic.surfaces) ? S.pic.surfaces.filter((x) => x <= 6).length : 0;      // which color goes where, from the look itself: the parts that share a color in one line
+      for (const [where, c] of Object.entries(p.spec.colors)) {
+        const key = String(c.hex || c.name).toUpperCase(), g = by.get(key) || by.set(key, { color: /^custom/i.test(c.name) ? 'custom color ' + key : c.name, walls: 0, parts: [] }).get(key);
+        if (where === 'Walls' || where === 'Wall') g.parts.unshift('the walls'); else if (/^Wall /.test(where)) g.walls++; else g.parts.push('the ' + where.toLowerCase());
+      }
+      for (const g of by.values()) {      // walls picked one by one: every wall in the photo, or how many of them
+        if (g.walls) g.parts.unshift(g.walls >= all ? 'the walls' : g.walls === 1 ? 'one wall' : g.walls + ' walls');
+        out.push('Paint ' + g.parts.join(', ').replace(/, ([^,]*)$/, ' and $1') + ': ' + g.color);
+      }
+      out.push('Two coats on everything painted');
+      if (s.primer) out.push('Primer coat over the dark walls first');
+      out.push(s.supply ? 'Paint supplied by the customer' : 'Paint and materials supplied by us');
+      out.push(s.move ? 'We move and cover the furniture' : 'Furniture moved out of the way by the customer');
+    }
+    if (p.floor) {
+      out.push('New floor: ' + p.floor.label + ', about ' + Math.round(sized(p).L * sized(p).W) + ' sq ft installed');
+      if (OLD_FLOOR[A.old]) out.push('Take out and haul away the old ' + OLD_WORDS[A.old]);
+      if (+A.stairs) out.push('Stairs in the new floor: ' + (A.stairs === '1' ? 'one flight' : 'two flights'));
+      if (!p.paint) out.push(A.move === 'pro' ? 'We move the furniture' : 'Furniture moved out of the way by the customer');
+    }
+    for (const x of (S.pro && Array.isArray(S.pro.added) ? S.pro.added : [])) out.push(x.label + (x.kind && x.n > 1 ? ' × ' + x.n : ''));
+    return out.slice(0, 30).map((t) => (t.length > 160 ? t.slice(0, 159).trim() + '…' : t));
+  }
+  // One room as a proposal lists it. The customer is shown how much of each thing there is, never the rate. A smallest
+  // job or a total typed over is a line of its own, so the lines add up to the room's price.
+  function sheet(p) {
+    const x = summed(p), out = x.lines.map((l) => ({ label: l.label.slice(0, 80), sub: (l.qty || '').slice(0, 80), amount: l.amount }));
+    if (x.short) out.push({ label: 'Minimum job', sub: '', amount: x.short });
+    if (x.own && x.total !== x.sum) out.push({ label: x.total < x.sum ? 'Discount' : 'Adjustment', sub: '', amount: x.total - x.sum });
+    return { scope: scope(p), lines: out, total: x.total };
+  }
+
+  // ---- what the business is called on its proposals
+  let logoNew, after = null;      // logoNew: a picture chosen but not saved yet (null: take the logo off; undefined: leave it); after: what to go on to once saved
+  const business = () => (on() && Acct.user.business) || {};
+  const ready = () => { const b = business(); return !!b.name && !!(b.phone || b.email); };
+  async function openBusiness(why, then) {
+    if (typeof Acct === 'object') Acct.close();
+    const b = business(); after = then || null; logoNew = undefined;
+    $('bizWhy').textContent = why || 'This goes at the top of every proposal you send. Your customer sees it.';
+    $('bizName').value = b.name || ''; $('bizPhone').value = b.phone || ''; $('bizEmail').value = b.email || (b.name ? '' : Acct.user.email); $('bizReg').value = b.reg || '';
+    showLogo(''); say('bizMsg', ''); show('bizPop'); $('bizBox').scrollTop = 0; $('bizBox').focus({ preventScroll: true });
+    if (Acct.logo) { const url = await Acct.logoUrl(); if (url && logoNew === undefined) showLogo(url); }
+  }
+  function showLogo(url) { $('bizLogo').hidden = !url; if (url) $('bizLogo').src = url; $('bizNoLogo').hidden = !!url; $('bizDrop').hidden = !url; $('bizPick').firstChild.textContent = url ? 'Change it' : 'Choose a picture'; }
+  if (CAN) {
+    $('bizFile').onchange = () => {
+      const f = $('bizFile').files[0]; $('bizFile').value = ''; if (!f) return;
+      const img = new Image(), url = URL.createObjectURL(f);
+      img.onload = () => {      // sent small: at most 600 px, as a PNG so a see-through background stays
+        const k = Math.min(1, 600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        logoNew = c.toDataURL('image/png'); showLogo(logoNew); say('bizMsg', ''); URL.revokeObjectURL(url);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); say('bizMsg', 'That picture could not be read. Use a PNG or JPEG.'); };
+      img.src = url;
+    };
+    $('bizDrop').onclick = () => { logoNew = null; showLogo(''); };
+    $('bizForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const b = business(), name = $('bizName').value.replace(/\s+/g, ' ').trim(), phone = $('bizPhone').value.trim(), email = $('bizEmail').value.trim();
+      if (!name) { $('bizName').focus(); return say('bizMsg', 'Type your business name.'); }
+      if (!phone && !email) { $('bizPhone').focus(); return say('bizMsg', 'Add a phone number or an email, so your customer can reach you.'); }
+      const go = $('bizSave'); go.disabled = true; say('bizMsg', '');
+      try {
+        await Acct.update({ business: { name, phone, email, reg: $('bizReg').value.trim(), show: b.show || 'lines', days: b.days || 30 } });
+        if (logoNew !== undefined) await Acct.setLogo(logoNew);
+        const next = after; after = null; hide(); flash('Your business details are saved.');
+        if (next) next();
+      } catch (e) { say('bizMsg', (e && e.message) || 'That could not be saved. Try again.'); }
+      go.disabled = false;
+    };
+
+  }
+
+  // ---- the proposal itself: who it is for, the scope to check, what the customer sees, how long the price is good
+  let going = [], choice = { show: 'lines', days: 30 }, busy = false;
+  const press = (host, attr, value) => { for (const b of $(host).children) b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))); };
+  async function openProposal() {
+    if (busy) return;
+    if (!ready()) return openBusiness('First, what your customer sees at the top of the proposal: your business name and how to reach you.', openProposal);
+    busy = true; $('proSend').disabled = true;
+    let rows;
+    try { rows = await Acct.proposalRooms(); }
+    catch (e) { busy = false; $('proSend').disabled = false; return flash((e && e.message) || 'That did not work. Try again.', 7000); }
+    busy = false; $('proSend').disabled = false;
+    going = rows.filter((r) => r.sheet); const left = rows.filter((r) => !r.sheet);
+    if (!going.length) return flash('Pick a color or a floor first, so there is a price to send.', 6000);
+    const b = business(), host = $('propRooms'); host.replaceChildren();
+    choice = { show: b.show === 'total' ? 'total' : 'lines', days: [7, 14, 30, 60, 90].includes(b.days) ? b.days : 30 };
+    for (const r of going) {
+      const h = document.createElement('h4'), a = document.createElement('span'), m = document.createElement('b'), t = document.createElement('textarea');
+      a.textContent = going.length > 1 ? r.name + ': scope of work' : 'Scope of work'; m.textContent = going.length > 1 ? money(r.sheet.total) : ''; h.append(a, m);
+      t.value = r.sheet.scope.join('\n'); t.rows = Math.max(4, r.sheet.scope.length + 1); t.dataset.room = r.id; t.setAttribute('aria-label', 'Scope of work for ' + r.name + ', one line for each thing'); t.maxLength = 4000;
+      host.append(h, t);
+    }
+    $('propWhy').textContent = 'A link for your customer: ' + (going.length > 1 ? 'each room’s' : 'the') + ' before and after, the scope and your price, under ' + b.name + '. Check the wording; one line for each thing.';
+    $('propLeft').hidden = !left.length; $('propLeft').textContent = left.length ? 'Left out: ' + left.map((r) => r.name + ' (' + r.why + ')').join(', ') + '.' : '';
+    const sum = going.reduce((n, r) => n + r.sheet.total, 0), least = alone() ? 0 : rates().minimum;      // a room by itself is raised to the smallest job in its own lines; rooms of a project, once, here
+    going.total = Math.max(sum, least); going.extras = least > sum ? [{ label: 'Minimum job', sub: '', amount: Math.round(least - sum) }] : [];
+    $('propTotal').textContent = money(going.total); $('propTotalSub').textContent = going.length > 1 ? going.length + ' rooms' + (least > sum ? ', at the smallest job you take' : '') : least > sum ? 'At the smallest job you take' : '';
+    press('propShow', 'show', choice.show); press('propDays', 'days', choice.days);
+    $('propForm').hidden = false; $('propDone').hidden = true; $('propGo').disabled = false; say('propMsg', '');
+    show('propPop'); $('propBox').scrollTop = 0; $('propBox').focus({ preventScroll: true });
+    for (const t of host.querySelectorAll('textarea')) { fit(t); t.oninput = () => fit(t); }      // each scope is shown whole: its box is as tall as its words
+  }
+  function fit(t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 420) + 'px'; }
+  if (CAN) {
+    $('propShow').onclick = (e) => { const b = e.target.closest('[data-show]'); if (b) { choice.show = b.dataset.show; press('propShow', 'show', choice.show); } };
+    $('propDays').onclick = (e) => { const b = e.target.closest('[data-days]'); if (b) { choice.days = +b.dataset.days; press('propDays', 'days', choice.days); } };
+    $('propForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const customer = $('propCustomer').value.replace(/\s+/g, ' ').trim(), rooms = [];
+      if (!customer) { $('propCustomer').focus(); return say('propMsg', 'Type your customer’s name.'); }
+      for (const r of going) {
+        const t = $('propRooms').querySelector('textarea[data-room="' + r.id + '"]'), lines = t.value.split('\n').map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+        if (!lines.length) { t.focus(); return say('propMsg', (going.length > 1 ? r.name + ' needs' : 'The proposal needs') + ' its scope of work: at least one line.'); }
+        if (lines.length > 30 || lines.some((s) => s.length > 160)) { t.focus(); return say('propMsg', 'Keep the scope' + (going.length > 1 ? ' for ' + r.name : '') + ' to 30 lines of up to 160 letters each.'); }
+        rooms.push({ id: r.id, scope: lines, lines: r.sheet.lines, total: r.sheet.total });
+      }
+      const go = $('propGo'); go.disabled = true; say('propMsg', '');
+      try {
+        const made = await Acct.sendProposal({ customer, show: choice.show, days: choice.days, note: $('propNote').value.replace(/\s+/g, ' ').trim(), total: going.total, extras: going.extras, rooms });
+        const b = business(), link = new URL('proposal.html#' + made.token, location.href).href;
+        if (b.show !== choice.show || b.days !== choice.days) Acct.update({ business: Object.assign({}, b, choice) }).catch(() => {});      // the usual choice, for next time
+        $('propDoneTitle').textContent = 'Your proposal for ' + customer + ' is ready'; $('propLink').value = link; $('propOpen').href = link;
+        $('propShare').hidden = !navigator.share; $('propShare').dataset.text = 'Your proposal from ' + b.name;
+      $('propCopy').className = navigator.share ? 'btn text small' : 'btn';      // where the device has no share sheet, copying is the way to send it
+        $('propForm').hidden = true; $('propDone').hidden = false; $('propBox').scrollTop = 0; $('propCustomer').value = ''; $('propNote').value = '';
+      } catch (e) { say('propMsg', (e && e.message) || 'That did not work. Try again.'); go.disabled = false; }
+    };
+    $('propShare').onclick = () => { navigator.share({ title: $('propShare').dataset.text, text: $('propShare').dataset.text, url: $('propLink').value }).catch(() => {}); };
+    $('propCopy').onclick = async () => { try { await navigator.clipboard.writeText($('propLink').value); flash('The link is copied.'); } catch (e) { $('propLink').focus(); $('propLink').select(); flash('Copy it from the box.'); } };
+    $('propLink').onfocus = () => $('propLink').select();
+    $('proSend').onclick = openProposal;
+  }
+
   // ---------------------------------------------------------------- the account: for a home or for a business
   function account() {
     const u = typeof Acct === 'object' ? Acct.user : null, box = $('acctPro'); box.hidden = !u;
@@ -291,7 +439,7 @@
       $('acctProNote').textContent = pro ? 'A business account. A room’s price comes from your own rates.' : 'A home account. Do you price jobs for customers? A business account gives you your own rates and your own price.';
       chips.replaceChildren();
       const turn = async (kind, b) => { b.disabled = true; try { await Acct.update({ kind }); flash(kind === 'pro' ? 'This is a business account now.' : 'This is a home account now.'); } catch (e) { b.disabled = false; } };
-      if (pro) { chip('My rates', true, openRates).id = 'acctRates'; const b = chip('Make it a home account', false, () => turn('home', b)); b.id = 'acctHome'; }
+      if (pro) { chip('My rates', true, openRates).id = 'acctRates'; if (CAN) chip('My business', false, () => openBusiness()).id = 'acctBiz'; const b = chip('Make it a home account', false, () => turn('home', b)); b.id = 'acctHome'; }
       else { const b = chip('Make it a business account', false, () => turn('pro', b)); b.id = 'acctBusiness'; }
     }
     if (!on()) hide();
@@ -311,6 +459,7 @@
     on, price, account, clean, rates, standard: () => Object.assign({}, STANDARD),
     ask: (key) => ASK[key] || null,
     total: (p) => summed(p).total,                 // what this room comes to (for a room that is not open, account.js puts its kept state in place first)
+    sheet,                                         // and how a proposal lists it: its scope and its lines (V55)
     least: () => rates().minimum,
     close: hide,                                   // Escape
   };

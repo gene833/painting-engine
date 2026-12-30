@@ -11,9 +11,9 @@ from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 from flask import Flask, request, jsonify, send_file
 
 try:
-    from . import refine, match, scan, lab, accounts, allow
+    from . import refine, match, scan, lab, accounts, allow, proposals
 except ImportError:  # run as a plain script
-    import refine, match, scan, lab, accounts, allow
+    import refine, match, scan, lab, accounts, allow, proposals
 
 ROOT = Path(__file__).resolve().parent.parent
 app = Flask(__name__)
@@ -113,7 +113,7 @@ def classic():
 
 # The main page (index.html) is the visualizer. paint-flow.html is the earlier paint-only customer flow, lab.html an old address that
 # forwards to the main page. In production GitHub Pages serves the pages too.
-@app.get("/<any('status.html', 'job.html', 'admin.html', 'terms.html', 'privacy.html', 'lab.html', 'paint-flow.html', 'match.css', 'estimate.js', 'palette.js', 'account.js', 'pro.js'):name>")
+@app.get("/<any('status.html', 'job.html', 'proposal.html', 'admin.html', 'terms.html', 'privacy.html', 'lab.html', 'paint-flow.html', 'match.css', 'estimate.js', 'palette.js', 'account.js', 'pro.js'):name>")
 def match_page(name):
     return send_file(ROOT / name)
 
@@ -124,7 +124,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="54.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="55.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -975,6 +975,7 @@ def edit():
 # Painter matching (its own module): customers send a job file to painters and get replies.
 match.init(app, lambda: allow.check("light") is None)      # looking up and writing to local pros: for anyone once free use is on
 accounts.init(app)
+proposals.init(app)      # a business account's proposals to its own customers (V55)
 allow.init(app)
 
 # Room scan (its own module): one look at all the photos to size the room up for the estimate.
