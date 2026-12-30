@@ -556,6 +556,7 @@ async def send(b):
     assert await pg.inner_text("#pickSub") == "Pick up to three. Each one gets your project, room by room, and replies with one price for all of it."
     await pg.locator("#googleList .pickrow").first.tap(); await pg.tap("#pickNext"); await pg.wait_for_selector("#contactPop:not([hidden])"); await pg.wait_for_timeout(450)
     assert await pg.inner_text("#contactSend") == "Send to 1 general contractor"
+    assert await pg.input_value("#cEmail") == "ines@example.com" and "With an email, we tell you when a reply comes in." in await pg.inner_text("#contactPop")      # V53: signed in, the address is filled in, to keep or to clear
     await shot(pg, "rooms-14-project-contact")
     await pg.fill("#cFirst", "Ines"); await pg.fill("#cTown", "Roomtown"); await pg.fill("#cPhone", "6095550177"); await pg.check("#cAgree")
     asked.clear(); await pg.tap("#contactSend")

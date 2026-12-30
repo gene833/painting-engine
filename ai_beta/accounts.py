@@ -654,6 +654,8 @@ def request_pros(pid):
             images.append((painted, sent_picture(conn, a["id"], "before")))
             its_rooms.append(dict(d, name=names[a["id"]]))
         token = M.open_job(conn, who, M.project_details(p.name, its_rooms), images, project_id=pid, user_id=u.id)
+        told = M.new_job_notices(conn, token)
+    M.mail.send_all(told)
     return jsonify(token=token, days=M.OPEN_DAYS, rooms=len(its_rooms)), 201
 
 

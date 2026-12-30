@@ -1,0 +1,114 @@
+"""The words of the notices about a request (V53). Each function answers a subject, a plain-text body and the same
+as a small HTML page in the app's look. Nothing here reads the database or sends anything.
+
+What a notice may say follows the rules of the request itself: a pro is told the customer's first name and town and
+nothing else; no phone number, email address or street address is in any notice; a price from the app is called
+an estimate; and a pro from Google's list is never named (only the place ID is kept, and nobody on that list is
+written to)."""
+import html as _html
+import os
+
+
+def site():
+    return (os.getenv("SITE_URL", "").strip() or "https://huequote.com").rstrip("/")
+
+
+def money(n):
+    return "$" + format(int(round(n)), ",")
+
+
+def count(n, one, many):
+    return "1 " + one if n == 1 else "%d %s" % (n, many)
+
+
+def _page(heading, paragraphs, button, link, small, foot):
+    """The two bodies. `paragraphs` and `small` are lists of plain sentences; every word is escaped for the HTML."""
+    e = _html.escape
+    text = "\n\n".join([heading] + paragraphs + ["%s:\n%s" % (button, link)] + small + ["HueQuote", foot])
+    p = "".join('<p style="margin:0 0 12px;font-size:16px;line-height:1.5;color:#151411">%s</p>' % e(s) for s in paragraphs)
+    s = "".join('<p style="margin:0 0 8px;font-size:14px;line-height:1.5;color:#55554F">%s</p>' % e(x) for x in small)
+    page = (
+        '<div style="margin:0;padding:32px 16px;background:#FAFAF9;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#151411">'
+        '<div style="max-width:520px;margin:0 auto">'
+        '<div style="margin:0 4px 18px;font-size:18px;font-weight:600;letter-spacing:-0.01em;color:#151411">HueQuote</div>'
+        '<div style="padding:28px 24px 20px;border:1px solid #ECEBE7;border-radius:24px;background:#ffffff">'
+        '<h1 style="margin:0 0 14px;font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-0.01em;color:#151411">%s</h1>%s'
+        '<p style="margin:18px 0 18px"><a href="%s" style="display:inline-block;padding:16px 26px;border-radius:18px;background:#151411;color:#ffffff;font-size:16px;font-weight:600;text-decoration:none">%s</a></p>%s'
+        '</div>'
+        '<p style="margin:16px 4px 0;font-size:13px;line-height:1.5;color:#6E6E68">%s</p>'
+        '</div></div>') % (e(heading), p, e(link, quote=True), e(button), s, e(foot))
+    return text, page
+
+
+def _message(subject, heading, paragraphs, button, link, small, foot):
+    text, page = _page(heading, paragraphs, button, link, small, foot)
+    return {"subject": subject, "text": text, "html": page}
+
+
+ASKED = "You got this email because a price was asked for on huequote.com with this address. If that was not you, ignore it; nothing more is needed."
+
+
+def request_in(first, token, n, one, many, rooms, low, high, until, reaching):
+    """To the customer, right after sending: where the request stands and the link that is theirs alone."""
+    paragraphs = ["Hi %s, your request went to the %s you picked.%s" % (first, count(n, one, many), " It covers %s: %s." % (count(len(rooms), "room", "rooms"), ", ".join(rooms)) if rooms else ""),
+                  "Your AI estimate is %s to %s. It is an estimate until a %s confirms it." % (money(low), money(high), one),
+                  "We will email you when one of them replies. You can look any time."]
+    if reaching:
+        who = ("That %s is" % one if n == 1 else "They are") if reaching == n else "One of them is" if reaching == 1 else "%d of them are" % reaching
+        paragraphs.insert(2, "%s not on HueQuote yet. We are reaching out to them for you." % who)
+    return _message("Your request is in", "Your request is in", paragraphs, "See my request", "%s/status.html#%s" % (site(), token),
+                    ["Nobody calls you until you choose a %s. The request is open until %s." % (one, until),
+                     "Keep this link to yourself: whoever has it can see the request, choose a %s or withdraw it." % one], ASKED)
+
+
+def replied(first, token, who, answer, price, note, done, n, one, many, again):
+    """To the customer, when a pro answers. `who` is the business's name, or None for a pro from Google's list."""
+    name = who or ("one of the %s you picked" % many if n > 1 else "the %s you picked" % one)
+    said = {"accept": "will do it at the estimate, %s" % money(price) if price else "will do it at the estimate",
+            "counter": "would do it for %s" % money(price) if price else "sent a price",
+            "visit": "needs to see the job before giving a price"}[answer]
+    paragraphs = ["Hi %s, %s %s: %s." % (first, name, "changed their reply" if again else "replied", said)]
+    if note:
+        paragraphs.append("Their note: “%s”" % note)
+    if n > 1:
+        paragraphs.append("%d of the %d you picked %s replied so far." % (done, n, "has" if done == 1 else "have"))
+    heading = "A %s %s" % (one, "changed their reply" if again else "replied")
+    return _message(heading, heading, paragraphs, "Compare and choose" if n > 1 else "See the reply", "%s/status.html#%s" % (site(), token),
+                    ["Nobody calls you until you choose. The job agreement is between you and the %s you choose." % one], ASKED)
+
+
+WORK = {"painter": "painting", "flooring": "flooring", "general": "paint and flooring"}
+
+
+def new_job(greeting, business, link, first, town, trade, rooms, price, until):
+    """To a pro who asked for job alerts, when a customer picks them. First name and town, and nothing else of the customer's."""
+    what = "a project of %s" % count(len(rooms), "room", "rooms") if rooms else "one room"
+    subject = "New %s request in %s" % (WORK[trade], town)
+    return _message(subject, subject,
+                    ["Hi %s, %s in %s picked %s for a price on %s work: %s." % (greeting, first, town, business, WORK[trade], what),
+                     "The AI estimate is %s. The pictures, the colors and the sizes are on your job page. Say yes to that price, give your own, or say you need to see it first." % money(price)],
+                    "Open the job", "%s/job.html#%s" % (site(), link),
+                    ["You see their first name and town. How to reach them comes to you only if they choose you. The request is open until %s." % until,
+                     "This link is for %s alone." % business],
+                    "You got this email because %s asked for job alerts from HueQuote. To stop them, reply to this email." % business)
+
+
+def chosen(greeting, business, link, first, town, price):
+    """To a pro who asked for job alerts, when the customer chooses them. How to reach the customer is on the job page, not here."""
+    subject = "%s in %s chose you" % (first, town)
+    return _message(subject, subject,
+                    ["Hi %s, %s in %s chose %s%s." % (greeting, first, town, business, " at %s" % money(price) if price else ""),
+                     "How to reach them is on your job page now."],
+                    "Open the job", "%s/job.html#%s" % (site(), link),
+                    ["The job agreement is between you and the customer."],
+                    "You got this email because %s asked for job alerts from HueQuote. To stop them, reply to this email." % business)
+
+
+def outreach(first, town, zip_code, n, one, many):
+    """To the owner, when a request names pros from Google's list who have not joined: they are not written to, so it is the owner's to pass on."""
+    subject = "Outreach: %s to reach for %s in %s" % (count(n, one, many), first, town)
+    return _message(subject, "%s to reach" % count(n, one, many).capitalize(),
+                    ["%s in %s (%s) picked %s from Google’s list. Nobody on that list is written to by the app." % (first, town, zip_code, count(n, one, many)),
+                     "Each one’s job link is in your Outreach list, ready to copy."],
+                    "Open the owner page", "%s/admin.html" % site(), [],
+                    "Sent to the owner’s address. Set OWNER_EMAIL to another address to move these, or to off to stop them.")

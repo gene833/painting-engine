@@ -323,6 +323,32 @@ bottom of the screen as before, so nothing there moved. None of this touches the
   database made by the V50 code: the two new columns are added, a V50 request still reads, and a project
   whose rooms were kept by V50 is refused until its rooms are kept again.
 
+**Notices by email (V53).** `ai_beta/mail.py` (sending), `ai_beta/notices.py` (the words) and the hooks in
+`ai_beta/match.py`, with checks in `tests/test_notices.py`. On when `EMAIL_KEY` and `EMAIL_FROM` are set
+(the same two that turn on sign-in by email code); with them unset nothing is sent and everything works.
+
+- *Who is told what.* When a request is made: the customer, if they gave an email, that it is in, with
+  their own link; each pro picked who is one of the owner's and asked for alerts by email, their job
+  link; the owner, if a pro from Google's list was picked, that there is outreach to do. When a pro
+  answers: the customer (the first reply, and a changed answer or price, three emails at most about one
+  pro; `picks.mailed` counts them). When a pro is chosen: that pro, if they asked for alerts.
+- *What no notice carries.* No phone number, email address or street address. A pro is told the
+  customer's first name and town, as on the job page; how to reach the customer stays on that page,
+  after they are chosen. The price from the app is called an estimate. A pro from Google's list is
+  never written to and never named (only the place ID is kept): "one of the painters you picked".
+  Every word that a person typed is escaped in the HTML, and the one link is the app's own.
+- *Never in the way.* Notices are built inside the request's database work and sent after it, in the
+  background (`mail.send_all`). One that cannot be sent is logged, without its address or its words,
+  and changes nothing for the person. One address is told "your request is in" five times a day at
+  most; a request past that is made all the same.
+- *Settings.* `SITE_URL` (default `https://huequote.com`) is where the links point. `OWNER_EMAIL` is
+  where the owner is told of outreach: unset, the address in `EMAIL_FROM`; `off`, nowhere.
+- *The pages.* The contact step says what an email is for and, signed in, fills in the account's
+  address (to keep or to clear). The request's page says replies are emailed too, when they are.
+- *The checks.* No email leaves a test: `tests/conftest.py` collects what would have been sent, for
+  every check. Also run on PostgreSQL 16 with a database made by the V52 code (the new column is
+  added; a V52 request answered on V53 tells its customer).
+
 **Replies inside the project, in My projects (V52).** `ai_beta/accounts.py` and `account.js`, with checks
 in `tests/test_my_requests.py` and the walk-through `ROOMS=send` in `tests/browser_rooms.py`.
 

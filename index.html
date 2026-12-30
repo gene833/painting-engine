@@ -525,7 +525,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V52</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V53</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -703,7 +703,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V52</p>
+          <p class="fine">Private preview · V53</p>
         </details>
       </div>
       </div>
@@ -860,7 +860,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
         <label class="field">First name<input id="cFirst" autocomplete="given-name" maxlength="40"></label>
         <label class="field">Town<input id="cTown" autocomplete="address-level2" maxlength="60"></label>
         <label class="field">Phone<input id="cPhone" type="tel" autocomplete="tel" maxlength="40"></label>
-        <label class="field">Email <small>Phone or email, one is enough.</small><input id="cEmail" type="email" autocomplete="email" maxlength="160"></label>
+        <label class="field">Email <small>Phone or email, one is enough. With an email, we tell you when a reply comes in.</small><input id="cEmail" type="email" autocomplete="email" maxlength="160"></label>
       </div>
       <label class="check"><input type="checkbox" id="cAgree"><span id="cAgreeText">Send my picture, colors and estimate to the painters I picked.</span></label>
       <p class="fine" id="cGoogleNote" hidden style="margin:0 0 12px"></p>
@@ -3070,6 +3070,7 @@ function renderPick() {
 }
 function openContact() {
   if (!M.picked.length || !$('contactPop').hidden) return;
+  if (!$('cEmail').value && typeof Acct === 'object' && Acct.user) $('cEmail').value = Acct.user.email;      // signed in: the address is filled in, to keep or to clear (V53)
   note('contactMsg', ''); $('contactPop').hidden = false; document.documentElement.classList.add('popping'); $('contactBox').scrollTop = 0;
   // with a keyboard the first empty box is ready to type in; on a touch screen the keyboard stays down until a box is tapped
   const empty = ['cFirst', 'cTown', 'cPhone'].map($).find((f) => !f.value.trim());
@@ -3126,6 +3127,6 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=52"></script>
+<script src="account.js?v=53"></script>
 </body>
 </html>

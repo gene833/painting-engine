@@ -27,7 +27,9 @@ from flask import Blueprint, jsonify, request, Response
 from PIL import Image
 import sqlalchemy as sa
 
-from . import places
+from email.utils import parseaddr
+
+from . import mail, notices, places
 
 bp = Blueprint("match", __name__)
 OPEN_DAYS = 30
@@ -102,6 +104,7 @@ picks = sa.Table(
     sa.Column("created_at", sa.DateTime, nullable=False),
     sa.Column("viewed_at", sa.DateTime),
     sa.Column("answer", sa.String(10)),
+    sa.Column("mailed", sa.Integer),
     sa.Column("price", sa.Integer),
     sa.Column("note", sa.Text, nullable=False, default=""),
     sa.Column("replied_at", sa.DateTime),
@@ -121,7 +124,8 @@ samples = sa.Table(
 ADDED = (("painters", "place_id", "VARCHAR(200)"), ("picks", "place_id", "VARCHAR(200)"), ("picks", "outreach", "VARCHAR(16)"),
          ("painters", "trade", "VARCHAR(12)"), ("jobs", "trade", "VARCHAR(12)"),
          ("projects", "job", "JSON"),      # V48: what was answered for the whole job (accounts.py)
-         ("jobs", "project_id", "INTEGER"), ("jobs", "user_id", "INTEGER"))      # V51: a request for a whole project
+         ("jobs", "project_id", "INTEGER"), ("jobs", "user_id", "INTEGER"),      # V51: a request for a whole project
+         ("picks", "mailed", "INTEGER"))                                          # V53: how many notices of this pro's replies went to the customer
 
 _engine = None
 _engine_url = None
@@ -490,7 +494,57 @@ def create_job():
         images.append((clean_photo(item.get("painted")), clean_photo(item.get("before")) if item.get("before") else None))
     with engine().begin() as conn:
         token = open_job(conn, who, details, images)
+        told = new_job_notices(conn, token)
+    mail.send_all(told)
     return jsonify(token=token, days=OPEN_DAYS), 201
+
+
+# ---------------------------------------------------------------- notices by email (V53)
+MAX_NOTICES = 3            # to the customer about one pro's replies: the first, and two changes of answer or price
+MAX_TOLD = 5               # "your request is in" to one address in a day; a request past that is made all the same
+
+
+def owner_address():
+    """Where the owner is told of outreach to do: OWNER_EMAIL, or the address the app writes from. "off" stops it."""
+    v = os.getenv("OWNER_EMAIL", "").strip()
+    return "" if v.lower() == "off" else v or parseaddr(os.getenv("EMAIL_FROM", ""))[1]
+
+
+def until(job):
+    return job.expires_at.strftime("%b ") + str(job.expires_at.day)
+
+
+def alerted(conn, painter_id):
+    """The pro to email about a job, or None. Only one of the owner's own pros, active, who asked for alerts by
+    email: a pro from Google's list who has not joined has no row here and is never written to."""
+    if not painter_id:
+        return None
+    p = conn.execute(sa.select(painters).where(painters.c.id == painter_id, painters.c.active.is_(True))).first()
+    return p if p is not None and p.alerts == "email" and p.email else None
+
+
+def new_job_notices(conn, token):
+    """What goes out when a request is made: to the customer, if they gave an email, that it is in, with their own
+    link; to each pro picked who asked for alerts by email, their job link; to the owner, if a pro from Google's
+    list was picked, that there is outreach to do. Built inside the request's own database work, sent after it."""
+    if not mail.ready():
+        return []
+    job = load_job(conn, token)
+    rows, trade = pick_rows(conn, job.id), trade_of(job.trade)
+    one, many = TRADES[trade]
+    rooms, out = [r["name"] for r in rooms_sent(job)], []
+    loose = sum(1 for k in rows if not k.painter_id)
+    if job.email:
+        today = conn.execute(sa.select(sa.func.count()).select_from(jobs).where(jobs.c.email == job.email, jobs.c.created_at > now() - datetime.timedelta(days=1))).scalar()
+        if today <= MAX_TOLD:
+            out.append(dict(notices.request_in(job.first_name, job.token, len(rows), one, many, rooms, job.details["range"][0], job.details["range"][1], until(job), loose), to=job.email))
+    for k in rows:
+        p = alerted(conn, k.painter_id)
+        if p is not None:
+            out.append(dict(notices.new_job(p.contact or p.business, p.business, k.token, job.first_name, job.town, trade, rooms, job.details["price"], until(job)), to=p.email))
+    if loose and owner_address():
+        out.append(dict(notices.outreach(job.first_name, job.town, job.zip, loose, one, many), to=owner_address()))
+    return out
 
 
 def read_request(j):
@@ -584,6 +638,7 @@ def job_status(token):
     state = state_of(job)
     out = {"state": state, "trade": trade_of(job.trade), "created": stamp(job.created_at), "expires": stamp(job.expires_at), "zip": job.zip, "first_name": job.first_name, "town": job.town,
            "estimate": {"price": job.details["price"], "range": job.details["range"]}, "photos": job.photo_count if state != "expired" else 0, "rooms": rooms_sent(job),
+           "told": bool(job.email) and mail.ready(),      # V53: replies are also emailed to the customer
            "picks": [dict(id=k.id, business=None if from_google(k) else k.business or "A " + TRADES[trade_of(job.trade)][0], google=from_google(k), unavailable=from_google(k) and k.outreach == "not_interested", verified=bool(k.verified), opened=bool(k.viewed_at), **reply_of(k)) for k in rows], "matched": None}
     if state == "matched":
         k = next((k for k in rows if k.id == job.matched_pick), None)
@@ -639,6 +694,9 @@ def choose(token):
         if not k.answer:
             raise Refused("They have not replied yet")
         conn.execute(sa.update(jobs).where(jobs.c.id == job.id, jobs.c.status == "open").values(status="matched", matched_pick=k.id, matched_at=now()))
+        p = alerted(conn, k.painter_id) if mail.ready() else None      # V53: the one chosen is told; how to reach the customer stays on their job page
+        told = [dict(notices.chosen(p.contact or p.business, p.business, k.token, job.first_name, job.town, k.price), to=p.email)] if p is not None else []
+    mail.send_all(told)
     return job_status(token)
 
 
@@ -705,8 +763,18 @@ def pick_reply(token):
             raise Refused("This request is closed, so the reply was not saved", 409)
         if answer == "accept":
             price = int(round(job.details["price"]))
-        conn.execute(sa.update(picks).where(picks.c.id == k.id).values(answer=answer, price=price, note=note, replied_at=now(), viewed_at=k.viewed_at or now()))
+        # V53: the customer is told of a first reply, and of a changed answer or price, a few times at most for one pro
+        again, sent = bool(k.answer), k.mailed or 0
+        tell = bool(job.email) and mail.ready() and sent < MAX_NOTICES and (not again or k.answer != answer or k.price != price)
+        conn.execute(sa.update(picks).where(picks.c.id == k.id).values(answer=answer, price=price, note=note, replied_at=now(), viewed_at=k.viewed_at or now(), mailed=sent + (1 if tell else 0)))
+        told = []
+        if tell:
+            rows = pick_rows(conn, job.id)
+            me = next(r for r in rows if r.id == k.id)
+            one, many = TRADES[trade_of(job.trade)]
+            told.append(dict(notices.replied(job.first_name, job.token, me.business if me.painter_id else None, answer, price, note, sum(1 for r in rows if r.answer), len(rows), one, many, again), to=job.email))
         k, job = load_pick(conn, token)
+    mail.send_all(told)
     return jsonify(pick_view(k, job))
 
 
