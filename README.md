@@ -323,6 +323,44 @@ bottom of the screen as before, so nothing there moved. None of this touches the
   database made by the V50 code: the two new columns are added, a V50 request still reads, and a project
   whose rooms were kept by V50 is refused until its rooms are kept again.
 
+**A proposal to the pro's own customer (V55).** The second pass of the pro side: a link a business
+sends its customer, with the room before and after, the scope of work and the price.
+`ai_beta/proposals.py` (new) and `proposal.html` (new, the page the customer opens), with the form in
+`pro.js`, the cards in `account.js` and two pop-ups in `index.html`. Checks in `tests/test_proposals.py`,
+a walk-through in `tests/browser_proposal.py`.
+
+- *My business.* What goes at the top of a proposal: name, phone, email, registration number
+  (`users.business`, `POST /api/account/me` with `business`) and a logo (`logos`, `GET/POST
+  /api/account/logo`; PNG, JPEG or WebP, made small on the server). Asked for the first time a proposal
+  is sent; a name and a phone or email are needed, the rest is not.
+- *Send a proposal*, on a business account's price screen. The open room is kept first, so the
+  pictures are the ones the account keeps for sending (the parts `look` and `before`, as a request to
+  pros uses since V51). A project of several rooms goes as one proposal: every room that has a price,
+  the others named as left out. The form asks the customer's name, shows the scope the app wrote for
+  each room (which color goes where, coats, who supplies the paint, the floor, the old floor, lines
+  added by hand; every line can be reworded), whether the customer sees each line or only the total,
+  how long the price is good for (7 to 90 days) and a note. The last two choices are remembered.
+- *What is sent* (`POST /api/account/projects/<id>/proposal`): each room's id, scope, lines and total.
+  A line carries what it is for, how much of it there is and what it comes to; never the rate. A
+  smallest job or a total typed over is a line of its own, so the lines add up to the price. The room
+  names and the pictures are the server's own. A proposal is a copy: changing the room, the rates or
+  the business details later does not change one already made. 30 a day, 400 standing.
+- *The link* (`proposal.html#<token>`, `GET /api/proposal/<token>`) opens for anyone who has it. HueQuote
+  sends it to nobody: the business shares or copies it. With "only the total", no line's amount leaves
+  the server. Each opening is counted for the business (how many, the first and the last), except its
+  own. The page is not indexed and sends no referrer.
+- *Before and after* on that page: the room as it was over the room with the look, and a line between
+  them that a finger or a mouse drags; the arrow keys move it too.
+- *My projects* lists each proposal under its project: who it is for, the price, whether it was opened,
+  Open, Copy the link, Withdraw. Withdrawn, the link says so with the way to reach the business, and
+  its pictures are deleted. Deleting the project leaves its proposals standing; deleting the account
+  deletes them all.
+- *Not here yet:* accepting on the page, deposits, a materials list. The agreement for the work is
+  between the business and its customer, and the page says so.
+- *The engine is not touched* and the lock holds. A page from before V55 that a browser still holds
+  may load the new `pro.js` and `account.js`: both look for the new pop-ups first and leave that page as
+  it was. Checked on PostgreSQL 16 with a database made by the V54 code.
+
 **A business account's own price (V54).** The first pass of the pro side: `pro.js` (new, loaded after
 `account.js`), a few hooks in `index.html`, the rates in `ai_beta/accounts.py`, with checks in
 `tests/test_pro.py` and a walk-through in `tests/browser_pro.py`. A proposal to send to the pro's own

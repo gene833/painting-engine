@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Proposal | HueQuote</title>
+<link rel="preload" href="vendor/geist/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="match.css">
+<style>
+/* A proposal a business sent its own customer (V55). The business is what the page is about: its name and logo on
+   top, the room before and after, what will be done and what it costs. HueQuote is named once, at the foot. */
+main{max-width:760px}
+.who{display:flex;align-items:center;gap:12px;padding:18px 0 0}
+.who img{flex:none;max-width:104px;max-height:48px;border-radius:10px}
+.who strong{flex:1;min-width:0;font-size:19px;line-height:1.2;font-weight:600;letter-spacing:-.025em;overflow-wrap:anywhere}
+.who .badge{flex:none}
+.facts{display:flex;flex-wrap:wrap;gap:2px 14px;margin:8px 0 0;font-size:13px;color:var(--quiet)}
+.facts span{white-space:nowrap}
+p.facts.sub{font-size:15px;color:var(--muted)}
+h1{margin-top:16px}
+.sum{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sum .range{margin:0}
+.sum small{font-size:13px;color:var(--quiet)}
+.room{margin-top:30px}
+.room>h2{margin:0 0 10px;font-size:24px;letter-spacing:-.03em}
+/* before and after, one picture over the other, with a line to drag between them */
+.ba{position:relative;margin:0;border-radius:24px;overflow:hidden;background:var(--line);box-shadow:var(--lift);touch-action:pan-y;-webkit-user-select:none;user-select:none;cursor:ew-resize;--at:50%}
+.ba img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+.ba .was{position:absolute;inset:0;height:100%;object-fit:cover;clip-path:inset(0 calc(100% - var(--at)) 0 0)}
+.ba .tag{position:absolute;top:12px;height:28px;padding:0 12px;border-radius:999px;display:flex;align-items:center;font-size:12.5px;font-weight:500;pointer-events:none;transition:opacity .2s}
+.ba .tag.l{left:12px}.ba .tag.r{right:12px}
+.ba .knob{position:absolute;top:0;bottom:0;left:var(--at);width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(21,20,17,.12);pointer-events:none}
+.ba .knob i{position:absolute;top:50%;left:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.ba .knob svg{width:20px;height:20px}
+.ba input{position:absolute;left:0;bottom:0;width:100%;height:1px;margin:0;opacity:0;pointer-events:none}      /* for the keyboard and for a screen reader; a finger or a mouse drags the picture itself */
+.ba:has(input:focus-visible) .knob i{outline:3px solid var(--ink);outline-offset:2px}
+.ba.one{cursor:default}
+.cols{display:grid;gap:14px;margin-top:14px}
+.cols .card{margin-top:0}
+.card h3{margin-bottom:8px}
+.scope{margin:0;padding:0;list-style:none}
+.scope li{position:relative;padding:7px 0 7px 18px;font-size:15px;line-height:1.4;border-bottom:1px solid var(--line)}
+.scope li:last-child{border-bottom:0}
+.scope li::before{content:"";position:absolute;left:2px;top:15px;width:6px;height:6px;border-radius:50%;background:var(--ink)}
+.pline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;font-size:15px;border-bottom:1px solid var(--line)}
+.pline:last-child{border-bottom:0}
+.pline small{display:block;font-size:12.5px;color:var(--quiet)}
+.pline b{flex:none;font-weight:500;font-variant-numeric:lining-nums tabular-nums}
+.pline.total{font-weight:600}
+.pline.total b{font-weight:600}
+.words{white-space:pre-wrap;font-size:15px;line-height:1.45}
+.reach{margin-top:26px}
+.reach .stack{margin-top:12px}
+.foot{margin-top:26px;padding-top:16px;border-top:1px solid var(--line)}
+@media (min-width:720px){
+  main{padding-left:28px;padding-right:28px}
+  h1{font-size:40px}
+  .cols.two{grid-template-columns:1fr 1fr;align-items:start}
+  .reach .stack{flex-direction:row}
+  .reach .btn{flex:1}
+}
+@media (prefers-reduced-motion:reduce){.ba .tag{transition:none}}
+@media print{
+  body,main{background:#fff}
+  .ba .knob,.ba .tag.l,.ba input,.reach .stack{display:none}
+  .ba .was{display:none}
+  .card,.ba{box-shadow:none;border:1px solid var(--line)}
+  .room{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<main>
+  <section id="loading"><div class="bar"><span class="brand">HueQuote</span></div><h1>Opening the proposal</h1><p class="sub">One moment.</p></section>
+
+  <section id="none" hidden>
+    <div class="bar"><span class="brand">HueQuote</span></div>
+    <h1 id="noneTitle">This link is not valid</h1>
+    <p class="sub" id="noneText">Check that you have the whole link, or ask whoever sent it for a new one.</p>
+    <div class="stack" id="noneReach" style="margin-top:18px"></div>
+  </section>
+
+  <section id="open" hidden>
+    <header>
+      <div class="who"><img id="logo" alt="" hidden><strong id="bizName"></strong><span class="badge grey">Proposal</span></div>
+      <p class="facts" id="bizLine"></p>
+    </header>
+    <h1 id="title"></h1>
+    <p class="sub facts" id="dates"></p>
+    <div class="note" id="late" hidden></div>
+
+    <div class="card">
+      <p class="eyebrow" id="priceLabel">Price for the work</p>
+      <div class="sum"><div class="range" id="total"></div><small id="totalSub"></small></div>
+    </div>
+
+    <div id="rooms"></div>
+
+    <div id="jobBlock" hidden><h2>The whole job</h2><div class="card" style="padding:8px 18px" id="jobLines"></div></div>
+
+    <div id="noteBlock" hidden><h2 id="noteTitle"></h2><div class="card words" id="noteText"></div></div>
+
+    <div class="reach">
+      <h2 id="reachTitle"></h2>
+      <p class="sub" style="margin-top:0" id="reachText"></p>
+      <div class="stack" id="reach"></div>
+    </div>
+
+    <div class="foot">
+      <p class="fine" style="margin-top:0" id="terms"></p>
+      <p class="fine">The “after” pictures are previews made by AI from a photo of the room. Colors on a screen are approximate, and the finished work will differ in its details.</p>
+      <p class="fine">Made with <a href="./">HueQuote</a> · <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
+const token = (location.hash || '').replace(/^#/, '');
+const money = (n) => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const date = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const show = (id) => { for (const s of ['loading', 'none', 'open']) $(s).hidden = s !== id; };
+
+// The ways to reach the business: the customer's own phone and mail do the calling and the writing.
+function reach(host, b) {
+  host.replaceChildren();
+  const digits = (b.phone || '').replace(/[^\d+]/g, '');
+  const link = (cls, text, href) => { const a = el('a', cls, text); a.href = href; host.append(a); };
+  if (digits) { link('btn', 'Call ' + b.phone, 'tel:' + digits); link('btn plain', 'Text', 'sms:' + digits); }
+  if (b.email) link(digits ? 'btn plain' : 'btn', digits ? 'Email' : 'Email ' + b.email, 'mailto:' + b.email + '?subject=' + encodeURIComponent('Your proposal'));
+}
+
+// Before and after: the room as it is over the room as it will be, with a line between them to drag. A finger or a
+// mouse moves it on the picture; the arrow keys move it too.
+function compare(n, name, both) {
+  const fig = el('figure', 'ba' + (both ? '' : ' one')), after = el('img');
+  after.src = API + '/api/proposal/' + encodeURIComponent(token) + '/photo/' + n + '/painted'; after.alt = name + ' after the work: a preview';
+  fig.append(after);
+  if (!both) { fig.append(el('span', 'tag r glass', 'After')); return fig; }
+  const was = el('img', 'was'), knob = el('div', 'knob'), grip = el('i', 'glass'), range = el('input');
+  was.src = API + '/api/proposal/' + encodeURIComponent(token) + '/photo/' + n + '/before'; was.alt = name + ' as it is now';
+  grip.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5 3 10l4 5M13 5l4 5-4 5"/></svg>';
+  knob.append(grip);
+  range.type = 'range'; range.min = 0; range.max = 100; range.step = 1; range.value = 50; range.setAttribute('aria-label', name + ': slide between before and after');
+  const left = el('span', 'tag l glass', 'Before'), right = el('span', 'tag r glass', 'After');
+  const set = (v) => {
+    v = Math.max(0, Math.min(100, v)); fig.style.setProperty('--at', v + '%'); range.value = Math.round(v);
+    range.setAttribute('aria-valuetext', Math.round(v) + '% before, ' + (100 - Math.round(v)) + '% after');
+    left.style.opacity = v < 16 ? 0 : 1; right.style.opacity = v > 84 ? 0 : 1;      // a label gives way when the line reaches it
+  };
+  const at = (e) => { const r = fig.getBoundingClientRect(); set((e.clientX - r.left) / r.width * 100); };
+  let held = false;
+  fig.addEventListener('pointerdown', (e) => { if (e.button) return; held = true; try { fig.setPointerCapture(e.pointerId); } catch (x) { /* the drag works without it */ } at(e); });
+  fig.addEventListener('pointermove', (e) => { if (held) at(e); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) fig.addEventListener(ev, () => { held = false; });
+  range.addEventListener('input', () => set(+range.value));
+  was.addEventListener('error', () => { was.remove(); knob.remove(); left.remove(); range.remove(); fig.classList.add('one'); });      // no picture of the room as it is: the preview stands alone
+  fig.append(was, left, right, knob, range); set(50);
+  return fig;
+}
+
+function lines(host, list, total) {
+  for (const l of list) {
+    const row = el('div', 'pline'), a = el('span', '', l.label);
+    if (l.sub) a.append(el('small', '', l.sub));
+    row.append(a, el('b', '', money(l.amount))); host.append(row);
+  }
+  if (total !== undefined) { const row = el('div', 'pline total'); row.append(el('span', '', 'Total'), el('b', '', money(total))); host.append(row); }
+}
+
+function render(v) {
+  const b = v.business;
+  document.title = 'Proposal from ' + b.name;
+  if (v.state === 'withdrawn') {
+    $('noneTitle').textContent = 'This proposal was withdrawn'; $('noneText').textContent = b.name + ' took it back. Ask them for a new one.';
+    reach($('noneReach'), b); return show('none');
+  }
+  const facts = (id, list) => $(id).replaceChildren(...list.filter(Boolean).map((t) => el('span', '', t)));      // each fact whole on its line: none is broken in the middle
+  $('bizName').textContent = b.name; facts('bizLine', [b.phone, b.email, b.reg ? 'Reg. ' + b.reg : '']);
+  if (b.logo) { const img = $('logo'); img.alt = b.name; img.onload = () => { img.hidden = false; }; img.src = API + '/api/proposal/' + encodeURIComponent(token) + '/logo'; }
+  $('title').textContent = 'Proposal for ' + v.customer;
+  facts('dates', [date(v.made), (v.good ? 'Price good until ' : 'Price was good until ') + date(v.good_until)]);
+  $('late').hidden = v.good; $('late').textContent = v.good ? '' : 'This price was good until ' + date(v.good_until) + '. Ask ' + b.name + ' whether it still stands.';
+  const many = v.rooms.length > 1, detail = v.show === 'lines';
+  $('total').textContent = money(v.total); $('totalSub').textContent = many ? v.rooms.length + ' rooms' : '';
+  const host = $('rooms'); host.replaceChildren();
+  v.rooms.forEach((r, n) => {
+    const box = el('section', 'room'), cols = el('div', 'cols' + (detail ? ' two' : '')), scope = el('div', 'card'), list = el('ul', 'scope');
+    if (many) box.append(el('h2', '', r.name));
+    box.append(compare(n, r.name, r.before));
+    scope.append(el('h3', '', 'Scope of work')); for (const s of r.scope) list.append(el('li', '', s)); scope.append(list); cols.append(scope);
+    if (detail) { const price = el('div', 'card'); price.append(el('h3', '', many ? 'Price for ' + r.name : 'Price')); lines(price, r.lines, r.total); cols.append(price); }
+    box.append(cols); host.append(box);
+  });
+  const job = detail && (v.extras.length || many);      // each room, any line for the whole job (the smallest job a business takes), then what it all comes to
+  $('jobBlock').hidden = !job;
+  if (job) { $('jobLines').replaceChildren(); lines($('jobLines'), v.rooms.map((r) => ({ label: r.name, sub: '', amount: r.total })).concat(v.extras), v.total); }
+  $('noteBlock').hidden = !v.note; $('noteTitle').textContent = 'A note from ' + b.name; $('noteText').textContent = v.note;
+  $('reachTitle').textContent = 'Ready to go ahead?'; $('reachText').textContent = 'Questions, changes, or a yes: reach ' + b.name + ' directly.';
+  reach($('reach'), b);
+  $('terms').textContent = 'This is a proposal, not a contract. The agreement for the work is between you and ' + b.name + ', who wrote the scope and set the price. HueQuote made this page for them and is not a party to the job.';
+  show('open');
+}
+
+(async () => {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return show('none');
+  let mine = '';
+  try { mine = localStorage.getItem('hqAccount') || ''; } catch (e) { /* private browsing */ }      // the business looking at its own proposal is not counted as an opening
+  try {
+    const res = await fetch(API + '/api/proposal/' + encodeURIComponent(token), { headers: mine ? { 'X-Account': mine } : {}, signal: AbortSignal.timeout(30000) });
+    const d = await res.json();
+    if (!res.ok) return show('none');
+    render(d);
+  } catch (e) {
+    $('noneTitle').textContent = 'The proposal did not open'; $('noneText').textContent = 'Check your connection and open the link again.'; show('none');
+  }
+})();
+</script>
+</body>
+</html>

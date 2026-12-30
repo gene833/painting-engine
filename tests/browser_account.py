@@ -82,14 +82,15 @@ async def phone(b):
     assert await pg.inner_text("#acctTitle") == "Sign in to save your room"
     await pg.evaluate(GOOGLE % "dana@example.com"); await toast(pg, "Saved to My projects.")
     assert not await pg.locator("#acctPop").is_visible() and [x["name"] for x in await pg.evaluate("Acct.projects")] == [(await pg.evaluate("Acct.projects"))[0]["name"], "Maple Street living room"]
-    # with a price on the screen, the saved summary carries the range
+    # with a price on the screen, the saved summary carries it: a home account's estimate is a range; this is a business account, so its own price, one number (V55)
     await pg.evaluate("document.getElementById('priceBtn').click()")
     for _ in range(6):
         if await pg.is_hidden("#askCard"): break
         await pg.locator("#askList .opt").first.tap(); await pg.wait_for_timeout(500)
     await pg.wait_for_function("S.step === 'price'"); await pg.evaluate("Acct.save()"); await toast(pg, "Saved again.")
     s = (await pg.evaluate("Acct.projects"))[0]["summary"]
-    assert len(s["range"]) == 2 and 0 < s["range"][0] < s["range"][1] and s["trade"] == "general", s
+    mine, home = await pg.evaluate("proHook.total(priced())"), await pg.evaluate("priced().total")
+    assert s["range"] == [mine, mine] and mine > 0 and 0 < home[0] < home[1] and s["trade"] == "general", (s, mine, home)
     # coming back later: still signed in, the projects still there
     await pg.reload(); await pg.wait_for_function("Acct.user && Acct.projects.length === 2"); await pg.evaluate(QUIET)
     assert await pg.inner_text("#acctBtn") == "Dana"

@@ -91,7 +91,7 @@ async def main():
         await pg.tap("#acctBtn"); await pg.wait_for_selector("#acctPop:not([hidden])"); await pg.evaluate(GOOGLE % "pat@example.com")
         await pg.wait_for_selector("#acctKind:not([hidden])"); await pg.tap("#acctKind [data-kind=pro]"); await pg.wait_for_selector("#acctMine:not([hidden])")
         await pg.wait_for_function("Acct.user && Acct.user.kind === 'pro'")
-        assert await pg.inner_text("#acctProNote") == "A business account. A room’s price comes from your own rates." and await pg.evaluate("[...document.querySelectorAll('#acctProChips .chip')].map((b) => b.textContent)") == ["My rates", "Make it a home account"]
+        assert await pg.inner_text("#acctProNote") == "A business account. A room’s price comes from your own rates." and await pg.evaluate("[...document.querySelectorAll('#acctProChips .chip')].map((b) => b.textContent)") == ["My rates", "My business", "Make it a home account"]
         assert await pg.evaluate("Acct.user.rates") is None
         await shot(pg, "pro-1-business-account")
 
@@ -130,7 +130,7 @@ async def main():
         assert sum(x[3] for x in want) == 3843 and await pg.evaluate("proHook.total(priced())") == 3843      # (worked by hand, once: 545 + 168 + 81 + 120 + 160 + 130 + 330 + 100 + 2016 + 193)
         assert await pg.inner_text("#priceTitle") == "Your price for this look"
         assert await pg.inner_text("#priceNote") == "Sized from the photo: 14 × 12 ft, 8 ft ceiling, 2 doors, 1 window. An AI guess, so check it on site. Worked out from your rates."
-        assert not await pg.locator("#proBtn").is_visible() and not await pg.locator("#proNote").is_visible() and await pg.inner_text("#proNext") == "Sending this to your customer as a proposal comes next."
+        assert not await pg.locator("#proBtn").is_visible() and not await pg.locator("#proNote").is_visible() and await pg.inner_text("#proSend") == "Send a proposal" and await pg.locator("#proSendNote").is_visible()
         assert await pg.evaluate("[...document.querySelectorAll('#proTools .chip')].filter((b) => !b.hidden).map((b) => b.textContent)") == ["Room size", "+ Add a line", "My rates"]
         assert "–" not in await pg.inner_text("#priceLines") and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert all(h >= 54 for h in await pg.evaluate("[...document.querySelectorAll('#priceLines button.priceline')].map((r) => r.getBoundingClientRect().height)"))
@@ -238,7 +238,7 @@ async def main():
         assert await pg.evaluate("[...document.querySelectorAll('#acctProChips .chip')].map((b) => b.textContent)") == ["Make it a business account"]
         home = await pg.evaluate("priced().total")
         assert await pg.evaluate("[...document.querySelectorAll('#priceLines .priceline')].map((r) => [r.tagName, r.querySelector('b').textContent])") == [["DIV", "$%s – $%s" % (format(home[0], ","), format(home[1], ","))]]
-        assert await pg.inner_text("#priceTitle") == "Price for Hall" and await pg.evaluate("[document.getElementById('proBtn').hidden, document.getElementById('proTools').hidden, document.getElementById('proNext').hidden]") == [False, True, True]
+        assert await pg.inner_text("#priceTitle") == "Price for Hall" and await pg.evaluate("[document.getElementById('proBtn').hidden, document.getElementById('proTools').hidden, document.getElementById('proSend').hidden]") == [False, True, True]
         assert await pg.evaluate("document.getElementById('proBtn').textContent") == "Get this project confirmed by a local general contractor" and "Estimates at typical published rates, not quotes." in await pg.evaluate("document.getElementById('priceNote').textContent")
         assert all("–" in row[2] for row in await pg.evaluate(PROJECT)) and await pg.evaluate("document.getElementById('projNote').textContent") == "One request to pros can cover every room that has a price."
         await pg.tap("#acctBusiness"); await toast(pg, "This is a business account now."); await pg.tap("#acctClose")

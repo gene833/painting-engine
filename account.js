@@ -14,7 +14,7 @@
 const Acct = (() => {
   if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };      // a page from before V46 that a browser still holds: accounts wait for its next load
   const KEY = 'hqAccount', MAX_ROOMS = 10, MAX_PROJECTS = 60, NAMES = ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Dining room', 'Hallway', 'Office', 'Basement'];
-  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], requests = [], after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
+  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], requests = [], proposals = [], hasLogo = false, logoShown = '', after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
   // saved: the room that is open, when it is kept: its project, its room there, the room it is (S.raw), the parts the
   //        server holds, and what it looked like when it was last kept (see mark).
   // local: the room that is open, when it is not kept yet: its name, and the project it will join (0: a new one).
@@ -35,7 +35,7 @@ const Acct = (() => {
         body: get ? undefined : JSON.stringify(body || {}), signal: AbortSignal.timeout(30000) });
       d = await res.json();
     } catch (e) { throw Error('That did not go through. Check your connection and try again.'); }
-    if (res.status === 401 && path !== '/google' && (token() || mem)) { keep(''); mem = ''; user = null; projects = []; requests = []; render(); }      // the session has run out
+    if (res.status === 401 && path !== '/google' && (token() || mem)) { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; hasLogo = false; render(); }      // the session has run out
     if (!res.ok) throw Object.assign(Error(d.error || 'That did not work. Try again.'), { status: res.status });
     return d;
   }
@@ -118,10 +118,35 @@ const Acct = (() => {
     card.append(go);
     return card;
   }
-  function requestsOf(list) {
+  function requestsOf(list, props) {
     const box = document.createElement('section'); box.className = 'reqs';
     for (const q of list) box.append(requestCard(q));
+    for (const q of props || []) box.append(proposalCard(q));
     return box;
+  }
+  // ---- a proposal a business sent its own customer (V55): who it is for, what it came to, whether the link was
+  //      opened, and the ways to it. Withdrawn, its link says so and its pictures are gone from the server.
+  const linkOf = (q) => new URL('proposal.html#' + q.token, location.href).href;
+  function proposalCard(q) {
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+    const gone = q.state === 'withdrawn', card = el('div', 'req prop' + (gone ? ' gone' : '')), head = el('div', 'reqhead'), line = el('div', 'reqline'), text = el('span');
+    card.dataset.token = q.token;
+    head.append(el('strong', '', 'Proposal for ' + q.customer));
+    head.append(el('small', '', ['Made ' + day(q.made), q.rooms.join(', '), gone ? '' : q.good ? 'Price good until ' + day(q.good_until) : 'Price was good until ' + day(q.good_until)].filter(Boolean).join(' · ')));
+    text.append(el('em', '', gone ? 'Withdrawn' : !q.opens ? 'Not opened yet' : q.opens === 1 ? 'Opened once' : 'Opened ' + q.opens + ' times'));
+    text.append(el('small', '', gone ? 'Its link says it was withdrawn.' : !q.opens ? 'Send your customer the link.' : q.opens === 1 ? 'On ' + day(q.opened) : 'First on ' + day(q.opened) + ', last on ' + day(q.last_open)));
+    line.append(text, el('b', '', money(q.total))); card.append(head, line);
+    if (gone) return card;
+    const acts = el('div', 'reqacts'), go = el('a', 'chip main reqgo', 'Open it'), copy = el('button', 'chip', 'Copy the link'), back = el('button', 'chip', 'Withdraw');
+    go.href = linkOf(q); go.target = '_blank'; go.rel = 'noopener'; copy.type = back.type = 'button';
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(linkOf(q)); flash('The link is copied.'); } catch (e) { note('mineMsg', linkOf(q)); } };
+    back.onclick = async () => {
+      if (armed !== q.token) { armed = q.token; back.textContent = 'Tap again to withdraw it'; setTimeout(() => { if (armed === q.token) { armed = 0; back.textContent = 'Withdraw'; } }, 4000); return; }
+      armed = 0;
+      try { Object.assign(q, (await api('/proposals/' + q.token + '/withdraw')).proposal); list(); } catch (e) { note('mineMsg', e.message); }
+    };
+    acts.append(go, copy, back); card.append(acts);
+    return card;
   }
   function list() {
     $('acctWho').textContent = 'Signed in as ' + user.email + '.';
@@ -140,7 +165,7 @@ const Acct = (() => {
       name.onkeydown = (e) => { if (e.key === 'Enter') name.blur(); };
       const s = p.summary || {}, its = p.rooms || [], many = its.length > 1, first = its.find((r) => r.whole);
       sub.textContent = (many ? [its.length + ' rooms', 'Saved ' + when(p.updated)]
-                              : [s.colors, s.range ? money(s.range[0]) + ' to ' + money(s.range[1]) : '', 'Saved ' + when(p.updated), p.room ? '' : 'Picture only']).filter(Boolean).join(' · ');
+                              : [s.colors, s.range ? (s.range[0] === s.range[1] ? money(s.range[0]) : money(s.range[0]) + ' to ' + money(s.range[1])) : '', 'Saved ' + when(p.updated), p.room ? '' : 'Picture only']).filter(Boolean).join(' · ');
       const acts = document.createElement('span'), go = document.createElement('button'); acts.className = 'chips';
       go.type = 'button'; go.className = 'chip main'; go.textContent = 'Open'; go.onclick = () => enter(p, first, 'list', go);
       del.type = 'button'; del.className = 'chip'; del.textContent = 'Delete';
@@ -150,6 +175,7 @@ const Acct = (() => {
         try {
           await api('/projects/' + p.id + '/delete'); projects = projects.filter((q) => q.id !== p.id);
           for (const q of requests) if (q.project === p.id) q.project = null;      // its requests stand, in no project
+          for (const q of proposals) if (q.project === p.id) q.project = null;     // and so do its proposals
           if (saved && saved.id === p.id) saved = null;
           if (local.into === p.id) local.into = 0;
           list(); rooms();
@@ -164,15 +190,21 @@ const Acct = (() => {
       if (first) acts.append(go);
       acts.append(del); body.append(acts); row.append(pic, body);
       const sent = $('reqLoose') ? requests.filter((q) => q.project === p.id) : [];      // (a page from before V52 has no place for them)
-      if (sent.length) row.append(requestsOf(sent));
+      const props = $('propPop') ? proposals.filter((q) => q.project === p.id) : [];           // (nor has one from before V55 for proposals)
+      if (sent.length || props.length) row.append(requestsOf(sent, props));
       return row;
     }));
     if ($('reqLoose')) {      // a request sent from a room that is in no project, or whose project was deleted since
       const loose = requests.filter((q) => !projects.some((p) => p.id === q.project)), host = $('reqLoose');
-      host.replaceChildren(); host.hidden = !loose.length;
+      const more = $('propPop') ? proposals.filter((q) => !projects.some((p) => p.id === q.project)) : [];      // a proposal outlives its project: the customer still has the link
+      host.replaceChildren(); host.hidden = !loose.length && !more.length;
       if (loose.length) {
         const h = document.createElement('h4'), why = document.createElement('small'); h.textContent = loose.length === 1 ? 'One more request' : 'More requests'; why.textContent = 'Sent from a room that is not in a project now.';
         host.append(h, why, requestsOf(loose));
+      }
+      if (more.length) {
+        const h = document.createElement('h4'), why = document.createElement('small'); h.textContent = more.length === 1 ? 'One more proposal' : 'More proposals'; why.textContent = 'From a project that was deleted since. The link still works until you withdraw it.';
+        host.append(h, why, requestsOf([], more));
       }
     }
   }
@@ -194,7 +226,7 @@ const Acct = (() => {
     note('acctMsg', ''); $('acctWhy').textContent = asked ? asked.why : 'Keep your rooms and come back to them on any phone or computer.'; $('acctPop').hidden = false; document.documentElement.classList.add('popping'); $('acctBox').scrollTop = 0; $('acctBox').focus({ preventScroll: true });
     state(user ? 'mine' : 'in');
     if (!user) showGoogle();
-    else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; render(); }).catch(() => {});
+    else api('/me', null, 'GET').then((d) => { user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo; render(); }).catch(() => {});
   }
   function close() {
     if ($('acctPop').hidden) return;
@@ -228,7 +260,7 @@ const Acct = (() => {
     try {
       const d = await api('/google', { credential: reply && reply.credential });
       keep(d.session); if (!token()) mem = d.session;
-      user = d.user; projects = d.projects.map(tidy); requests = d.requests || [];
+      user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo;
       if (d.new) { render(); return state('kind'); }
       signedIn();
     } catch (e) { note('acctMsg', e.message); }
@@ -430,7 +462,7 @@ const Acct = (() => {
     } catch (e) { throw Error('That did not go through. Check your connection and try again.'); }
     if (res.ok) return d;
     const mine = res.status === 401 && d.error === 'Sign in first';
-    if (mine) { keep(''); mem = ''; user = null; projects = []; requests = []; render(); }      // the session has run out
+    if (mine) { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; hasLogo = false; render(); }      // the session has run out
     throw Object.assign(Error(mine ? 'Sign in again to send your project.' : res.status === 401 ? 'That access code was not accepted.' : d.error || 'That did not work. Try again.'), { status: res.status });
   }
   async function fetchLean(rid) {      // a room not opened in this visit: the small part of it the price needs
@@ -535,8 +567,8 @@ const Acct = (() => {
     const full = document.createElement('canvas'), small = document.createElement('canvas');
     full.width = S.pic.w; full.height = S.pic.h; draw(full.getContext('2d'), false);
     small.width = 480; small.height = Math.round(480 * S.pic.h / S.pic.w); small.getContext('2d').drawImage(full, 0, 0, small.width, small.height);
-    const words = tags().map((g) => g.text).join(' · ').slice(0, 200), p = S.step === 'price' ? priced() : null;
-    return { thumb: small.toDataURL('image/jpeg', 0.8), summary: Object.assign({ rooms: 1 }, words ? { colors: words } : {}, p && p.total[1] ? { range: [Math.round(p.total[0]), Math.round(p.total[1])], trade: tradeOf(p) } : {}) };
+    const words = tags().map((g) => g.text).join(' · ').slice(0, 200), p = S.step === 'price' ? priced() : null, r = p && p.total[1] ? own(p) : null;      // (a business account: its own price, one number)
+    return { thumb: small.toDataURL('image/jpeg', 0.8), summary: Object.assign({ rooms: 1 }, words ? { colors: words } : {}, r ? { range: [Math.round(r[0]), Math.round(r[1])], trade: tradeOf(p) } : {}) };
   }
   // Keep the room that is open: again in its own place; or as one more room of the project it is joining; or as the
   // first room of a new project. Answers { again, whole, why }: whole, when the room itself is kept and can be opened
@@ -861,7 +893,7 @@ const Acct = (() => {
     try { user = (await api('/me', { kind: b.dataset.kind })).user; } catch (e) { /* it stays a home account; the question can be asked again later */ }
     $('acctKind').hidden = true; signedIn();
   };
-  const gone = () => { keep(''); mem = ''; user = null; projects = []; requests = []; saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; lean.clear(); close(); render(); };
+  const gone = () => { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; hasLogo = false; noLogo(); saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; lean.clear(); close(); render(); };
   $('signOut').onclick = async () => {
     try { await api('/signout'); } catch (e) { /* signed out on this device either way */ }
     gone(); flash('Signed out.');
@@ -878,11 +910,60 @@ const Acct = (() => {
     try { cfg = await api('/config', null, 'GET'); } catch (e) { return; }
     await allowance();
     render();
-    if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; } catch (e) { /* not signed in any more */ } render(); }
+    if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo; } catch (e) { /* not signed in any more */ } render(); }
   })();
+
+  // ---- a proposal (V55, pro.js). The room that is open is kept first: the proposal's pictures are the ones the account
+  //      keeps for sending. Then every room of its project, as a proposal would list it, or why it is left out.
+  async function proposalRooms() {
+    if (!user) throw Error('Sign in first.');
+    await settle('Finishing the room first…'); await idle(); working = true;
+    try {
+      if (!kept() || mark() !== saved.mark || !(lean.get(saved.room) || {}).send) {
+        const r = await store();
+        if (r.why || !r.whole) throw Error('This room could not be saved, so a proposal cannot be made yet' + (r.why ? ': ' + r.why : '.'));
+      }
+    } finally { working = false; }
+    rooms(); flash('');
+    const p = proj(saved.id), job = capture(p.job || {}, S.ans, saved.room, asking());
+    for (const r of p.rooms) {      // the small part of each other room that its price needs
+      if (r.id === saved.room || !r.whole) continue;
+      if (!lean.has(r.id)) await fetchLean(r.id);
+      for (let i = 0; i < 100 && !lean.has(r.id); i++) await sleep(100);      // (it was being read already)
+    }
+    return p.rooms.map((r) => {
+      const row = { id: r.id, name: r.name, sheet: null, why: '' }, k = lean.get(r.id);
+      if (r.id === saved.room) { const mine = priced(); if (mine.paint || mine.floor) row.sheet = proHook.sheet(mine); else row.why = 'nothing picked yet'; }
+      else if (!r.whole) row.why = 'not saved whole';
+      else if (!k || k.failed) row.why = 'could not be read';
+      else {
+        const ans = effective(k.state.ans, job, r.id);
+        const x = standIn(k, ans, () => { const q = priced(); return { any: !!(q.paint || q.floor), open: asking().filter((a) => !ans[a]).length, sheet: proHook.sheet(q) }; });
+        if (!x.any) row.why = 'nothing picked yet'; else if (x.open) row.why = 'not priced yet'; else if (!k.send) row.why = 'open it once, so its picture is kept'; else row.sheet = x.sheet;
+      }
+      return row;
+    });
+  }
+  async function sendProposal(body) {
+    const d = await api('/projects/' + saved.id + '/proposal', body);
+    proposals.unshift(d.proposal); return d.proposal;
+  }
+  // The business's logo. It is read with the session, so it is fetched and handed to the page as a picture of its own.
+  function noLogo() { if (logoShown) URL.revokeObjectURL(logoShown); logoShown = ''; }
+  async function logoUrl() {
+    if (!hasLogo) return '';
+    if (logoShown) return logoShown;
+    try {
+      const res = await fetch(API + '/api/account/logo', { headers: { 'X-Account': token() || mem }, signal: AbortSignal.timeout(20000) });
+      if (!res.ok) return '';
+      noLogo(); logoShown = URL.createObjectURL(await res.blob());
+    } catch (e) { return ''; }
+    return logoShown;
+  }
+  async function setLogo(img) { const d = await api('/logo', { img: img || null }); hasLogo = !!d.logo; noLogo(); }
 
   // Change what the account is: its kind (home or pro), or a business account's rates.
   async function update(patch) { user = (await api('/me', patch)).user; render(); return user; }
-  return { open, close, save, update, withGoogle, allowance, kept, leave: leaveNow, rooms, get every() { return every; }, set every(ms) { every = ms; },
+  return { open, close, save, update, withGoogle, allowance, kept, leave: leaveNow, rooms, proposalRooms, sendProposal, logoUrl, setLogo, get logo() { return hasLogo; }, get proposals() { return proposals; }, get every() { return every; }, set every(ms) { every = ms; },
            get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get requests() { return requests; }, get ready() { return cfg.ready; } };
 })();
