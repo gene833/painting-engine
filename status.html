@@ -28,7 +28,7 @@
       <p class="fine" id="estimateFine">Before tax. An estimate from your photos and answers. It becomes a price when a painter confirms it. The agreement for the job is between you and the painter.</p>
     </div>
     <h2>Keep this page</h2>
-    <p class="sub" style="margin-top:0">Replies show up here. Save the link so you can come back.</p>
+    <p class="sub" style="margin-top:0" id="keepText">Replies show up here. Save the link so you can come back.</p>
     <div class="stack" style="margin-top:12px">
       <button class="btn plain" type="button" id="copyLink">Copy my link</button>
       <p class="copy" id="linkText" hidden></p>
@@ -156,6 +156,7 @@ function render() {
   const host = $('replies'); host.replaceChildren(...v.picks.map((k) => replyCard(k, true)));
   $('estimate').textContent = money(v.estimate.range[0]) + ' to ' + money(v.estimate.range[1]);
   // a request for a whole project (V51): the rooms that went, each with its own estimate
+  $('keepText').textContent = v.told ? 'Replies show up here, and we email you when one comes in. The link to this page is in that email too.' : 'Replies show up here. Save the link so you can come back.';
   const went = Array.isArray(v.rooms) ? v.rooms : [], list = $('roomsSent'); list.replaceChildren(); list.hidden = !went.length;
   $('estimateLabel').textContent = went.length ? 'Your AI estimate for ' + (went.length === 1 ? '1 room' : went.length + ' rooms') : 'Your AI estimate';
   went.forEach((r, i) => {

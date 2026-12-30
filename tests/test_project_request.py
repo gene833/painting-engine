@@ -248,3 +248,18 @@ def test_a_database_from_before_project_requests_gains_its_columns_and_keeps_its
         assert c.post("/api/match/jobs", json=body, headers=CODE).status_code == 201
     finally:
         M._engine = None
+
+
+def test_a_project_request_sends_its_notices_with_the_rooms_named(c, outbox, monkeypatch):
+    """V53: the same notices a one-room request sends, saying it is a project and which rooms."""
+    monkeypatch.setenv("EMAIL_KEY", "re_test_key"); monkeypatch.setenv("EMAIL_FROM", "HueQuote <hello@huequote.test>"); monkeypatch.delenv("SITE_URL", raising=False)
+    dana = sign_in(c, "dana@example.com")
+    pro = contractor(c, "Cedar Lane Builders", email="cedar@example.com", alerts="email")
+    pid, (kitchen, den) = project(c, dana)
+    outbox.clear()
+    token = send(c, dana, pid, [{"id": kitchen, "job": PAINT}, {"id": den, "job": FLOOR}], painters=[pro]).get_json()["token"]
+    mine, theirs = outbox
+    assert mine["to"] == "dana@example.com" and "your request went to the 1 general contractor you picked. It covers 2 rooms: Kitchen, Den." in mine["text"]
+    assert "Your AI estimate is $2,915 to $3,865." in mine["text"] and "https://huequote.com/status.html#" + token in mine["text"]
+    assert theirs["to"] == "cedar@example.com" and theirs["subject"] == "New paint and flooring request in East Windsor" and "a project of 2 rooms" in theirs["text"] and "The AI estimate is $3,385." in theirs["text"]
+    assert "dana@" not in theirs["text"] + theirs["html"] and token not in theirs["text"] + theirs["html"]
