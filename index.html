@@ -296,6 +296,31 @@ html.asking{overflow:hidden}
 .priceline.total{border-bottom:0;border-top:1.5px solid var(--ink);margin-top:-1px;font-weight:600}
 .priceline.total b{font-size:21px;font-weight:600;letter-spacing:-.03em}
 .priceline{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:16px;font-weight:500}
+/* a business account's price (V54): each line is a button, to change what it comes to; a line changed by hand says so */
+button.priceline.own{width:100%;min-height:54px;border-width:0 0 1px;border-radius:0;background:none;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
+button.priceline.own.total{border-width:1.5px 0 0;border-top-color:var(--ink)}
+button.priceline.own>div{min-width:0}
+button.priceline.own b::after{content:"›";margin-left:8px;color:var(--quiet);font-weight:400}
+button.priceline.own:focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:8px}
+.priceline .byhand{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:#EFEEEA;color:var(--muted);font-size:11.5px;font-weight:500;vertical-align:1px}
+#proTools{margin-top:12px}
+/* its rates: a name, a box for the dollars, and what the amount is for */
+#ratesPop .box{max-width:560px}
+#ratesList h4{margin:20px 0 4px;font-size:15px;font-weight:600;letter-spacing:-.01em}
+.rate{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.rate>span:first-child{flex:1;min-width:0}
+.rate>small{flex:none;width:68px;color:var(--quiet);font-size:13px}
+.dollar{position:relative;display:block}
+.dollar::before{content:"$";position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--quiet);font-size:16px;pointer-events:none}
+.dollar input{padding-left:28px!important;font-variant-numeric:lining-nums tabular-nums}
+.rate .dollar{flex:none;width:112px}
+.rate .dollar input{width:100%;min-height:44px;padding:8px 10px 8px 28px;border-radius:12px;border:0;box-shadow:inset 0 0 0 1px var(--edge);background:#fff;font-size:16px;text-align:right}
+.rate .dollar input.changed{box-shadow:inset 0 0 0 1.5px var(--ink)}
+#ratesPop .btn,#linePop .btn,#sizePop .btn{margin-top:16px}
+#lineQuick{margin-top:12px}
+.sizegrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:14px}
+.sizegrid .field{margin:0}
+.sizegrid .field input{padding:10px 12px;text-align:center;font-variant-numeric:tabular-nums}
 .priceline small{display:block;margin-top:2px;color:var(--quiet);font-size:13px;font-weight:400}
 .priceline b{font-size:16px;font-weight:500;white-space:nowrap;font-variant-numeric:lining-nums tabular-nums}
 /* the whole project (V48): each room with what it could cost, and the total. A room's line opens that room's price. */
@@ -525,7 +550,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 </head>
 <body>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V53</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V54</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <div id="intro">
     <div class="hero" id="hero">
@@ -678,6 +703,9 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
         <h3 id="priceTitle">Price for this look</h3>
         <div id="priceLines" style="margin-top:4px"></div>
         <p class="fine" id="priceNote"></p>
+        <!-- a business account (pro.js): the room's sizes to check, a line to add, and the way to its rates -->
+        <div class="chips" id="proTools" hidden><button type="button" class="chip" id="proSize">Room size</button><button type="button" class="chip" id="proAdd">+ Add a line</button><button type="button" class="chip" id="proRates">My rates</button></div>
+        <p class="fine" id="proNext" hidden>Sending this to your customer as a proposal comes next.</p>
         <!-- a project with more than one room: each room with what it could cost, and the total (account.js) -->
         <div id="projPrice" hidden>
           <h4>The whole project</h4>
@@ -703,7 +731,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V53</p>
+          <p class="fine">Private preview · V54</p>
         </details>
       </div>
       </div>
@@ -794,6 +822,55 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       <div class="opts" id="askList" role="radiogroup" aria-labelledby="askTitle"></div>
     </div>
     <div class="foot"><button class="btn" type="button" id="askGo" disabled>Next</button></div>
+  </div>
+</div>
+
+<!-- a business account (V54, pro.js): its own rates, and the pop-ups of its price: a line, the room's sizes -->
+<div class="pop" id="ratesPop" role="dialog" aria-modal="true" aria-labelledby="ratesTitle" hidden>
+  <div class="box" id="ratesBox" tabindex="-1">
+    <button type="button" class="x" id="ratesClose" aria-label="Close">&times;</button>
+    <form id="ratesForm" novalidate>
+      <h3 id="ratesTitle">My rates</h3>
+      <p class="note" style="margin-top:8px">What you charge. Each job’s price starts from these, and any job’s price can still be changed by hand. Only you see them.</p>
+      <div id="ratesList"></div>
+      <p class="msg" id="ratesMsg" role="alert" hidden></p>
+      <button class="btn" type="submit" id="ratesSave">Save my rates</button>
+      <div class="row" style="justify-content:center"><button class="btn text small" type="button" id="ratesReset">Put the standard numbers back</button></div>
+    </form>
+  </div>
+</div>
+<div class="pop top" id="linePop" role="dialog" aria-modal="true" aria-labelledby="lineTitle" hidden>
+  <div class="box" id="lineBox" tabindex="-1">
+    <button type="button" class="x" id="lineClose" aria-label="Close">&times;</button>
+    <form id="lineForm" novalidate>
+      <h3 id="lineTitle"></h3>
+      <p class="note" id="lineWhy" style="margin-top:8px"></p>
+      <div class="chips" id="lineQuick" hidden></div>
+      <label class="field" id="lineNameField" style="margin:14px 0 0" hidden>What it is<input id="lineName" maxlength="60" autocomplete="off" placeholder="Patch the ceiling by the window"></label>
+      <label class="field" style="margin:14px 0 0"><span id="lineAmountLabel">Your price for it</span><span class="dollar"><input id="lineAmount" inputmode="decimal" autocomplete="off" maxlength="12" enterkeyhint="done"></span></label>
+      <p class="msg" id="lineMsg" role="alert" hidden></p>
+      <button class="btn" type="submit" id="lineSave">Save</button>
+      <div class="row" style="justify-content:center"><button class="btn text small" type="button" id="lineReset" hidden></button></div>
+    </form>
+  </div>
+</div>
+<div class="pop top" id="sizePop" role="dialog" aria-modal="true" aria-labelledby="sizeTitle" hidden>
+  <div class="box" id="sizeBox" tabindex="-1">
+    <button type="button" class="x" id="sizeClose" aria-label="Close">&times;</button>
+    <form id="sizeForm" novalidate>
+      <h3 id="sizeTitle">Room size</h3>
+      <p class="note" id="sizeWhy" style="margin-top:8px"></p>
+      <div class="sizegrid">
+        <label class="field">Length, ft<input id="sizeL" inputmode="decimal" autocomplete="off" maxlength="6"></label>
+        <label class="field">Width, ft<input id="sizeW" inputmode="decimal" autocomplete="off" maxlength="6"></label>
+        <label class="field">Ceiling, ft<input id="sizeH" inputmode="decimal" autocomplete="off" maxlength="6"></label>
+        <label class="field">Doors<input id="sizeD" inputmode="numeric" autocomplete="off" maxlength="3"></label>
+        <label class="field">Windows<input id="sizeV" inputmode="numeric" autocomplete="off" maxlength="3"></label>
+      </div>
+      <p class="msg" id="sizeMsg" role="alert" hidden></p>
+      <button class="btn" type="submit" id="sizeSave">Use these sizes</button>
+      <div class="row" style="justify-content:center"><button class="btn text small" type="button" id="sizeReset" hidden>Go back to the photo’s sizes</button></div>
+    </form>
   </div>
 </div>
 
@@ -890,6 +967,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
     <div id="acctMine" hidden>
       <p class="note" id="acctWho" style="margin-top:8px"></p>
       <p class="fine" id="acctFree" style="margin-top:8px" hidden></p>
+      <div id="acctPro" hidden><p class="fine" id="acctProNote" style="margin-top:8px"></p><div class="chips" id="acctProChips" style="margin-top:8px"></div></div>
       <button type="button" class="btn outline" id="projNew">+ New project</button>
       <div id="projList"></div>
       <div id="reqLoose" hidden></div>
@@ -1075,7 +1153,7 @@ const S = { photo: null, first: null, pic: null, pid: 0, run: 0,
             sel: [], marked: false, target: 'walls', base: null, glow: null, glowKey: '', spec: { colors: {}, floor: '', floorOpt: null },
             looks: [], look: -1, view: 'room', split: 0.5, scan: null, drag: null, press: null, spent: 0, busy: false, next: 1000, more: false,
             recent: [], lib: { open: false, family: 0, lead: '', strip: '' },
-            step: 'design', ans: {}, askAt: 0,
+            step: 'design', ans: {}, askAt: 0, pro: null,
             sample: null, raw: null, ideas: [], tab: 'change', paintAt: 'walls', floorMore: false };      // sample: the sample room, when that is what is open; raw: their own room as the server sent it      // step: 'design' (changing the room), 'ask' (the questions), 'price'
 const H = [], R = [];                         // what Undo steps back through, and what Redo brings back
 const M = { zip: '', trade: '', painters: [], google: [], picked: [], limit: 3 };
@@ -1243,6 +1321,7 @@ $('backDoor').onclick = () => { showSetup(true); scrollTo(0, 0); };
 $('sampleTry').onclick = () => { showSetup(true); scrollTo(0, 0); };
 let FREE_USE = false;      // set by account.js when the server says a room can be made without an access code
 let roomsHook = null;      // set by account.js: draws the row of rooms. Called whenever the screen is drawn.
+let proHook = null;        // set by pro.js (V54): a business account's own questions and price, in place of the homeowner's
 let priceHook = null;      // set by account.js: lists the project's rooms and their total under the price. Called whenever the price is drawn.
 const ready = () => { $('buildBtn').disabled = S.busy || !(S.photo && $('consent').checked && (FREE_USE || $('code').value.trim().length >= 24)); };
 $('consent').onchange = ready; $('code').oninput = ready;
@@ -1314,7 +1393,7 @@ const segUnits = (seg) => ((seg.quality && seg.quality.wall_attempts) || [1]).le
 async function openRoom(seg, sample, saved) {
   const pic = await readPicture(seg, false);
   H.length = 0; R.length = 0; forget();
-  Object.assign(S, { first: pic.canvas, step: 'design', ans: {}, askAt: 0, spec: { colors: {}, floor: '', floorOpt: null }, looks: [], look: -1, view: 'room',
+  Object.assign(S, { first: pic.canvas, step: 'design', ans: {}, askAt: 0, pro: null, spec: { colors: {}, floor: '', floorOpt: null }, looks: [], look: -1, view: 'room',
                      sample: sample ? seg : null, scan: sample ? seg.scan || 'failed' : saved && saved.scan ? saved.scan : null,
                      raw: sample ? null : { seg: { photo: seg.photo, mask: seg.mask, mask_format: seg.mask_format, floor: seg.floor, object_map: seg.object_map, objects: seg.objects || [] }, empty: saved && saved.empty ? saved.empty : null } });
   Object.assign(M, { trade: '', painters: [], google: [], picked: [] }); closePros(); $('pickStep').hidden = true; $('talk').replaceChildren();
@@ -2393,11 +2472,11 @@ function askKind(q) { const p = priced(); return q === 'supply' ? 'Painting' : q
 let askTimer = 0;
 function renderAsk(way) {
   const list = asking(); S.askAt = Math.max(0, Math.min(S.askAt || 0, list.length - 1));
-  const key = list[S.askAt], q = QUESTIONS[key], host = $('askList'), last = S.askAt === list.length - 1; host.replaceChildren(); host.dataset.q = key;
+  const key = list[S.askAt], mine = proHook && proHook.on() ? proHook.ask(key) : null, q = mine || QUESTIONS[key], host = $('askList'), last = S.askAt === list.length - 1; host.replaceChildren(); host.dataset.q = key;
   $('askCount').textContent = (S.askAt + 1) + ' of ' + list.length; $('askBar').style.width = Math.round((S.askAt + (S.ans[key] ? 1 : 0)) / list.length * 100) + '%';
   $('askKind').textContent = askKind(key); $('askTitle').textContent = q.ask; $('askHelp').textContent = q.help; $('askHelp').hidden = !q.help;
   for (const [value, name, sub] of q.opts) {
-    const title = key === 'supply' && value === 'pro' && tradeOf(priced()) === 'general' ? 'The contractor' : name;
+    const title = !mine && key === 'supply' && value === 'pro' && tradeOf(priced()) === 'general' ? 'The contractor' : name;
     const b = document.createElement('button'), t = document.createElement('span'), mark = document.createElement('i'); b.type = 'button'; b.className = 'opt'; b.dataset.q = key; b.dataset.value = value;
     b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(S.ans[key] === value)); t.textContent = title;
     if (sub) { const u = document.createElement('small'); u.textContent = sub; t.append(u); }
@@ -2937,6 +3016,7 @@ function priceLines(p) {
 function renderPrice() {
   if (!S.pic) return;
   const p = priced(), host = $('priceLines'), lines = priceLines(p), whole = forProject(), t = tradeNow(p), [one, many, Many] = TRADE[t]; host.replaceChildren();
+  if (proHook && proHook.price(p)) { if (priceHook) priceHook(); return; }      // a business account: its own price, from its own rates (pro.js)
   const line = (title, sub, range, total) => {
     const row = document.createElement('div'), a = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'); row.className = 'priceline' + (total ? ' total' : '');
     a.textContent = title; s.textContent = sub; if (sub) a.append(s); b.textContent = range ? money(range[0]) + ' – ' + money(range[1]) : 'On site'; row.append(a, b); host.append(row);
@@ -3086,6 +3166,7 @@ $('contactClose').onclick = leaveContact;
 $('contactPop').onclick = (e) => { if (e.target === $('contactPop')) leaveContact(); };      // a tap on the dimmed page puts it away
 addEventListener('keydown', (e) => {      // Escape steps back one pop-up
   if (e.key !== 'Escape') return;
+  if (proHook && proHook.close()) return;
   if (!$('contactPop').hidden) leaveContact(); else if (!$('zipPop').hidden) leaveZip(); else if (!$('proPop').hidden) closePros(); else if (sendHook) sendHook.close();
 });
 // The job file of a room, as the customer saw its estimate, line by line. One price to say yes to: the painting estimate
@@ -3127,6 +3208,7 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=53"></script>
+<script src="account.js?v=54"></script>
+<script src="pro.js?v=54"></script>
 </body>
 </html>

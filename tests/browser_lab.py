@@ -667,7 +667,7 @@ async def phone(b):
     assert await pg.evaluate("[S.view, T.versions()[3], document.getElementById('seeBtn').textContent]") == ["look", "AI picture 3 *", "Back to my room"] and "could not be opened for more changes" in await pg.inner_text("#toast")
     await pg.click("#seeBtn"); assert await pg.evaluate("[S.view, S.pic.id]") == ["room", here[0]]; await tab(pg, "change")
     # the owner's tools are at the foot of Versions, closed
-    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V53')]") == [True, False, True]
+    assert await pg.evaluate("[document.querySelector('#versionsCard details.owner') !== null, document.querySelector('details.owner').open, document.querySelector('details.owner').textContent.includes('Private preview · V54')]") == [True, False, True]
 
     # the price comes at the end: See my price, then the questions a photo cannot answer, one at a time on a screen of their own
     await pg.wait_for_function("S.scan && typeof S.scan === 'object'", timeout=30000)

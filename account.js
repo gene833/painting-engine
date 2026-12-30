@@ -80,6 +80,7 @@ const Acct = (() => {
     if (news) $('acctBtn').setAttribute('aria-label', 'My projects, ' + said + ' waiting, signed in as ' + user.email);
     for (const b of document.querySelectorAll('.myprojects')) b.textContent = 'My projects' + (news ? ' · ' + said : '');
     if (!$('acctPop').hidden) state(user ? ($('acctKind').hidden ? 'mine' : 'kind') : 'in');
+    if (typeof proHook !== 'undefined' && proHook) proHook.account();      // a business account's own price (V54, pro.js)
     rooms();
   }
   function state(which) {
@@ -268,7 +269,7 @@ const Acct = (() => {
   const spriteId = (c) => { if (!sprites.has(c)) sprites.set(c, { n: ++spriteN, url: '' }); return sprites.get(c).n; };
   function mark() {
     const pic = S.pic;
-    return JSON.stringify([pic.id, V.length, S.paint, S.floorKey, S.floorOpt, Math.round(S.turn * 1000), S.turnSet, S.asked, S.spec, S.staged, S.ans, !!(S.raw && S.raw.empty), pic.emptied, !!S.scan && typeof S.scan === 'object',
+    return JSON.stringify([pic.id, V.length, S.paint, S.floorKey, S.floorOpt, Math.round(S.turn * 1000), S.turnSet, S.asked, S.spec, S.staged, S.ans, S.pro || null, !!(S.raw && S.raw.empty), pic.emptied, !!S.scan && typeof S.scan === 'object',
       pic.things.map((t) => [t.copy ? 'c' + (t.source || t).id : t.id, t.ax, t.ay, t.grow, t.flip, t.hidden, t.moved, t.sprite === t.cutout ? 0 : spriteId(t.sprite), t.fit])]);
   }
   const unsettled = () => !!S.pic && (S.pic.emptying === 'running' || S.scan === 'running');      // the AI is still drawing the room without its furniture, or reading its size
@@ -302,16 +303,20 @@ const Acct = (() => {
   // A room that is not open, priced from what is kept of it. The page's own sums do it: its colors, floor, size and
   // answers stand in for the open room's for the length of one call, and are put back.
   function standIn(k, ans, work) {
-    const st = k.state || {}, was = { pic: S.pic, paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, spec: S.spec, ans: S.ans, scan: S.scan };
+    const st = k.state || {}, was = { pic: S.pic, paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, spec: S.spec, ans: S.ans, scan: S.scan, pro: S.pro };
     try {
       Object.assign(S, { pic: { surfaces: k.surfaces || [1, 2, 3, 4, 5, 6] }, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || was.floorOpt,
-                         spec: st.spec || { colors: {}, floor: '', floorOpt: null }, ans, scan: k.scan });
+                         spec: st.spec || { colors: {}, floor: '', floorOpt: null }, ans, scan: k.scan, pro: pro() ? proHook.clean(st.pro) : null });
       return work();
     } finally { Object.assign(S, was); }
   }
   function priceOf(k, ans) {
-    return standIn(k, ans, () => { const p = priced(), asks = asking(); return { total: p.total.slice(), any: !!(p.paint || p.floor), open: asks.filter((q) => !ans[q]).length, trade: tradeOf(p) }; });
+    return standIn(k, ans, () => { const p = priced(), asks = asking(); return { total: own(p), any: !!(p.paint || p.floor), open: asks.filter((q) => !ans[q]).length, trade: tradeOf(p) }; });
   }
+  // A business account (V54, pro.js) has a price of its own, one number, where a home account has an estimate, a range.
+  const pro = () => typeof proHook !== 'undefined' && !!proHook && proHook.on();
+  const own = (p) => { if (!pro()) return p.total.slice(); const t = proHook.total(p); return [t, t]; };
+  const span = (r) => (r[0] === r[1] ? money(r[0]) : money(r[0]) + ' – ' + money(r[1]));
   // Its job file for a request to pros, put together by the page's own jobFile, as the open room's is.
   const jobOf = (k, ans) => standIn(k, ans, () => jobFile(priced(), k.baked, k.baked || k.moved));
   // Every room of the open project, as the price screen lists it and as a request would take it: what it could cost,
@@ -323,7 +328,7 @@ const Acct = (() => {
     const job = capture(p.job || {}, S.ans, saved.room, asking());
     return p.rooms.map((r) => {
       const here = r.id === saved.room, k = lean.get(r.id), row = { r, here, k, range: null, words: '', trade: '', can: false, ans: null };
-      if (here) { const mine = priced(); if (mine.paint || mine.floor) { row.range = mine.total; row.trade = tradeOf(mine); row.can = true; } else row.words = 'Nothing picked yet'; }
+      if (here) { const mine = priced(); if (mine.paint || mine.floor) { row.range = own(mine); row.trade = tradeOf(mine); row.can = true; } else row.words = 'Nothing picked yet'; }
       else if (!r.whole) row.words = 'Not saved yet';
       else if (!k) { row.words = 'Adding it up…'; fetchLean(r.id); }
       else if (k.failed) row.words = 'Could not be read';
@@ -339,7 +344,8 @@ const Acct = (() => {
   function projectPrice() {
     const box = $('projPrice'), p = kept() ? proj(saved.id) : null, on = !!p && p.rooms.length > 1 && S.step === 'price';
     const me = p && p.rooms.find((r) => r.id === saved.room);
-    $('priceTitle').textContent = p && p.rooms.length > 1 && me ? 'Price for ' + me.name : 'Price for this look';
+    const mine = pro();
+    $('priceTitle').textContent = (mine ? 'Your price for ' : 'Price for ') + (p && p.rooms.length > 1 && me ? me.name : 'this look');
     box.hidden = !on; if (!on) return;
     const host = $('projLines'), sum = [0, 0]; let done = 0;
     host.replaceChildren();
@@ -347,15 +353,17 @@ const Acct = (() => {
       const row = document.createElement(here || !r.whole ? 'div' : 'button'), a = document.createElement('div'), sub = document.createElement('small');
       row.className = 'priceline roomline' + (here ? ' here' : '') + (!here && !r.whole ? ' off' : ''); a.textContent = r.name; if (here) { sub.textContent = 'This room'; a.append(sub); }
       const b = document.createElement(range ? 'b' : 'span'); if (!range) b.className = 'wait';
-      b.textContent = range ? money(range[0]) + ' – ' + money(range[1]) : words; row.append(a, b);
+      b.textContent = range ? span(range) : words; row.append(a, b);
       if (row.tagName === 'BUTTON') { row.type = 'button'; row.setAttribute('aria-label', r.name + ': ' + b.textContent + '. Open its price.'); row.onclick = () => enter(p, r, 'price'); }
       if (range) { sum[0] += range[0]; sum[1] += range[1]; done++; }
       host.append(row);
     }
     const total = document.createElement('div'), t = document.createElement('div'), ts = document.createElement('small'), tb = document.createElement('b'), all = done === p.rooms.length;
-    total.className = 'priceline total'; t.textContent = all ? 'Project total' : 'Total so far'; ts.textContent = all ? p.rooms.length + ' rooms' : done + ' of ' + p.rooms.length + ' rooms priced'; t.append(ts);
-    tb.textContent = done ? money(sum[0]) + ' – ' + money(sum[1]) : '–'; total.append(t, tb); host.append(total);
-    $('projNote').textContent = (all ? '' : 'Tap a room to price it. ') + ($('sendPop') ? 'One request to pros can cover every room that has a price.' : 'For now a request to pros covers the room that is open.');      // (a page from before V51 sends one room)
+    const least = mine && all ? proHook.least() : 0, raised = least > sum[0];      // the smallest job a pro takes is a matter for the whole project, once every room has its price
+    if (raised) sum[0] = sum[1] = least;
+    total.className = 'priceline total'; t.textContent = all ? 'Project total' : 'Total so far'; ts.textContent = raised ? p.rooms.length + ' rooms, at the smallest job you take' : all ? p.rooms.length + ' rooms' : done + ' of ' + p.rooms.length + ' rooms priced'; t.append(ts);
+    tb.textContent = done ? span(sum) : '–'; total.append(t, tb); host.append(total);
+    $('projNote').textContent = (all ? '' : 'Tap a room to price it. ') + (mine ? '' : $('sendPop') ? 'One request to pros can cover every room that has a price.' : 'For now a request to pros covers the room that is open.');      // (a page from before V51 sends one room)
     if ($('sendPop') && !$('sendPop').hidden) renderSend();      // a room's sums came in while the rooms of a request were being chosen
   }
   // ---- one request to pros for the whole project (V51). On the price screen of a project with several rooms, the
@@ -504,7 +512,7 @@ const Acct = (() => {
     if (!parts.has('look') || saved.look !== sum) { await putPart(rid, 'look', { img: shot.painted }); parts.add('look'); saved.look = sum; }
     names.push('look', 'before');
     await putPart(rid, 'index', { v: 1, versions: meta, parts: names, look: sum, scan: S.scan && typeof S.scan === 'object' ? S.scan : null, stage, things: furnished(), surfaces: pic.surfaces.slice(),
-      state: { paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec, ans: S.ans } });
+      state: { paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec, ans: S.ans, pro: S.pro || null } });      // pro: what a business account changed by hand in this room's price (V54)
     for (const n of [...parts]) if (!names.includes(n)) parts.delete(n);
     return true;
   }
@@ -646,6 +654,7 @@ const Acct = (() => {
       restore({ pic, list: f.list, props: f.props, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || S.floorOpt,
                 turn: typeof st.turn === 'number' ? st.turn : pic.aim, turnSet: !!st.turnSet, asked: st.asked || [], staged: f.staged, spec: st.spec || S.spec });
       S.ans = effective(st.ans, (proj(p.id) || p).job, r.id);          // what was answered for this room's price, and for the whole job, so it is not asked again
+      S.pro = pro() ? proHook.clean(st.pro) : st.pro || null;          // what a business account changed by hand in its price (a page with no pro.js carries it along untouched)
       const current = Array.isArray(idx.surfaces) && has.includes('look');      // kept before V48 (nothing to work its price out from) or before V51 (no picture to send): it is kept once more, with both
       S.target = 'walls'; H.length = 0; R.length = 0; renderAll();
       if (current) saved.mark = mark();
@@ -872,6 +881,8 @@ const Acct = (() => {
     if (cfg.ready && token()) { try { const d = await api('/me', null, 'GET'); user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; } catch (e) { /* not signed in any more */ } render(); }
   })();
 
-  return { open, close, save, withGoogle, allowance, kept, leave: leaveNow, rooms, get every() { return every; }, set every(ms) { every = ms; },
+  // Change what the account is: its kind (home or pro), or a business account's rates.
+  async function update(patch) { user = (await api('/me', patch)).user; render(); return user; }
+  return { open, close, save, update, withGoogle, allowance, kept, leave: leaveNow, rooms, get every() { return every; }, set every(ms) { every = ms; },
            get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get requests() { return requests; }, get ready() { return cfg.ready; } };
 })();

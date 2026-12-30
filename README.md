@@ -323,6 +323,42 @@ bottom of the screen as before, so nothing there moved. None of this touches the
   database made by the V50 code: the two new columns are added, a V50 request still reads, and a project
   whose rooms were kept by V50 is refused until its rooms are kept again.
 
+**A business account's own price (V54).** The first pass of the pro side: `pro.js` (new, loaded after
+`account.js`), a few hooks in `index.html`, the rates in `ai_beta/accounts.py`, with checks in
+`tests/test_pro.py` and a walk-through in `tests/browser_pro.py`. A proposal to send to the pro's own
+customer is the next pass; pros reached through the app's own requests are a different thing (`job.html`).
+
+- *Home or business.* An account has had a kind since V42 ("My home" or "My business"); until now it
+  changed nothing. My projects now says which it is and can change it. A home account sees what it
+  always saw: an estimate, a range, at typical published rates, and the way to local pros. A business
+  account sees a price: one number, from its own rates, and no "confirmed by a local painter".
+- *My rates.* 26 amounts in six groups (painting by the square foot, foot or piece; repairs by the
+  spot; floors installed by the square foot; taking out an old floor; stairs by the step; moving
+  furniture and the smallest job). They start at the standard numbers, read from the page's own tables
+  (`RATE_DEFAULTS`, the middle of `FLOOR_RATES`, `OLD_FLOOR`, `STAIR_RATES`, `FURNITURE_FEE`), so both
+  prices start in the same place. Kept with the account (`users.rates`, `POST /api/account/me` with
+  `rates`; known names only, each from 0 to 100,000; `null` puts the standard numbers back) and sent to
+  that account alone.
+- *The questions* before the price are the homeowner's four, in a pro's words ("Is the paint in your
+  price?"); the answers are the same values in `S.ans`.
+- *The price.* A line for each thing, with how much of it there is and the rate: walls, ceiling,
+  baseboards, casings, doors, a primer coat when the page's own sums call for one, setup, paint by the
+  gallon when the pro supplies it, furniture; a new floor (the pro's rate for the material, raised as
+  the standard one is for wide planks, herringbone, large or diagonal tile), the old floor, stairs. How
+  much of each comes from the page's own `estimate()` and `priced()`, the same as the homeowner's. A
+  room that comes to less than the smallest job is raised to it; in a project of several rooms that is
+  done once, on the project's total.
+- *By hand.* Tap a line to type over what it comes to (it then says "Your price", and the rate's own
+  amount is one tap back). Add a line: a repair at the pro's rate, one tap each, or anything in their
+  own words. Type over the total. Correct the room's sizes (length, width, ceiling, doors, windows),
+  and every amount that hangs on them follows. All of it is `S.pro`, kept with the room as its answers
+  are (`state.pro` in the room's index), so a room opened again shows the price as it was left.
+- *The engine is not touched.* `priced`, `priceLines`, `asking`, `estimate`, `floorRate` and the tables
+  are letter for letter what they were, and the lock holds. `renderPrice` and `renderAsk`, which are
+  not part of the engine, ask `proHook` first. A page from before V54 loads no `pro.js`, and the new
+  `account.js` carries a room's `state.pro` along untouched. The new column was also checked on
+  PostgreSQL 16 with a database made by the V53 code.
+
 **Notices by email (V53).** `ai_beta/mail.py` (sending), `ai_beta/notices.py` (the words) and the hooks in
 `ai_beta/match.py`, with checks in `tests/test_notices.py`. On when `EMAIL_KEY` and `EMAIL_FROM` are set
 (the same two that turn on sign-in by email code); with them unset nothing is sent and everything works.

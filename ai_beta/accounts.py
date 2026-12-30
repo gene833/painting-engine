@@ -48,6 +48,7 @@ users = sa.Table(
     sa.Column("email", sa.String(160), nullable=False, unique=True, index=True),
     sa.Column("name", sa.String(80), nullable=False, default=""),
     sa.Column("kind", sa.String(8), nullable=False, default="home"),          # home or pro
+    sa.Column("rates", sa.JSON),                                              # V54: a business account's own rates, as the page keeps them; none until they are set
     sa.Column("google_sub", sa.String(64), unique=True),                      # Google's own id for the person, if they ever signed in with Google
     sa.Column("created_at", sa.DateTime, nullable=False),
     sa.Column("seen_at", sa.DateTime, nullable=False),
@@ -219,7 +220,35 @@ def clean_summary(value):
 
 
 def user_view(u):
-    return {"email": u.email, "name": u.name, "kind": u.kind, "since": M.stamp(u.created_at)}
+    return {"email": u.email, "name": u.name, "kind": u.kind, "since": M.stamp(u.created_at), "rates": u.rates if isinstance(u.rates, dict) else None}
+
+
+# ---------------------------------------------------------------- a business account's own rates (V54)
+# What a pro charges, in dollars: for paint by the square foot, the foot or the piece; for a repair by the spot; for a
+# floor by the square foot installed; and a few flat amounts. The page works the price out from them (pro.js) and holds
+# the standard number for any that was never set, so only what was set is kept here. They are that account's alone:
+# nothing else reads them, and no other account or page is ever sent them.
+RATE_KEYS = ("wall", "ceil", "baseboard", "casing", "door", "primer", "setup", "gallon", "minimum",
+             "patchSmall", "patchMedium", "patchLarge", "crack", "stain", "peel",
+             "wood", "vinyl", "tile", "carpet", "oldCarpet", "oldWood", "oldTile", "stairCarpet", "stairVinyl", "stairWood", "furniture")
+MAX_RATE = 100000
+
+
+def clean_rates(value):
+    """Rates as the page sent them: known names only, each a number of dollars from zero up. None puts the standard
+    numbers back."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise Refused("Those rates could not be read")
+    out = {}
+    for k in RATE_KEYS:
+        if k in value:
+            v = value[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= MAX_RATE:      # (a number that is not a number fails the comparison too)
+                raise Refused("Each rate is a number of dollars, zero or more")
+            out[k] = round(float(v), 2)
+    return out
 
 
 def room_view(r, whole):
@@ -481,6 +510,8 @@ def change_me():
             change["name"] = M.text(j.get("name"), 80, "Name")
         if "kind" in j:
             change["kind"] = clean_kind(j.get("kind"))
+        if "rates" in j:
+            change["rates"] = clean_rates(j.get("rates"))
         if change:
             conn.execute(users.update().where(users.c.id == u.id).values(**change))
         return jsonify(user=user_view(conn.execute(sa.select(users).where(users.c.id == u.id)).first()))
