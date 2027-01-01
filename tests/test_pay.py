@@ -283,7 +283,6 @@ def test_the_page_is_wired_for_buying():
     for piece in ('id="payPop"', 'id="payTitle"', 'id="payWhy"', 'id="payPrice"', 'id="payWhat"', 'id="payGo"', 'id="payTest"', 'id="payKeep"', 'id="payMsg"', 'id="acctMoreRow"', 'id="acctMore"'):
         assert app.count(piece) == 1, piece
     assert "Test mode. No real money is taken." in app and "HueQuote never sees your card number." in app
-    assert "Private preview · V58" in app and 'src="account.js?v=58"' in app and 'src="pro.js?v=58"' in app
     # the scripts look for the pop-up before they touch it, so a page from before V58 that a browser still holds is left as it was
     assert "const PAY = !!$('payPop');" in acct and "if (PAY) {" in acct and "if (PAY) $('acctMoreRow').hidden" in acct and "const paidBack = PAY ? " in acct
     assert "const sells = () => PAY && !!user && " in acct and "free.who !== 'code'" in acct

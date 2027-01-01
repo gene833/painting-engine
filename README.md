@@ -363,6 +363,13 @@ price and sending to pros stay free.
 - Checks: `tests/test_pay.py` (with `tests/fake_stripe.py`, a stand-in for Stripe), and in a browser
   `tests/browser_pay.py` against `PAY=on FREE_USE=on FREE_ROOMS_ACCOUNT=1 FREE_PICTURES_ACCOUNT=1 python tests/run_local.py`,
   where the payment page is a stand-in on this machine. Still to come: the monthly plan, then real cards.
+
+**The furniture loading bar (V59).** A room opens with its colors and floor ready to change, while its furniture
+is still being got ready to move (about a minute with the real AI). For that time a small glass bar stands at the
+top of the photo, "Furniture is loading", filling by the clock as the other bars do; when the furniture is ready it
+says so for a moment and goes. It only reads `S.pic.emptying`: nothing about getting the furniture ready changes,
+a tap where it stands goes through to the photo, and the sample room never shows it. Check:
+`tests/browser_furnbar.py`.
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
   and `.../parts/<name>`): read by the link alone, with no sign-in and no access code, and not
   counted as an opening. The page knows the address before anything is drawn, so neither the door
