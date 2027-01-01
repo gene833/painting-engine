@@ -199,7 +199,7 @@ def test_the_editor_has_three_tabs_one_send_button_and_its_engine_under_lock():
     assert "<button" not in form and 'id="sayGo"' not in page and page.count("$('finishBtn').onclick = makeReal;") == 1      # no send arrow: Make it real is the only button that sends
     assert 'class="btn outline" type="button" id="finishBtn"' in page and 'class="btn" type="button" id="priceBtn"' in page    # See my price is the main one
     owner = page[page.index('id="versionsCard"'):page.index('<div id="dock">')]
-    assert '<details class="owner">' in owner and "Private preview · V58" in owner                             # the owner's tools, at the foot of Versions
+    assert '<details class="owner">' in owner and "Private preview · V59" in owner                             # the owner's tools, at the foot of Versions
     # a tablet and a computer (V38): three arrangements of the one room screen, and nothing of the phone's taken away
     assert "@media(max-width:899px),(orientation:portrait){" in page and "@media(min-width:900px) and (orientation:landscape){" in page
     assert "const narrow = matchMedia('(max-width:899px), (orientation:portrait)');" in page                 # the script and the styles agree on what a phone is
@@ -256,7 +256,7 @@ def test_accounts_show_only_when_connected_and_stay_out_of_the_engine():
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
     js = open(os.path.join(here, "account.js"), encoding="utf-8").read()
-    assert page.rstrip().endswith('<script src="account.js?v=58"></script>\n<script src="pro.js?v=58"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
+    assert page.rstrip().endswith('<script src="account.js?v=59"></script>\n<script src="pro.js?v=59"></script>\n</body>\n</html>')                         # after the page's own script, so it can read the room
     assert '<button type="button" class="chip" id="acctBtn" hidden>Sign in</button>' in page
     assert page.count('keeprow" hidden>') + page.count('keeprow filmkeep" hidden>') == 2 and page.count('class="chip saveroom"') + page.count('class="chip main saveroom"') == 2 and 'class="chip myprojects"' in page
     pop = page[page.index('<div class="pop" id="acctPop"'):page.index('<!-- a room of a project')]
@@ -381,3 +381,20 @@ def test_free_use_is_the_servers_to_decide_and_the_page_only_follows():
     admin = open(os.path.join(here, "admin.html"), encoding="utf-8").read()
     assert 'id="freeLine"' in admin and "call('free')" in admin
     assert "<strong>Free use.</strong>" in open(os.path.join(here, "privacy.html"), encoding="utf-8").read()
+
+
+def test_the_furniture_loading_bar_only_reads_where_the_furniture_stands():
+    """V59: while a room's furniture is still being got ready, a small bar stands at the top of the photo. It is walked
+    through in a real browser by tests/browser_furnbar.py; here, that it is on the photo and changes nothing."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    page = open(os.path.join(here, "index.html"), encoding="utf-8").read()
+    assert page.count('id="furnBar"') == 1 and 'id="furnText">Furniture is loading</span>' in page and page.count('id="furnMeter"') == 1
+    assert page.index('<div class="photo">') < page.index('id="furnBar"') < page.index('id="toast"')                      # on the photo itself
+    assert 'class="furnbar glass" id="furnBar" role="status" aria-live="polite" hidden>' in page                              # the thin glass of the other things on the photo, read out, and not there until needed
+    look = page[page.index(".furnbar{position:absolute"):page.index("@media(prefers-reduced-motion:reduce){.furnbar")]
+    assert "pointer-events:none" in look and "left:50%;transform:translateX(-50%)" in look                                   # a tap where it stands goes through to the photo
+    assert "@media(prefers-reduced-motion:reduce){.furnbar,.furnbar .track b{transition:none}}" in page
+    part = page[page.index("const furnSince = new WeakMap()"):page.index("setInterval(furnBar, 400);")]
+    assert "pic.emptying === 'running'" in part and "!S.sample" in part and "'Furniture is loading'" in part and "'Furniture is ready'" in part
+    for never in ("emptying =", "emptied =", "emptyRoom(", "call(", "callWhenFree(", "fetch(", "flash("):                     # it reads; it starts nothing, asks for nothing and says nothing else
+        assert never not in part.replace("emptying ===", "").replace("emptied ===", ""), never

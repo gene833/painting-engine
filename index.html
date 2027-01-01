@@ -40,6 +40,13 @@
 /* only while See my photo is on: which side is which */
 .statchip{position:absolute;z-index:2;left:10px;top:52px;padding:4px 9px;border-radius:999px;font-size:11.5px;line-height:15px;font-weight:600;color:var(--ink);pointer-events:none}
 .statchip.r{left:auto;right:10px}
+/* the furniture is still loading (V59): a small bar at the top of the photo, between the back arrow and the question mark */
+.furnbar{position:absolute;z-index:2;top:10px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:5px;min-width:148px;max-width:calc(100% - 116px);padding:7px 12px 8px;border-radius:14px;
+  font-size:12px;line-height:15px;font-weight:600;color:var(--ink);text-align:center;white-space:nowrap;pointer-events:none;transition:opacity .3s ease}
+.furnbar .track{display:block;height:3px;border-radius:2px;background:rgba(21,20,17,.16);overflow:hidden}
+.furnbar .track b{display:block;height:100%;width:0;border-radius:2px;background:var(--ink);transition:width .4s ease}
+.furnbar.done{opacity:0}
+@media(prefers-reduced-motion:reduce){.furnbar,.furnbar .track b{transition:none}}
 .lip{margin-top:8px}
 /* Every passing message (a tip as the room opens, "furniture will be ready in about a minute", "tap again to start
    over") pops up here: on the photo, over the row of small buttons, and goes by itself after a few seconds. Nothing
@@ -63,6 +70,7 @@
   .photo{border-radius:0;padding-bottom:22px}
   #room{max-height:40vh;max-height:40dvh}
   .over.top{top:max(10px,env(safe-area-inset-top))}
+  .furnbar{top:max(10px,env(safe-area-inset-top))}
   .statchip{top:calc(max(10px,env(safe-area-inset-top)) + 42px)}
   .over.low{bottom:32px}
   .toast{bottom:32px}
@@ -646,7 +654,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 <body>
 <script>if (/^#p=[A-Za-z0-9_-]{20,64}\.\d{1,2}$/.test(location.hash)) document.documentElement.classList.add('opening'); else try { if (localStorage.getItem('hqAccount') && localStorage.getItem('hqPro') === '1') document.documentElement.classList.add('prodash'); } catch (e) { /* private browsing: the door shows until the account is known */ }</script>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V58</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V59</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <!-- a room of a business's proposal, opened by its customer (V57, account.js): this stands while it is read, in the door's place -->
   <div id="tryWait"><h1 id="tryTitle">Opening your room</h1><p class="sub" id="tryText">One moment.</p><a class="btn plain" id="tryBack" style="margin-top:18px" hidden>Back to your proposal</a><a class="btn text small" id="tryHome" href="./" style="margin-top:8px" hidden>Go to HueQuote</a></div>
@@ -747,6 +755,8 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
             <button class="ib glass" type="button" id="againBtn" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
             <button class="ib bare" type="button" id="howBtn" aria-label="Show me how this works">?</button>
           </div>
+          <!-- while the furniture of this room is still being got ready to move (V59): a small bar at the top of the photo, so it is plain that it is still loading. It goes when the furniture is ready. -->
+          <div class="furnbar glass" id="furnBar" role="status" aria-live="polite" hidden><span id="furnText">Furniture is loading</span><i class="track" aria-hidden="true"><b id="furnMeter"></b></i></div>
           <span class="statchip glass" id="statChip" hidden></span><span class="statchip glass r" id="statChip2" hidden>Now</span>
           <div class="over low">
             <button class="pill glass" type="button" id="seeBtn" aria-pressed="false">See my photo</button>
@@ -869,7 +879,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V58</p>
+          <p class="fine">Private preview · V59</p>
         </details>
       </div>
       </div>
@@ -1447,6 +1457,26 @@ $('toast').onclick = () => { clearTimeout(flashTimer); note('flashMsg', ''); };
 // Moving or removing a thing needs the picture of the room without its furniture, which the AI draws in about a minute.
 // The room this was last seen running for; when it is in, the pop-up says so (see render()).
 let waitedFor = null;
+// While the furniture of the room on the screen is still being got ready (emptyRoom, which starts when a room opens or
+// an AI picture is made), a small bar stands at the top of the photo (V59), so it is plain that the furniture is still
+// loading. It fills by the clock: an estimate, as the other bars are, not a count. When the furniture is ready it says
+// so for a moment and goes. It only reads S.pic.emptying: nothing about getting the furniture ready is changed.
+const furnSince = new WeakMap(); let furnShown = null, furnBye = 0;
+function furnBar() {
+  const el = $('furnBar'), pic = S.pic, on = !!pic && !S.sample && !$('stage').hidden && pic.emptying === 'running';
+  if (on) {
+    if (!furnSince.has(pic)) furnSince.set(pic, performance.now());
+    clearTimeout(furnBye); furnBye = 0; furnShown = pic;
+    $('furnText').textContent = 'Furniture is loading'; el.classList.remove('done'); el.hidden = false;
+    $('furnMeter').style.width = Math.round(94 * (1 - Math.exp(-(performance.now() - furnSince.get(pic)) / 28000))) + '%';
+  } else if (furnShown) {
+    const ready = furnShown === pic && !$('stage').hidden && pic.emptying === 'ready' && pic.emptied; furnShown = null;
+    if (!ready) { el.hidden = true; return; }      // another picture is on the screen, or it could not be got ready (that is said when a piece is tapped)
+    $('furnMeter').style.width = '100%'; $('furnText').textContent = 'Furniture is ready';
+    furnBye = setTimeout(() => { el.classList.add('done'); furnBye = setTimeout(() => { el.hidden = true; furnBye = 0; }, 350); }, 1600);
+  }
+}
+setInterval(furnBar, 400);
 // Our own color library (palette.js): families of strips, seven steps each from light to dark. A color's name is its strip and its step.
 const LIB = { byHex: new Map(), byName: new Map(), strips: [], lab: null };
 PALETTE.forEach(([family, strips], f) => strips.forEach(([name, hexes]) => {
@@ -3449,7 +3479,7 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=58"></script>
-<script src="pro.js?v=58"></script>
+<script src="account.js?v=59"></script>
+<script src="pro.js?v=59"></script>
 </body>
 </html>
