@@ -35,6 +35,7 @@
     </div>
     <p class="msg" id="panelMsg" role="alert" hidden></p>
     <p class="sub" id="freeLine" style="margin-top:14px" hidden></p>
+    <p class="sub" id="payLine" style="margin-top:8px" hidden></p>
 
     <div id="tab-painters">
       <div class="row" style="justify-content:space-between;margin-top:18px"><h1 style="margin:0">Pros</h1><button class="btn small" type="button" id="addPainter">Add a pro</button></div>
@@ -129,6 +130,15 @@ async function loadAll() {
     $('freeLine').textContent = 'Free use is ' + (f.on ? 'ON' : 'OFF (only the access code works)') + '. ' + side('Visitors', f.visitors, f.visitor) + '. ' + side('Accounts', f.accounts, f.account) + '.';
     $('freeLine').hidden = false;
   } catch (e) { $('freeLine').hidden = true; }
+  // buying (V61): what has been sold through the payment pages, as the app knows it. Stripe's dashboard is the record of the money.
+  try {
+    const p = await call('pay'), n = (x, one, many) => x + ' ' + (x === 1 ? one : many), usd = (c) => '$' + (c % 100 ? (c / 100).toFixed(2) : c / 100);
+    const state = p.state === 'test' ? 'Buying is ON with test money.' : p.state === 'off' ? 'Buying is OFF (no Stripe key).' : p.state === 'not a test key' ? 'Buying is OFF: the Stripe key is not a test key.' : 'Buying is OFF until free use is on.';
+    const now = [p.plans.ending ? p.plans.ending + ' set to end' : '', p.plans.late ? p.plans.late + ' waiting for a payment' : ''].filter(Boolean).join(', ');
+    $('payLine').textContent = state + ' Packs sold: ' + p.packs.sold + ' (' + usd(p.packs.cents) + '). Monthly plans: ' + p.plans.on + ' on now' + (now ? ' (' + now + ')' : '') + ', ' + p.plans.ended + ' ended; ' + n(p.plans.started, 'first month', 'first months') + ' paid (' + usd(p.plans.cents) + '). '
+      + 'Taken in on the payment pages: ' + usd(p.packs.cents + p.plans.cents) + '. Payment pages not finished: ' + p.unfinished + '. Bought as packs and not used yet: ' + n(p.left.pictures, 'AI picture', 'AI pictures') + ' and ' + n(p.left.rooms, 'room', 'rooms') + '. Renewals and refunds are in Stripe.';
+    $('payLine').hidden = false;
+  } catch (e) { $('payLine').hidden = true; }
 }
 $('refresh').onclick = async () => { try { note('panelMsg', ''); await loadAll(); if (outreach) await loadOutreach(); } catch (err) { note('panelMsg', err.message); } };
 function showTab(name) {

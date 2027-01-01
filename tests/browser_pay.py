@@ -118,6 +118,15 @@ async def main():
         assert (await pg.evaluate("Acct.allowance()"))["who"] == "code"
         await pg.evaluate("Acct.open()"); await pg.wait_for_timeout(900); assert not await pg.locator("#acctFree").is_visible() and not await pg.locator("#acctMore").is_visible()
         assert errs == [], errs
+        # the owner page says what has been sold, in counts and sums (V61)
+        ad = await (await b.new_context(viewport={"width": 1100, "height": 800})).new_page(); ad.on("pageerror", lambda e: errs.append(str(e)))
+        await ad.goto(BASE + "admin.html"); await ad.fill("#password", "local-owner-password"); await ad.click("#gateForm button"); await ad.wait_for_selector("#payLine:not([hidden])", timeout=20000)
+        line = await ad.inner_text("#payLine")
+        assert line == ("Buying is ON with test money. Packs sold: 1 ($9). Monthly plans: 0 on now, 0 ended; 0 first months paid ($0). Taken in on the payment pages: $9. "
+                        "Payment pages not finished: 1. Bought as packs and not used yet: 14 AI pictures and 2 rooms. Renewals and refunds are in Stripe."), line
+        if SHOTS:
+            await ad.screenshot(path=os.path.join(SHOTS, "pay-6-owner-page.png"))
+        assert errs == [], errs
         await b.close()
     print("buying: ok")
 

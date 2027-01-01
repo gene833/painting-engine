@@ -392,6 +392,12 @@ the pack. What is not used in a month does not carry over. One plan for an accou
   `plan_take`, `plan_due`, `plan_renew`). A page from V58 or V59 that a browser still holds offers the pack only.
 - Checks: `tests/test_pay.py`, and `tests/browser_pay.py` (the stand-in server has a page for managing a plan too).
   To see a renewal in Stripe's sandbox without waiting a month: Subscriptions, the subscription, **Run simulation**.
+
+**Sales on the owner page (V61).** Under the free-use line, `admin.html` says where buying stands and what has been
+sold through the payment pages, as the app knows it: packs sold, plans on now (set to end, waiting for a payment),
+ended, first months paid, the sum taken in, payment pages not finished, and what was bought as packs and is not used
+yet. Counts and sums only (`GET /api/match/admin/pay`, with the owner's password). Renewals after the first month and
+refunds are not followed by the app: Stripe's dashboard is the record of the money.
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
   and `.../parts/<name>`): read by the link alone, with no sign-in and no access code, and not
   counted as an opening. The page knows the address before anything is drawn, so neither the door
