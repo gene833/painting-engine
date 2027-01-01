@@ -74,7 +74,7 @@ def rows():
 
 def test_off_until_the_owner_puts_in_a_test_key_and_a_live_key_is_refused(c, stripe, monkeypatch):
     me, ai = sign_in(c, "dana@example.com")
-    assert c.get("/healthz").get_json()["pay"] == "test" and allowance(c, ai)["pay"] == {"on": True, "test": True, "pack": {"cents": 900, "pictures": 15, "rooms": 3}}
+    assert c.get("/healthz").get_json()["pay"] == "test" and allowance(c, ai)["pay"] == {"on": True, "test": True, "pack": {"cents": 900, "pictures": 15, "rooms": 3}, "plan": {"cents": 1500, "pictures": 30, "rooms": 6}}
     monkeypatch.delenv("STRIPE_KEY")                                                      # no key: nothing is sold, and the old words stand
     assert c.get("/healthz").get_json()["pay"] == "off" and allowance(c, ai)["pay"] == {"on": False} and P.on() is False
     r = start(c, me); assert r.status_code == 503 and r.get_json() == {"error": "Buying more is not open yet."} and stripe.calls == []
@@ -93,7 +93,7 @@ def test_off_until_the_owner_puts_in_a_test_key_and_a_live_key_is_refused(c, str
 def test_the_payment_page_is_stripes_and_it_is_told_nothing_about_the_person(c, stripe):
     me, ai = sign_in(c, "dana@example.com")
     assert c.post("/api/account/pay/start", json={"what": "pack"}).status_code == 401                               # an account is needed
-    assert start(c, me, what="plan").status_code == 422 and stripe.calls == []
+    assert start(c, me, what="house").status_code == 422 and stripe.calls == []
     r = start(c, me, back={"p": 4, "r": 9}); d = r.get_json()
     assert r.status_code == 201 and list(d) == ["url"] and d["url"] == "https://checkout.stripe.com/c/pay/" + stripe.last()
     (call,) = stripe.calls; sent = call["data"]; ref = sent["metadata[ref]"]
@@ -115,10 +115,10 @@ def test_what_was_bought_is_added_when_stripe_says_paid_and_only_once(c, stripe)
     assert allowance(c, ai)["pack"] == [0, 0]
     start(c, me, back={"p": 2, "r": 5}); sid = stripe.last(); ref = ref_of(stripe)
     done = lambda **more: c.post("/api/account/pay/done", json={"ref": ref, **more}, headers=me)
-    r = done(); assert r.status_code == 200 and r.get_json() == {"state": "open", "bought": {"pictures": 15, "rooms": 3}, "pack": [0, 0], "back": {"p": 2, "r": 5}}      # the page's word is not taken for it
+    r = done(); assert r.status_code == 200 and r.get_json() == {"state": "open", "kind": "pack", "bought": {"pictures": 15, "rooms": 3}, "pack": [0, 0], "plan": None, "back": {"p": 2, "r": 5}}      # the page's word is not taken for it
     assert allowance(c, ai)["pack"] == [0, 0]
     stripe.pay(sid)
-    assert done().get_json() == {"state": "paid", "bought": {"pictures": 15, "rooms": 3}, "pack": [3, 15], "back": {"p": 2, "r": 5}}
+    assert done().get_json() == {"state": "paid", "kind": "pack", "bought": {"pictures": 15, "rooms": 3}, "pack": [3, 15], "plan": None, "back": {"p": 2, "r": 5}}
     asked = len(stripe.calls)
     for _ in range(3):                                                                    # asked again, by a reload or a second tab: it is counted once, and Stripe is not asked again
         assert done().get_json()["state"] == "paid" and done(left=True).get_json()["pack"] == [3, 15]
@@ -201,7 +201,7 @@ def test_back_without_paying_closes_the_payment_page(c, stripe):
     me, ai = sign_in(c, "dana@example.com")
     start(c, me, back={"p": 1, "r": 1}); sid = stripe.last(); ref = ref_of(stripe)
     r = c.post("/api/account/pay/done", json={"ref": ref, "left": True}, headers=me)
-    assert r.get_json() == {"state": "gone", "bought": {"pictures": 15, "rooms": 3}, "pack": [0, 0], "back": {"p": 1, "r": 1}}
+    assert r.get_json() == {"state": "gone", "kind": "pack", "bought": {"pictures": 15, "rooms": 3}, "pack": [0, 0], "plan": None, "back": {"p": 1, "r": 1}}
     assert stripe.sessions[sid]["status"] == "expired" and [k["url"].rsplit("/", 1)[-1] for k in stripe.calls[-2:]] == [sid, "expire"] and rows()[0].state == "gone"
     with pytest.raises(AssertionError):
         stripe.pay(sid)                                                               # it can no longer be paid by mistake
@@ -224,7 +224,7 @@ def test_a_payment_that_does_not_match_what_was_sold_is_not_counted(c, stripe):
             conn.execute(P.purchases.delete())
     for status in ("unpaid", "no_payment_required"):                                   # only "paid" is paid
         start(c, me); stripe.sessions[stripe.last()].update(status="complete", payment_status=status)
-        assert done() == {"state": "open", "bought": {"pictures": 15, "rooms": 3}, "pack": [0, 0], "back": None}
+        assert done() == {"state": "open", "kind": "pack", "bought": {"pictures": 15, "rooms": 3}, "pack": [0, 0], "plan": None, "back": None}
         with M.engine().begin() as conn:
             conn.execute(P.purchases.delete())
     # a payment page that is not a test one, or not Stripe's, is never handed to the buyer and nothing is kept of it
@@ -280,29 +280,38 @@ def test_a_database_from_before_v58_gains_what_buying_needs(c, stripe):
 
 def test_the_page_is_wired_for_buying():
     app = read("index.html"); acct = read("account.js"); pay = read("ai_beta/pay.py")
-    for piece in ('id="payPop"', 'id="payTitle"', 'id="payWhy"', 'id="payPrice"', 'id="payWhat"', 'id="payGo"', 'id="payTest"', 'id="payKeep"', 'id="payMsg"', 'id="acctMoreRow"', 'id="acctMore"'):
+    for piece in ('id="payPop"', 'id="payTitle"', 'id="payWhy"', 'id="payPrice"', 'id="payWhat"', 'id="payGo"', 'id="payTest"', 'id="payKeep"', 'id="payMsg"', 'id="acctMoreRow"', 'id="acctMore"',
+                  'id="payChoices"', 'id="payPack"', 'id="payPlan"', 'id="planPrice"', 'id="planWhat"', 'id="payHave"', 'id="acctPlan"', 'id="acctManage"'):
         assert app.count(piece) == 1, piece
     assert "Test mode. No real money is taken." in app and "HueQuote never sees your card number." in app
-    # the scripts look for the pop-up before they touch it, so a page from before V58 that a browser still holds is left as it was
+    assert 'id="payPlan" role="radio" aria-checked="false" hidden>' in app and 'id="acctManage" hidden>Manage plan</button>' in app      # the plan's choice and its button are not there until the server says so
+    assert "Cancel any time. What you do not use in a month does not carry over." in app
+    # the scripts look for the pop-up before they touch it, so a page from before V58 that a browser still holds is left as it was; and one from V58 or V59 has the pack only
     assert "const PAY = !!$('payPop');" in acct and "if (PAY) {" in acct and "if (PAY) $('acctMoreRow').hidden" in acct and "const paidBack = PAY ? " in acct
+    assert "const PLAN = PAY && !!$('payPlan') && !!$('acctManage');" in acct and "if (PLAN) {" in acct and "const planBack = PLAN ? " in acct and "what: PLAN ? payPick : 'pack'" in acct
     assert "const sells = () => PAY && !!user && " in acct and "free.who !== 'code'" in acct
     part = acct[acct.index("more rooms and AI pictures (V58)\n"):acct.index("// Change what the account is: its kind")]
-    # the page never says it was paid: it asks the server, and only goes to Stripe's page (or, on a developer's machine, the stand-in's)
-    assert "api('/pay/start', { what: 'pack', back:" in part and "api('/pay/done', { ref, left: !ok })" in part and part.count("location.href = d.url") == 1
-    assert "/^https:\\/\\/checkout\\.stripe\\.com\\//.test(String(d.url))" in part and "/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname)" in part
-    assert "history.replaceState(null, '', location.pathname + location.hash)" in part                       # the address stops saying which payment
-    for word in ("card", "cvc", "localStorage", "sessionStorage", "document.cookie"):                        # nothing about a card is asked for or kept here, and nothing new is kept in the browser
-        assert word not in part.replace("never sees a card", "").replace("no card and no name", ""), word
+    # the page never says it was paid: it asks the server, and only goes to Stripe's pages (or, on a developer's machine, the stand-ins for them)
+    assert "api('/pay/start', { what: PLAN ? payPick : 'pack', back:" in part and "api('/pay/done', { ref, left: !ok })" in part and "api('/pay/manage', { back:" in part and "api('/pay/plan')" in part
+    assert part.count("location.href = d.url") == 2 and "if (!stripePage(d.url, 'checkout.stripe.com')) throw" in part and "if (!stripePage(d.url, 'billing.stripe.com')) throw" in part
+    assert "String(url).indexOf('https://' + host + '/') === 0 || (/^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname) && String(url).indexOf(location.origin + '/') === 0)" in part
+    assert part.count("history.replaceState(null, '', location.pathname + location.hash)") == 2                # the address stops saying which payment, or that they were managing a plan
+    plain = part.replace("never sees a card", "").replace("no card and no name", "").replace("or its card changed", "")
+    for word in ("card", "cvc", "localStorage", "sessionStorage", "document.cookie"):                          # nothing about a card is asked for or kept here, and nothing new is kept in the browser
+        assert word not in plain, word
     # a reply that says "none left, more can be had" brings the pop-up up; the request itself goes out and comes back unchanged
     assert "window.fetch = (url, how) => sent(url, how).then((res) => {" in part and "res.clone().json()" in part and "return res;" in part
     assert "call(" not in part and "callWhenFree(" not in part                                                # no AI is asked for anything from here
-    # the server side: test keys only, Stripe's own page only, and no email or name in what it sends
-    assert 'k.startswith(("sk_test_", "rk_test_"))' in pay and 'PAGE = "https://checkout.stripe.com/"' in pay and "customer_email" not in pay and "u.email" not in pay and "u.name" not in pay
-    assert 'sid.startswith("cs_test_")' in pay and 's.get("livemode") is not False' in pay and 's.get("livemode") is False' in pay
+    # the server side: test keys only, Stripe's own pages only, and no email or name in what it sends
+    assert 'k.startswith(("sk_test_", "rk_test_"))' in pay and 'PAGE = "https://checkout.stripe.com/"' in pay and 'PORTAL = "https://billing.stripe.com/"' in pay
+    assert "customer_email" not in pay and "u.email" not in pay and "u.name" not in pay
+    assert 'sid.startswith("cs_test_")' in pay and pay.count('s.get("livemode") is not False') == 3 and 's.get("livemode") is False' in pay and 'p.get("livemode") is False' in pay
     # what the pages say about it
     privacy = read("privacy.html"); terms = read("terms.html")
     assert "no real money is taken yet" in privacy and "never sees a card number" in privacy and "https://stripe.com/privacy" in privacy and "tied to no account" in privacy
-    assert "During the test no real money is taken" in terms and "Last updated January 1, 2027." in terms and "Last updated January 1, 2027." in privacy
+    assert "keeps it and the card for the monthly payments" in privacy and "cancels a monthly plan with Stripe first" in privacy and "Manage plan in My projects" in privacy
+    assert "During the test no real money is taken" in terms and "a monthly plan that renews each month until it is cancelled" in terms
+    assert "Last updated January 1, 2027." in terms and "Last updated January 1, 2027." in privacy
 
 
 def test_a_visitor_with_nothing_more_to_gain_free_is_pointed_to_signing_in(c, stripe, monkeypatch):
@@ -315,3 +324,250 @@ def test_a_visitor_with_nothing_more_to_gain_free_is_pointed_to_signing_in(c, st
     assert ask("segment", v) == ("You have used your free room. More are coming soon as a paid pack.", 402)
     assert ask("picture", v) == ("You have used your free AI picture. Colors and floors still change for free.", 402)
     assert "/Sign in for \\d+ more|Sign in to get more/.test(text)" in read("account.js")                    # and the page opens the sign-in on either
+
+
+# ---------------------------------------------------------------- the monthly plan (V60)
+def plan_rows():
+    with M.engine().connect() as conn:
+        return conn.execute(sa.select(P.plans).order_by(P.plans.c.id)).all()
+
+
+def subscribe(c, stripe, me, **more):
+    """Start the plan, pay its first month on the stand-in, and come back. Answers Stripe's name for the plan."""
+    r = start(c, me, what="plan", **more); assert r.status_code == 201, r.get_json()
+    sub = stripe.pay(stripe.last())
+    d = c.post("/api/account/pay/done", json={"ref": ref_of(stripe)}, headers=me).get_json(); assert d["state"] == "paid" and d["kind"] == "plan", d
+    return sub
+
+
+def month_over():
+    """As if the month the app knows of has just run out: what it keeps of the plan is moved back in time, so that the
+    month ended a minute ago. (At the stand-in, renew() then begins the next month, as Stripe does when one ends.)"""
+    with M.engine().begin() as conn:
+        for p in conn.execute(sa.select(P.plans)).all():
+            step = p.period_end - M.now() + datetime.timedelta(minutes=1)
+            conn.execute(P.plans.update().where(P.plans.c.id == p.id).values(period_start=p.period_start - step, period_end=p.period_end - step, checked_at=(p.checked_at - step) if p.checked_at else None))
+
+
+def test_the_plan_is_started_on_stripes_page_and_counted_when_stripe_says_so(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    assert allowance(c, ai)["plan"] is None
+    r = start(c, me, what="plan", back={"p": 2, "r": 5}); assert r.status_code == 201 and r.get_json()["url"] == "https://checkout.stripe.com/c/pay/" + stripe.last()
+    sent = stripe.calls[-1]["data"]; ref = sent["metadata[ref]"]
+    assert sent == {"mode": "subscription", "success_url": "https://huequote.com/?paid=" + ref, "cancel_url": "https://huequote.com/?notpaid=" + ref, "client_reference_id": "u1", "metadata[ref]": ref,
+                    "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd", "line_items[0][price_data][unit_amount]": "1500",
+                    "line_items[0][price_data][recurring][interval]": "month", "subscription_data[metadata][ref]": ref,
+                    "line_items[0][price_data][product_data][name]": "HueQuote monthly plan: 30 AI pictures and 6 rooms a month"}
+    assert "dana" not in str(sent) and "example.com" not in str(sent)                               # Stripe asks for the email on its own page: the app sends none
+    done = lambda: c.post("/api/account/pay/done", json={"ref": ref}, headers=me).get_json()
+    assert done()["state"] == "open" and plan_rows() == [] and allowance(c, ai)["plan"] is None       # not on the page's word
+    sub = stripe.pay(stripe.last())
+    d = done()
+    assert d["state"] == "paid" and d["kind"] == "plan" and d["bought"] == {"pictures": 30, "rooms": 6} and d["pack"] == [0, 0] and d["back"] == {"p": 2, "r": 5}
+    assert d["plan"]["state"] == "on" and d["plan"]["pictures"] == [30, 30] and d["plan"]["rooms"] == [6, 6] and d["plan"]["ending"] is False and d["plan"]["until"].endswith("Z")
+    (p,) = plan_rows()
+    assert (p.user_id, p.stripe_sub, p.stripe_customer, p.state, p.cents, p.pictures, p.rooms, p.used_pictures, p.used_rooms, p.ending) == (1, sub, stripe.subs[sub]["customer"], "on", 1500, 30, 6, 0, 0, 0)
+    assert 29 <= (p.period_end - p.period_start).days <= 31
+    for _ in range(3):                                                                               # asked again: one plan, counted once
+        assert done()["state"] == "paid"
+    assert len(plan_rows()) == 1 and allowance(c, ai)["plan"] == d["plan"] and allowance(c, ai)["pack"] == [0, 0]
+    # one plan for an account
+    r = start(c, me, what="plan"); assert r.status_code == 409 and r.get_json() == {"error": "You are already on the monthly plan."}
+    assert start(c, me).status_code == 201                                                           # a pack on top is fine
+
+
+def test_the_order_is_free_then_the_months_then_the_pack(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    start(c, me); stripe.pay(stripe.last()); c.post("/api/account/pay/done", json={"ref": ref_of(stripe)}, headers=me)      # a pack first, so the order is not the order of buying
+    subscribe(c, stripe, me)
+    def room():
+        assert ask("segment", ai) is None and ask("empty", ai) is None and ask("scan", ai) is None
+    def picture():
+        assert ask("picture", ai) is None and ask("segment", ai) is None
+    seen = lambda: (lambda f: (f["rooms"], f["pictures"], f["plan"]["rooms"], f["plan"]["pictures"], f["pack"]))(allowance(c, ai))
+    for _ in range(3):
+        room(); picture()
+    assert seen() == ([3, 3], [3, 3], [6, 6], [30, 30], [3, 15])                                     # the free ones first
+    room(); picture(); assert seen() == ([3, 3], [3, 3], [5, 6], [29, 30], [3, 15])                   # then the month's
+    assert ask("picture", ai, status=502) is None and seen()[3] == [29, 30]                           # a request that failed is not counted
+    for _ in range(5):
+        room()
+    for _ in range(29):
+        picture()
+    assert seen() == ([3, 3], [3, 3], [0, 6], [0, 30], [3, 15])
+    room(); picture(); assert seen() == ([3, 3], [3, 3], [0, 6], [0, 30], [2, 14])                    # then the pack
+    for _ in range(2):
+        room()
+    for _ in range(14):
+        picture()
+    assert ask("segment", ai)[1] == 402 and ask("picture", ai) == ("You are out of AI pictures. Get more to keep going. Colors, floors and your price still work.", 402)
+    assert c.post("/api/edit", json={"consent": True}, headers=ai).get_json()["pay"] == "pictures"
+
+
+def test_a_new_month_starts_the_count_over_and_is_found_when_it_is_needed(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    sub = subscribe(c, stripe, me)
+    for _ in range(3):
+        assert ask("picture", ai) is None                                                            # the free ones
+    for _ in range(4):
+        assert ask("picture", ai) is None                                                            # four of the month's
+    assert allowance(c, ai)["plan"]["pictures"] == [26, 30]
+    # the month runs out here, and at Stripe the next one has begun: the very next AI picture finds that out by asking, and is the new month's first
+    month_over(); stripe.renew(sub); asked = len(stripe.calls)
+    assert ask("picture", ai) is None and len(stripe.calls) == asked + 1
+    f = allowance(c, ai)["plan"]; (p,) = plan_rows()
+    assert f["pictures"] == [29, 30] and f["rooms"] == [6, 6] and f["state"] == "on" and p.period_end > M.now() and (p.used_pictures, p.used_rooms) == (1, 0)
+    asked = len(stripe.calls); assert ask("picture", ai) is None and len(stripe.calls) == asked       # nothing to ask while the month it knows of is running
+    # unused ones do not carry over, and a pack is not touched while the plan is being asked about
+    start(c, me); stripe.pay(stripe.last()); c.post("/api/account/pay/done", json={"ref": ref_of(stripe)}, headers=me)
+    month_over(); stripe.renew(sub)
+    assert ask("picture", ai) is None
+    f = allowance(c, ai); assert f["plan"]["pictures"] == [29, 30] and f["pack"] == [3, 15]
+    # the month has run out here but Stripe cannot be reached: nothing of the month's is handed out on a guess; the pack carries on, and the plan is asked about again a minute later
+    month_over(); stripe.renew(sub); stripe.down = True
+    assert ask("picture", ai) is None and allowance(c, ai)["pack"] == [3, 14] and allowance(c, ai)["plan"]["pictures"] == [0, 30]
+    stripe.down = False; assert ask("picture", ai) is None and allowance(c, ai)["pack"] == [3, 13]    # within the minute: not asked again yet
+    with M.engine().begin() as conn:
+        conn.execute(P.plans.update().values(checked_at=M.now() - datetime.timedelta(seconds=61)))
+    assert ask("picture", ai) is None
+    f = allowance(c, ai); assert f["plan"]["pictures"] == [29, 30] and f["pack"] == [3, 13]
+    # reading the allowance asks about the plan too, but only every few minutes while its month is running
+    asked = len(stripe.calls); allowance(c, ai); allowance(c, ai); assert len(stripe.calls) == asked
+    with M.engine().begin() as conn:
+        conn.execute(P.plans.update().values(checked_at=M.now() - datetime.timedelta(seconds=P.ASK_EVERY + 1)))
+    allowance(c, ai); allowance(c, ai); assert len(stripe.calls) == asked + 1
+
+
+def test_a_payment_owed_pauses_the_months_and_paying_brings_them_back(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    sub = subscribe(c, stripe, me)
+    for _ in range(3):
+        assert ask("picture", ai) is None
+    month_over(); stripe.renew(sub); stripe.fail(sub)                                             # the next month began, but its payment did not go through
+    assert ask("picture", ai) == ("You are out of AI pictures. Get more to keep going. Colors, floors and your price still work.", 402)
+    f = allowance(c, ai)["plan"]; assert f["state"] == "late" and f["pictures"] == [0, 30] and f["rooms"] == [0, 6]
+    assert start(c, me, what="plan").status_code == 409                                              # it is still their plan: a second one is not sold
+    start(c, me); stripe.pay(stripe.last()); c.post("/api/account/pay/done", json={"ref": ref_of(stripe)}, headers=me)
+    assert ask("picture", ai) is None and allowance(c, ai)["pack"] == [3, 14]                         # a pack still works
+    stripe.recover(sub)
+    with M.engine().begin() as conn:
+        conn.execute(P.plans.update().values(checked_at=M.now() - datetime.timedelta(seconds=61)))
+    assert ask("picture", ai) is None
+    f = allowance(c, ai); assert f["plan"]["state"] == "on" and f["plan"]["pictures"] == [29, 30] and f["pack"] == [3, 14]
+    # Stripe gives up collecting: the plan ends, and the account can start another
+    month_over(); stripe.renew(sub); stripe.end(sub)
+    assert ask("picture", ai) is None and allowance(c, ai)["pack"] == [3, 13] and allowance(c, ai)["plan"] is None
+    (p,) = plan_rows(); assert p.state == "ended" and p.ended_at is not None
+    assert start(c, me, what="plan").status_code == 201
+
+
+def test_cancelling_is_done_on_stripes_page_and_runs_to_the_end_of_the_paid_month(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    r = c.post("/api/account/pay/manage", json={}, headers=me); assert r.status_code == 404 and r.get_json() == {"error": "You are not on the monthly plan"}
+    assert c.post("/api/account/pay/manage", json={}).status_code == 401
+    assert c.post("/api/account/pay/plan", headers=me).get_json() == {"plan": None, "pack": [0, 0], "had": False}
+    sub = subscribe(c, stripe, me)
+    r = c.post("/api/account/pay/manage", json={"back": {"p": 2, "r": 5}}, headers={**me, "Origin": "https://huequote.com"}); d = r.get_json()
+    assert r.status_code == 201 and list(d) == ["url"] and d["url"].startswith("https://billing.stripe.com/p/session/bps_")
+    call = stripe.calls[-1]
+    assert (call["method"], call["url"]) == ("POST", "https://api.stripe.com/v1/billing_portal/sessions") and call["data"] == {"customer": stripe.subs[sub]["customer"], "return_url": "https://huequote.com/?plan=back&p=2&r=5"}
+    c.post("/api/account/pay/manage", json={}, headers=me); assert stripe.calls[-1]["data"]["return_url"] == "https://huequote.com/?plan=back"
+    # the page is not set up at Stripe yet, or is not Stripe's: the buyer is told, and sent nowhere
+    stripe.portal_ready = False; r = c.post("/api/account/pay/manage", json={}, headers=me)
+    assert r.status_code == 502 and r.get_json() == {"error": "The page for managing your plan could not be opened. Try again in a moment."}
+    stripe.portal_ready = True; stripe.portal = "https://billing.stripe.com.evil.example/"; assert c.post("/api/account/pay/manage", json={}, headers=me).status_code == 502
+    stripe.portal = "https://billing.stripe.com/p/session/"
+    # they cancel there: back on the app it says the plan ends with the month, and the month's are theirs until then
+    stripe.cancel_later(sub)
+    d = c.post("/api/account/pay/plan", headers=me).get_json(); assert d["had"] is True and d["plan"]["ending"] is True and d["plan"]["state"] == "on" and d["plan"]["pictures"] == [30, 30]
+    for _ in range(4):
+        assert ask("picture", ai) is None
+    assert allowance(c, ai)["plan"]["pictures"] == [29, 30]
+    stripe.cancel_later(sub, False)                                                                  # they change their mind there
+    assert c.post("/api/account/pay/plan", headers=me).get_json()["plan"]["ending"] is False
+    stripe.cancel_later(sub); month_over(); stripe.end(sub)                                        # and cancel again; the paid month runs out
+    assert ask("picture", ai)[1] == 402 and allowance(c, ai)["plan"] is None and plan_rows()[0].state == "ended"
+    assert c.post("/api/account/pay/manage", json={}, headers=me).status_code == 404
+    # a plan Stripe no longer has at all (a simulation finished in the sandbox) has ended too
+    sub = subscribe(c, stripe, me); stripe.forget(sub)
+    assert c.post("/api/account/pay/plan", headers=me).get_json() == {"plan": None, "pack": [0, 0], "had": True}
+
+
+def test_a_plan_that_is_not_what_was_sold_is_not_started(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    done = lambda: c.post("/api/account/pay/done", json={"ref": ref_of(stripe)}, headers=me).get_json()
+    def wrong(change):
+        start(c, me, what="plan"); sid = stripe.last(); sub = stripe.pay(sid); change(stripe.sessions[sid], stripe.subs[sub], sub)
+        got = done(); assert got["state"] == "open" and got["plan"] is None and plan_rows() == [], got
+        with M.engine().begin() as conn:
+            conn.execute(P.purchases.delete())
+    wrong(lambda s, p, sub: s.update(amount_total=100))
+    wrong(lambda s, p, sub: s.update(mode="payment"))
+    wrong(lambda s, p, sub: s.update(livemode=True))
+    wrong(lambda s, p, sub: s.update(subscription=None))
+    wrong(lambda s, p, sub: s.update(subscription="sub_someone_elses"))
+    wrong(lambda s, p, sub: s.update(customer=None))
+    wrong(lambda s, p, sub: p.update(livemode=True))
+    wrong(lambda s, p, sub: p.update(status="incomplete"))
+    wrong(lambda s, p, sub: p.update(customer="cus_other"))
+    wrong(lambda s, p, sub: p.update(metadata={}))
+    wrong(lambda s, p, sub: p.update(metadata={"ref": "another-payments-reference"}))
+    wrong(lambda s, p, sub: p["items"]["data"][0]["price"].update(unit_amount=100))
+    wrong(lambda s, p, sub: p["items"]["data"][0]["price"].update(currency="eur"))
+    wrong(lambda s, p, sub: p["items"]["data"][0]["price"]["recurring"].update(interval="year"))
+    wrong(lambda s, p, sub: p["items"]["data"][0]["price"]["recurring"].update(interval_count=3))
+    wrong(lambda s, p, sub: p["items"]["data"][0].update(current_period_end=None))
+    # a pack's payment page cannot start a plan, and a plan's cannot add a pack
+    start(c, me); sid = stripe.last(); stripe.pay(sid); stripe.sessions[sid].update(mode="subscription")
+    assert done()["state"] == "open" and allowance(c, ai)["pack"] == [0, 0] and plan_rows() == []
+    # the month as Stripe used to give it, on the plan itself, is read too
+    with M.engine().begin() as conn:
+        conn.execute(P.purchases.delete())
+    start(c, me, what="plan"); sub = stripe.pay(stripe.last()); i = stripe.subs[sub]["items"]["data"][0]
+    stripe.subs[sub].update(current_period_start=i.pop("current_period_start"), current_period_end=i.pop("current_period_end"))
+    assert done()["state"] == "paid" and len(plan_rows()) == 1 and allowance(c, ai)["plan"]["pictures"] == [30, 30]
+
+
+def test_two_payment_pages_for_the_plan_cannot_both_be_paid(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    start(c, me, what="plan"); first = stripe.last()
+    assert start(c, me, what="plan").status_code == 201 and stripe.sessions[first]["status"] == "expired"      # the first is closed at Stripe before a second is opened
+    with pytest.raises(AssertionError):
+        stripe.pay(first)
+    # the first was paid in another tab after all: that is their plan, and no second page is opened
+    second = stripe.last(); stripe.pay(second)
+    r = start(c, me, what="plan"); assert r.status_code == 409 and r.get_json() == {"error": "You are already on the monthly plan."} and len(plan_rows()) == 1
+    # a pack's open payment page is left alone by all this
+    you, _ = sign_in(c, "eve@example.com", ip="203.0.113.9")
+    start(c, you); pack = stripe.last(); assert start(c, you, what="plan").status_code == 201 and stripe.sessions[pack]["status"] == "open"
+
+
+def test_deleting_the_account_cancels_the_plan_at_stripe_first(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    sub = subscribe(c, stripe, me)
+    stripe.down = True                                                                               # Stripe cannot be reached: nobody is left being charged, so the account stays
+    r = c.post("/api/account/delete", json={"confirm": "dana@example.com"}, headers=me)
+    assert r.status_code == 502 and r.get_json() == {"error": "Your monthly plan could not be cancelled just now, so your account was not deleted. Try again in a minute."}
+    assert c.get("/api/account/me", headers=me).status_code == 200 and plan_rows()[0].state == "on" and stripe.subs[sub]["status"] == "active"
+    stripe.down = False
+    assert c.post("/api/account/delete", json={"confirm": "dana@example.com"}, headers=me).status_code == 200
+    (p,) = plan_rows()
+    assert stripe.subs[sub]["status"] == "canceled" and (p.state, p.user_id, p.stripe_sub) == ("ended", None, sub) and p.ended_at is not None      # cancelled there, and the record stays, tied to no account
+    assert [r.state for r in rows()] == ["paid"] and rows()[0].user_id is None
+    # a plan that had already ended at Stripe, or that Stripe no longer has, does not stand in the way
+    for gone in (stripe.end, stripe.forget):
+        you, _ = sign_in(c, "eve@example.com", ip="203.0.113.9"); sub = subscribe(c, stripe, you); gone(sub)
+        assert c.post("/api/account/delete", json={"confirm": "eve@example.com"}, headers=you).status_code == 200
+    # the same address signs up again: a new account, with no plan
+    again, ai2 = sign_in(c, "dana@example.com"); assert allowance(c, ai2)["plan"] is None and start(c, again, what="plan").status_code == 201
+
+
+def test_a_database_from_before_v60_gains_the_plans_table(c, stripe):
+    me, ai = sign_in(c, "dana@example.com")
+    start(c, me); stripe.pay(stripe.last()); c.post("/api/account/pay/done", json={"ref": ref_of(stripe)}, headers=me)
+    with M.engine().begin() as conn:
+        conn.execute(sa.text("DROP TABLE plans"))
+    M._engine = None
+    assert "plans" in sa.inspect(M.engine()).get_table_names()
+    f = allowance(c, ai); assert f["pack"] == [3, 15] and f["plan"] is None                          # what was bought before stands
+    subscribe(c, stripe, me); assert allowance(c, ai)["plan"]["pictures"] == [30, 30]

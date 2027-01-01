@@ -28,6 +28,11 @@ const Acct = (() => {
   // says the buyer is back from the payment page: ?paid=<our reference>, or ?notpaid=<it> when they came back without paying.
   const PAY = !!$('payPop');
   const paidBack = PAY ? /[?&](paid|notpaid)=([A-Za-z0-9_-]{16,40})(?:&|$)/.exec(location.search || '') : null;
+  // The monthly plan (V60): whether this page has its choice in the pop-up and its line in My projects (a page from V58
+  // or V59 has the pack only), and whether its address says the person is back from Stripe's page for managing the
+  // plan: ?plan=back, with the room that was open when they left (&p=<project>&r=<room>).
+  const PLAN = PAY && !!$('payPlan') && !!$('acctManage');
+  const planBack = PLAN ? /[?&]plan=back(?:&p=(\d{1,10})&r=(\d{1,10}))?(?:&|$)/.exec(location.search || '') : null;
   let every = 15000, tried = 0;      // a kept room that has changed is kept again by itself, this often at most
   const token = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   const keep = (t) => { try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) { /* private browsing: signed in for this page only */ } };
@@ -72,7 +77,9 @@ const Acct = (() => {
   const used = (pair, one, many) => pair[0] + ' of ' + pair[1] + ' ' + (pair[1] === 1 ? one : many);
   const some = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
   // what an account has left: its free ones not yet used, and what it bought (V58: f.pack is [rooms, AI pictures])
-  const leftOf = (f) => ({ rooms: Math.max(0, f.rooms[1] - f.rooms[0]) + (f.pack ? f.pack[0] : 0), pictures: Math.max(0, f.pictures[1] - f.pictures[0]) + (f.pack ? f.pack[1] : 0) });
+  const monthOf = (f) => (f.plan && f.plan.state === 'on' ? f.plan : null);      // the monthly plan, while its month's can be used (V60: pictures and rooms are [left this month, each month])
+  const leftOf = (f) => ({ rooms: Math.max(0, f.rooms[1] - f.rooms[0]) + (monthOf(f) ? monthOf(f).rooms[0] : 0) + (f.pack ? f.pack[0] : 0),
+                           pictures: Math.max(0, f.pictures[1] - f.pictures[0]) + (monthOf(f) ? monthOf(f).pictures[0] : 0) + (f.pack ? f.pack[1] : 0) });
   const sells = () => PAY && !!user && !!(free && free.on && free.who !== 'code' && free.pay && free.pay.on && free.pay.pack);      // more can be bought: the server says so, and someone is signed in
   // a limit was reached: the server's own words are on the screen already; if signing in would give more, open the door to it
   for (const id of ['setupMsg', 'finishMsg']) new MutationObserver(() => {
@@ -182,11 +189,16 @@ const Acct = (() => {
     $('acctWho').textContent = 'Signed in as ' + user.email + '.';
     $('projNone').hidden = projects.length > 0; $('delForm').hidden = true; note('mineMsg', '');
     $('codeAsk').hidden = !(projects.some((p) => p.room) && $('code').value.trim().length < 24) || !!(free && free.on);      // a room opened on a new visit has no access code yet (none is needed once free use is on)
-    $('acctFree').hidden = true; if (PAY) $('acctMoreRow').hidden = true;
+    $('acctFree').hidden = true; if (PAY) $('acctMoreRow').hidden = true; if (PLAN) $('acctPlan').hidden = true;
     if (free && free.on) allowance().then((f) => { if (f && f.who === 'account' && !$('acctMine').hidden) {
       const l = leftOf(f);      // once more can be bought (V58) the line says what is left, free and bought together, with the way to more beside it
       $('acctFree').textContent = sells() ? 'You have ' + some(l.pictures, 'AI picture') + ' and ' + some(l.rooms, 'room') + ' left.' : 'Free use so far: ' + used(f.rooms, 'room', 'rooms') + ' and ' + used(f.pictures, 'AI picture', 'AI pictures') + '.';
       $('acctFree').hidden = false; if (PAY) $('acctMoreRow').hidden = !sells();
+      if (PLAN) {      // the monthly plan, if they are on it: what is left of this month's, when it renews or ends, and the way to Stripe's page for it
+        const m = sells() ? f.plan : null; $('acctPlan').hidden = !m; $('acctManage').hidden = !m;
+        if (m) $('acctPlan').textContent = m.state === 'late' ? 'Monthly plan: the last payment did not go through, so this month’s are on hold. Manage plan is where to fix it.'
+          : 'Monthly plan: ' + m.pictures[0] + ' of ' + some(m.pictures[1], 'AI picture') + ' and ' + m.rooms[0] + ' of ' + some(m.rooms[1], 'room') + ' left this month. ' + (m.ending ? 'Ends ' : 'Renews ') + day(m.until) + '.';
+      }
     } });
     $('projList').replaceChildren(...projects.map((p) => {
       const row = document.createElement('div'), pic = document.createElement(p.thumb ? 'img' : 'span'), body = document.createElement('div'), name = document.createElement('input'), sub = document.createElement('small'), del = document.createElement('button');
@@ -970,6 +982,7 @@ const Acct = (() => {
     if (asked4) tryRoom(asked4[1], +asked4[2]);      // a room of a proposal: read while the account, if there is one, is being read (V57)
     if (known) { try { await refresh(true); } catch (e) { /* not signed in any more */ } arrived = true; render(); }
     if (paidBack) cameBack();      // back from the payment page (V58)
+    else if (planBack) backFromPlan();      // or from Stripe's page for managing the plan (V60)
   })();
 
   // ---- a proposal (V55, pro.js). The room that is open is kept first: the proposal's pictures are the ones the account
@@ -1119,7 +1132,9 @@ const Acct = (() => {
   // anywhere, it only asks the server for that page's address and goes there. A room that is open is kept first, so it
   // is open again on the way back. Back here, the server asks Stripe whether it was paid: the page's word is not taken
   // for it. In this pass it is test money only, which the pop-up says.
-  let payAnyway = false, leaving = false;
+  let payAnyway = false, leaving = false, payPick = 'pack', manageAnyway = false;
+  function pick(what) { payPick = what; $('payPack').setAttribute('aria-checked', String(what === 'pack')); $('payPlan').setAttribute('aria-checked', String(what === 'plan')); }
+  const stripePage = (url, host) => String(url).indexOf('https://' + host + '/') === 0 || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && String(url).indexOf(location.origin + '/') === 0);      // Stripe's own page (or, on a developer's machine only, the stand-in for it)
   const price = (cents) => '$' + (cents % 100 ? (cents / 100).toFixed(2) : cents / 100);
   function offer(what) {
     if (!sells() || !$('payPop').hidden) return;
@@ -1129,6 +1144,12 @@ const Acct = (() => {
       : l ? 'You have ' + some(l.pictures, 'AI picture') + ' and ' + some(l.rooms, 'room') + ' left.' : '';
     $('payPrice').textContent = price(p.cents); $('payWhat').textContent = some(p.pictures, 'AI picture') + ' and ' + some(p.rooms, 'room');
     $('payTest').hidden = !free.pay.test; $('payKeep').textContent = roomOpen() ? 'The room you are in is saved to My projects first, so it is open when you come back. ' : '';
+    if (PLAN) {      // the monthly plan is the second choice, unless they are on it already: then a pack is what tops it up
+      const q = free.pay.plan, has = free.plan || null, two = !!q && !has;
+      $('payPlan').hidden = !two; $('payChoices').classList.toggle('solo', !two); pick('pack');
+      if (two) { $('planPrice').textContent = price(q.cents); $('planWhat').textContent = some(q.pictures, 'AI picture') + ' and ' + some(q.rooms, 'room') + ' each month'; }
+      $('payHave').textContent = has ? 'You are on the monthly plan. A pack is used once this month’s are gone.' : ''; $('payHave').hidden = !has;
+    }
     payAnyway = false; note('payMsg', ''); $('payGo').disabled = false; $('payGo').textContent = 'Continue to payment';
     $('payPop').hidden = false; document.documentElement.classList.add('popping'); $('payBox').scrollTop = 0; $('payBox').focus({ preventScroll: true });
   }
@@ -1145,9 +1166,8 @@ const Acct = (() => {
     }
     b.textContent = 'Opening the payment page…';
     try {
-      const d = await api('/pay/start', { what: 'pack', back: roomOpen() && kept() ? { p: saved.id, r: saved.room } : null });
-      const testPage = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && String(d.url).indexOf(location.origin + '/') === 0;      // (the stand-in payment page, on a developer's machine only)
-      if (!/^https:\/\/checkout\.stripe\.com\//.test(String(d.url)) && !testPage) throw Error('The payment page could not be opened. Try again in a moment.');
+      const d = await api('/pay/start', { what: PLAN ? payPick : 'pack', back: roomOpen() && kept() ? { p: saved.id, r: saved.room } : null });
+      if (!stripePage(d.url, 'checkout.stripe.com')) throw Error('The payment page could not be opened. Try again in a moment.');
       leaving = true; location.href = d.url;
     } catch (e) { b.disabled = false; b.textContent = label(); note('payMsg', e.message); }
   }
@@ -1165,10 +1185,48 @@ const Acct = (() => {
       if (i < 5 && ok) await sleep(2500);      // Stripe has not said "paid" yet: a moment more
     }
     await allowance();
-    const said = d && d.state === 'paid' ? 'Payment received. ' + some(d.bought.pictures, 'AI picture') + ' and ' + some(d.bought.rooms, 'room') + ' were added.'
+    const said = d && d.state === 'paid' ? (d.kind === 'plan' ? 'Your monthly plan has started: ' + some(d.bought.pictures, 'AI picture') + ' and ' + some(d.bought.rooms, 'room') + ' each month.'
+                                                                : 'Payment received. ' + some(d.bought.pictures, 'AI picture') + ' and ' + some(d.bought.rooms, 'room') + ' were added.')
       : ok ? 'Your payment is not confirmed yet. What you bought is added as soon as it is. Look in My projects in a minute.' : 'No payment was made.';
     if (d && d.back && !S.pic && user) { try { await openProject(d.back.p, d.back.r); } catch (e) { /* the room is in My projects */ } }
     flash(said, 9000); render();
+  }
+  // The monthly plan is cancelled, or its card changed, on Stripe's own page for that. The room that is open is kept
+  // first, as before a payment, and opened again on the way back.
+  async function manage() {
+    if (!PLAN || !sells() || leaving || working) return;
+    if (S.busy) return note('mineMsg', 'Wait for the picture that is being made, then try again.');
+    const b = $('acctManage'); b.disabled = true; note('mineMsg', '');
+    if (roomOpen() && !manageAnyway) {
+      b.textContent = 'Saving your room…'; await idle(); working = true; let why = '';
+      try { await settle(); why = (await store()).why; } catch (e) { why = e.message; }
+      working = false; rooms();
+      if (why) { manageAnyway = true; b.disabled = false; b.textContent = 'Manage plan'; return note('mineMsg', 'Your room could not be saved first, so it will not be open when you come back: ' + why + ' Tap Manage plan again to go anyway.'); }
+    }
+    b.textContent = 'Opening…';
+    try {
+      const d = await api('/pay/manage', { back: roomOpen() && kept() ? { p: saved.id, r: saved.room } : null });
+      if (!stripePage(d.url, 'billing.stripe.com')) throw Error('The page for managing your plan could not be opened. Try again in a moment.');
+      leaving = true; location.href = d.url;
+    } catch (e) { b.disabled = false; b.textContent = 'Manage plan'; note('mineMsg', e.message); }
+  }
+  // Back from that page. Where the plan stands is asked of the server, which asks Stripe; then the room is opened again.
+  async function backFromPlan() {
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* the address keeps its ending: nothing reads it twice */ }
+    if (!user) return;
+    let d = null; try { d = await api('/pay/plan'); } catch (e) { /* My projects reads it again when it is opened */ }
+    await allowance();
+    const m = d && d.plan, said = !d ? '' : m ? (m.state === 'late' ? 'Your monthly plan is waiting for a payment.' : m.ending ? 'Your monthly plan ends ' + day(m.until) + '. This month’s are yours until then.' : 'Your monthly plan is on. It renews ' + day(m.until) + '.')
+      : d.had ? 'Your monthly plan has ended.' : '';
+    if (planBack[1] && !S.pic) { try { await openProject(+planBack[1], +planBack[2]); } catch (e) { /* the room is in My projects */ } }
+    if (said) flash(said, 9000);
+    render();
+  }
+  if (PLAN) {
+    $('payPack').onclick = () => { if (!$('payPlan').hidden) pick('pack'); };
+    $('payPlan').onclick = () => pick('plan');
+    $('acctManage').onclick = manage;
+    addEventListener('pageshow', (e) => { if (e.persisted) { manageAnyway = false; $('acctManage').disabled = false; $('acctManage').textContent = 'Manage plan'; } });
   }
   if (PAY) {
     $('payClose').onclick = closePay;

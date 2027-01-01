@@ -370,6 +370,28 @@ top of the photo, "Furniture is loading", filling by the clock as the other bars
 says so for a moment and goes. It only reads `S.pic.emptying`: nothing about getting the furniture ready changes,
 a tap where it stands goes through to the photo, and the sample room never shows it. Check:
 `tests/browser_furnbar.py`.
+
+**The monthly plan (V60, pay pass 2: test money only).** The pay pop-up has a second choice beside the pack:
+$15 a month for 30 AI pictures and 6 rooms each month. The order of use is the free ones, then the month's, then
+the pack. What is not used in a month does not carry over. One plan for an account.
+
+- It is started on Stripe's payment page like the pack (Checkout in subscription mode; Stripe asks for the email
+  there, the app sends none) and counted only when Stripe says the first month is paid, and that the plan it
+  started is the one that was sold.
+- **Where a plan stands is Stripe's to say**, and the app asks when it needs to know (`sync` in `ai_beta/pay.py`):
+  when the month it knows of has run out (the next AI request asks first, so a renewed plan is found before a
+  pack is touched or anything is refused), on the way back from Stripe's page for managing the plan, and every
+  ten minutes when the allowance is read. A new month starts the count over. A payment owed puts the month's on
+  hold; the free ones and a pack still work. A cancellation runs to the end of the paid month. There is no
+  webhook: nothing needs to be set up at Stripe for the app to follow a plan.
+- **Manage plan** in My projects opens Stripe's own page (its customer portal) to cancel or change the card. That
+  page has to be switched on once in the Stripe dashboard (Settings, Billing, Customer portal), for the sandbox
+  and later for live mode.
+- Deleting the account cancels the plan at Stripe first. If Stripe cannot be reached the account is not deleted.
+- `plans` table in `ai_beta/pay.py`; `ai_beta/allow.py` asks it through four small functions (`plan_left`,
+  `plan_take`, `plan_due`, `plan_renew`). A page from V58 or V59 that a browser still holds offers the pack only.
+- Checks: `tests/test_pay.py`, and `tests/browser_pay.py` (the stand-in server has a page for managing a plan too).
+  To see a renewal in Stripe's sandbox without waiting a month: Subscriptions, the subscription, **Run simulation**.
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
   and `.../parts/<name>`): read by the link alone, with no sign-in and no access code, and not
   counted as an opening. The page knows the address before anything is drawn, so neither the door

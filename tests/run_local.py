@@ -137,8 +137,25 @@ if os.environ.get("PAY") == "on":
     from flask import redirect as _redirect
     from fake_stripe import Stripe
     from ai_beta import pay as _pay
-    STRIPE = Stripe(page="http://localhost:%s/standin/pay/" % os.environ.get("PORT", "8765"))
-    _pay.http = STRIPE; _pay.PAGE = STRIPE.page
+    STRIPE = Stripe(page="http://localhost:%s/standin/pay/" % os.environ.get("PORT", "8765"), portal="http://localhost:%s/standin/plan/" % os.environ.get("PORT", "8765"))
+    _pay.http = STRIPE; _pay.PAGE = STRIPE.page; _pay.PORTAL = STRIPE.portal
+
+    # the page for managing a plan (V60): cancel it at the end of the month, keep it after all, or go back
+    @A.app.route("/standin/plan/<pid>", methods=["GET", "POST"])
+    def _plan_page(pid):
+        s = STRIPE.portals.get(pid)
+        sub = next((k for k, v in STRIPE.subs.items() if s and v["customer"] == s["customer"]), None)
+        if s is None or sub is None:
+            return "<!doctype html><title>Closed</title><h1 id=closed>This page is closed.</h1>", 410
+        if A.request.method == "POST":
+            STRIPE.cancel_later(sub, A.request.form.get("do") == "cancel")
+            return _redirect(A.request.url, 303)
+        p = STRIPE.subs[sub]
+        return ("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Stand-in plan page</title>"
+                "<body style='font:17px system-ui;margin:40px 24px'><p style='color:#777'>STAND-IN PAGE FOR MANAGING A PLAN (this machine only)</p><h1 id=state style='font-size:20px'>%s</h1>"
+                "<form method=post><button name=do value=%s id=%s style='font:inherit;padding:14px 22px'>%s</button></form><p><a id=back href='%s'>Return to HueQuote</a></p>"
+                % ("Your plan ends with this month." if p["cancel_at_period_end"] else "Your plan renews each month.", "keep" if p["cancel_at_period_end"] else "cancel", "keep" if p["cancel_at_period_end"] else "cancel",
+                   "Keep my plan" if p["cancel_at_period_end"] else "Cancel plan", s["return_url"]))
 
     @A.app.route("/standin/pay/<sid>", methods=["GET", "POST"])
     def _payment_page(sid):
