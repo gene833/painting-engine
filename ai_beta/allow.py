@@ -15,6 +15,9 @@ requests (find the outlines, draw the room without its furniture, read its size)
 (draw it, find its outlines again, perhaps the furniture-free picture again). Opening a room hands out a ticket for
 each follow-up, and so does making a picture, so the follow-ups are not counted twice and cannot be asked for on their
 own. A request is counted only when it succeeds.
+
+An account can buy more (V58, pay.py). What it bought and has not used yet is kept here, beside its free count, and is
+used only once the free ones are gone. Nothing is sold unless pay.py says so (sells).
 """
 import datetime, hmac, os
 
@@ -26,6 +29,9 @@ from . import accounts as AC
 
 bp = Blueprint("allow", __name__)
 DEFAULTS = {"visitor": (1, 1), "account": (3, 3)}      # rooms, AI pictures
+sells = lambda: False      # V58, set by pay.py: an account can buy more rooms and AI pictures
+also = {}                  # more for the page's answer about the allowance: name -> a function with no arguments
+before = []                # run for an account (its id) before its allowance is read: a payment that has come in since (pay.py)
 
 usage = sa.Table(
     "allowance", M.md,
@@ -36,6 +42,8 @@ usage = sa.Table(
     sa.Column("empties", sa.Integer, nullable=False, default=0),              # tickets: a furniture-free picture
     sa.Column("scans", sa.Integer, nullable=False, default=0),                # tickets: a room's size
     sa.Column("said_no", sa.Integer, nullable=False, default=0),              # times a limit stopped this caller
+    sa.Column("pack_rooms", sa.Integer, default=0),                           # V58: rooms an account bought and has not used yet
+    sa.Column("pack_pictures", sa.Integer, default=0),                        # V58: and AI pictures
     sa.Column("updated_at", sa.DateTime, nullable=False),
 )
 
@@ -125,9 +133,12 @@ def refusal(who, what):
         more = limits("account")
         if what == "rooms":
             extra = more[0] - rooms
-            return "You have used your free %s. %s" % ("room" if rooms == 1 else "rooms", "Sign in for %s, free." % words(extra, "more room") if extra > 0 else "More are coming soon as a paid pack.")
+            return "You have used your free %s. %s" % ("room" if rooms == 1 else "rooms", "Sign in for %s, free." % words(extra, "more room") if extra > 0 else "Sign in to get more." if sells() else "More are coming soon as a paid pack.")
         extra = more[1] - pictures
-        return "You have used your free AI %s. %sColors and floors still change for free." % ("picture" if pictures == 1 else "pictures", "Sign in for %s more, free. " % extra if extra > 0 else "")
+        return "You have used your free AI %s. %sColors and floors still change for free." % ("picture" if pictures == 1 else "pictures", "Sign in for %s more, free. " % extra if extra > 0 else "Sign in to get more. " if sells() else "")
+    if sells():      # V58: an account can buy more, and the page offers it
+        return ("You are out of rooms. Get more to open another. The rooms you have opened still work." if what == "rooms" else
+                "You are out of AI pictures. Get more to keep going. Colors, floors and your price still work.")
     if what == "rooms":
         return "You have used your %s. More rooms are coming soon as a paid pack. The rooms you have opened still work." % words(rooms, "free room")
     return "You have used your %s. More are coming soon as a paid pack. Colors, floors and your price still work." % words(pictures, "free AI picture")
@@ -149,13 +160,16 @@ def check(kind):
             if kind == "light":
                 return None
             row, (rooms, pictures) = load(conn, key, who), limits(who)
-            what = ("rooms" if kind == "segment" and row.rereads <= 0 and row.rooms >= rooms else
-                    "pictures" if kind == "picture" and row.pictures >= pictures else
-                    "step" if (kind == "empty" and row.empties <= 0) or (kind == "scan" and row.scans <= 0) else "")
+            over = ("rooms" if kind == "segment" and row.rereads <= 0 and row.rooms >= rooms else
+                    "pictures" if kind == "picture" and row.pictures >= pictures else "")
+            paid = bool(over) and who == "account" and ((row.pack_rooms if over == "rooms" else row.pack_pictures) or 0) > 0      # V58: past the free ones, it comes out of what was bought
+            what = ("" if paid else over) or ("step" if (kind == "empty" and row.empties <= 0) or (kind == "scan" and row.scans <= 0) else "")
             if what:
                 conn.execute(usage.update().where(usage.c.key == key).values(said_no=usage.c.said_no + 1, updated_at=M.now()))
+                if what != "step" and who == "account" and sells():
+                    g.offer = what      # the reply says more can be bought, so the page can offer it (app.py: refuse)
                 return ("That step goes with a room you open in this visit." if what == "step" else refusal(who, what)), 402
-            g.allow = (key, kind)
+            g.allow = (key, kind, paid)
     except sa.exc.SQLAlchemyError:
         return "Free use is unavailable right now. Try again in a minute.", 503
     return None
@@ -166,7 +180,7 @@ def settle(status):
     marked = g.pop("allow", None)
     if not marked or status != 200:
         return
-    key, kind = marked
+    key, kind, paid = marked
     try:
         with M.engine().begin() as conn:
             row = conn.execute(sa.select(usage).where(usage.c.key == key)).first()
@@ -176,6 +190,8 @@ def settle(status):
             if kind == "segment":
                 if row.rereads > 0:
                     c["rereads"] = row.rereads - 1                    # the outlines of an AI picture: part of that picture
+                elif paid:
+                    c.update(pack_rooms=max(0, (row.pack_rooms or 0) - 1), scans=row.scans + 1)      # a room opened, out of what was bought
                 else:
                     c.update(rooms=row.rooms + 1, scans=row.scans + 1)      # a room opened
                 c["empties"] = row.empties + 1
@@ -183,6 +199,8 @@ def settle(status):
                 c["empties"] = max(0, row.empties - 1)
             elif kind == "scan":
                 c["scans"] = max(0, row.scans - 1)
+            elif kind == "picture" and paid:
+                c.update(pack_pictures=max(0, (row.pack_pictures or 0) - 1), rereads=row.rereads + 1)
             elif kind == "picture":
                 c.update(pictures=row.pictures + 1, rereads=row.rereads + 1)
             conn.execute(usage.update().where(usage.c.key == key).values(**c))
@@ -192,19 +210,29 @@ def settle(status):
 
 @bp.get("/api/account/allowance")
 def mine():
-    """For the page: is free use on, who the server takes this caller for, and what they have used."""
+    """For the page: is free use on, who the server takes this caller for, what they have used of the free ones, and
+    (V58) what an account has left of what it bought: pack is [rooms, AI pictures]."""
     out = {"on": on(), "visitor": list(limits("visitor")), "account": list(limits("account"))}
+    out.update({name: fn() for name, fn in also.items()})
     if has_code():
         return jsonify(who="code", **out)
     if not out["on"]:
         return jsonify(who="none", **out)
     try:
         with M.engine().begin() as conn:
-            who, key, _ = identify(conn)
-            if who == "unknown":
-                return jsonify(who="none", **out)
+            who, key, u = identify(conn)
+        if who == "unknown":
+            return jsonify(who="none", **out)
+        if who == "account":
+            for fn in before:      # outside any transaction of ours: it may ask the payment service
+                try:
+                    fn(u.id)
+                except Exception:
+                    pass           # what the account already has is still answered
+        with M.engine().begin() as conn:
             row, (rooms, pictures) = conn.execute(sa.select(usage).where(usage.c.key == key)).first(), limits(who)
-            return jsonify(who=who, rooms=[min(row.rooms, rooms) if row else 0, rooms], pictures=[min(row.pictures, pictures) if row else 0, pictures], **out)
+            pack = [(row.pack_rooms or 0), (row.pack_pictures or 0)] if row and who == "account" else [0, 0]
+            return jsonify(who=who, rooms=[min(row.rooms, rooms) if row else 0, rooms], pictures=[min(row.pictures, pictures) if row else 0, pictures], pack=pack, **out)
     except sa.exc.SQLAlchemyError:
         return jsonify(who="none", **out)
 
@@ -223,6 +251,25 @@ def owner_view():
                         "at_room_limit": sum(1 for r in rows if r.rooms >= lim[0]), "at_picture_limit": sum(1 for r in rows if r.pictures >= lim[1]),
                         "stopped": sum(1 for r in rows if r.said_no > 0)}
     return jsonify(out)
+
+
+def add(conn, user_id, rooms, pictures):
+    """V58: what an account has bought is added to what it has left (pay.py, once a payment is paid)."""
+    key = "u:%d" % user_id
+    load(conn, key, "account")
+    conn.execute(usage.update().where(usage.c.key == key).values(pack_rooms=sa.func.coalesce(usage.c.pack_rooms, 0) + rooms,
+                                                                 pack_pictures=sa.func.coalesce(usage.c.pack_pictures, 0) + pictures, updated_at=M.now()))
+
+
+def left(conn, user_id):
+    """[rooms, AI pictures] an account has left of what it bought."""
+    row = conn.execute(sa.select(usage.c.pack_rooms, usage.c.pack_pictures).where(usage.c.key == "u:%d" % user_id)).first()
+    return [(row.pack_rooms or 0), (row.pack_pictures or 0)] if row else [0, 0]
+
+
+def drop(conn, user_id):
+    """The account is being deleted: what was left of what it bought goes with it."""
+    conn.execute(usage.update().where(usage.c.key == "u:%d" % user_id).values(pack_rooms=0, pack_pictures=0))
 
 
 def init(app):
