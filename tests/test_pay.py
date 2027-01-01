@@ -571,3 +571,29 @@ def test_a_database_from_before_v60_gains_the_plans_table(c, stripe):
     assert "plans" in sa.inspect(M.engine()).get_table_names()
     f = allowance(c, ai); assert f["pack"] == [3, 15] and f["plan"] is None                          # what was bought before stands
     subscribe(c, stripe, me); assert allowance(c, ai)["plan"]["pictures"] == [30, 30]
+
+
+def test_the_owner_page_is_told_what_has_been_sold(c, stripe, monkeypatch):
+    OWNER = {"Authorization": "Bearer owner-password-123"}
+    seen = lambda: c.get("/api/match/admin/pay", headers=OWNER).get_json()
+    assert c.get("/api/match/admin/pay").status_code == 401 and c.get("/api/match/admin/pay", headers={"Authorization": "Bearer not-the-password"}).status_code == 401      # the owner's password, as for the rest of that page
+    empty = {"state": "test", "packs": {"sold": 0, "cents": 0}, "plans": {"started": 0, "cents": 0, "on": 0, "ending": 0, "late": 0, "ended": 0}, "unfinished": 0, "left": {"rooms": 0, "pictures": 0}}
+    assert seen() == empty
+    me, ai = sign_in(c, "dana@example.com"); you, ai2 = sign_in(c, "eve@example.com", ip="203.0.113.9")
+    for who in (me, me, you):                                                                        # three packs
+        start(c, who); stripe.pay(stripe.last()); c.post("/api/account/pay/done", json={"ref": ref_of(stripe)}, headers=who)
+    start(c, me)                                                                                     # a payment page left open
+    start(c, you); c.post("/api/account/pay/done", json={"ref": ref_of(stripe), "left": True}, headers=you)      # and one they came back from without paying
+    for _ in range(3):
+        assert ask("picture", ai) is None
+    assert ask("picture", ai) is None and ask("segment", ai) is None                                 # one AI picture out of a pack
+    one = subscribe(c, stripe, me); two = subscribe(c, stripe, you)
+    assert seen() == {"state": "test", "packs": {"sold": 3, "cents": 2700}, "plans": {"started": 2, "cents": 3000, "on": 2, "ending": 0, "late": 0, "ended": 0}, "unfinished": 2, "left": {"rooms": 9, "pictures": 44}}
+    stripe.cancel_later(one); c.post("/api/account/pay/plan", headers=me); stripe.fail(two); c.post("/api/account/pay/plan", headers=you)
+    assert seen()["plans"] == {"started": 2, "cents": 3000, "on": 1, "ending": 1, "late": 1, "ended": 0}
+    stripe.end(two); c.post("/api/account/pay/plan", headers=you)
+    assert seen()["plans"] == {"started": 2, "cents": 3000, "on": 1, "ending": 1, "late": 0, "ended": 1}
+    assert c.post("/api/account/delete", json={"confirm": "dana@example.com"}, headers=me).status_code == 200      # an account that goes: its payments still count as sold, what it had left does not
+    d = seen(); assert d["packs"] == {"sold": 3, "cents": 2700} and d["plans"] == {"started": 2, "cents": 3000, "on": 0, "ending": 0, "late": 0, "ended": 2} and d["unfinished"] == 1 and d["left"] == {"rooms": 3, "pictures": 15}
+    assert "example.com" not in c.get("/api/match/admin/pay", headers=OWNER).get_data(as_text=True)      # counts and sums only: nobody is named
+    monkeypatch.delenv("STRIPE_KEY"); assert seen()["state"] == "off" and seen()["packs"]["sold"] == 3

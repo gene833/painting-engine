@@ -438,6 +438,25 @@ def my_plan():
         return jsonify(plan=plan_view(conn, u), pack=AL.left(conn, u.id), had=p is not None)
 
 
+# ---------------------------------------------------------------- for the owner
+@bp.get("/api/match/admin/pay")
+@M.guarded
+def owner_view():
+    """For the owner page (V61): what has been sold through the payment pages, as the app knows it. Counts and sums
+    only. Renewals after the first month and refunds are not followed here: Stripe's own dashboard is the record."""
+    M.admin_ok()
+    paid = lambda kind: sa.select(sa.func.count(), sa.func.coalesce(sa.func.sum(purchases.c.cents), 0)).where(purchases.c.kind == kind, purchases.c.state == "paid")
+    with M.engine().begin() as conn:
+        packs, firsts = conn.execute(paid("pack")).first(), conn.execute(paid("plan")).first()
+        unfinished = conn.scalar(sa.select(sa.func.count()).select_from(purchases).where(purchases.c.state != "paid"))
+        by = {state: n for state, n in conn.execute(sa.select(plans.c.state, sa.func.count()).group_by(plans.c.state)).all()}
+        ending = conn.scalar(sa.select(sa.func.count()).select_from(plans).where(plans.c.state == "on", plans.c.ending == 1))
+        left = conn.execute(sa.select(sa.func.coalesce(sa.func.sum(AL.usage.c.pack_rooms), 0), sa.func.coalesce(sa.func.sum(AL.usage.c.pack_pictures), 0))).first()
+    return jsonify(state=status(), packs={"sold": packs[0], "cents": int(packs[1])},
+                   plans={"started": firsts[0], "cents": int(firsts[1]), "on": by.get("on", 0), "ending": ending, "late": by.get("late", 0), "ended": by.get("ended", 0)},
+                   unfinished=unfinished, left={"rooms": int(left[0]), "pictures": int(left[1])})
+
+
 # ---------------------------------------------------------------- when the account goes
 def cancelled(p):
     """Cancel a plan at Stripe now. True once Stripe has it as ended (or no longer has it)."""
