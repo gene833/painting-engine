@@ -124,7 +124,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="59.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), pay=pay.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="60.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), pay=pay.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -980,7 +980,7 @@ match.init(app, lambda: allow.check("light") is None)      # looking up and writ
 accounts.init(app)
 proposals.init(app)      # a business account's proposals to its own customers (V55)
 allow.init(app)
-pay.init(app)            # buying more rooms and AI pictures (V58): test money only in this pass
+pay.init(app)            # buying more rooms and AI pictures: a pack (V58) and a monthly plan (V60), test money only in this pass
 
 # Room scan (its own module): one look at all the photos to size the room up for the estimate.
 scan.init(app, lambda: allow.check("scan") is None, reserve)

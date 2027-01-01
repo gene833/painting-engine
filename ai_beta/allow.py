@@ -18,6 +18,9 @@ own. A request is counted only when it succeeds.
 
 An account can buy more (V58, pay.py). What it bought and has not used yet is kept here, beside its free count, and is
 used only once the free ones are gone. Nothing is sold unless pay.py says so (sells).
+
+An account can also be on the monthly plan (V60, pay.py), which keeps its own count. The order is: the free ones, then
+the month's, then what was bought as a pack. pay.py answers for the plan through the four plan_… functions below.
 """
 import datetime, hmac, os
 
@@ -32,6 +35,13 @@ DEFAULTS = {"visitor": (1, 1), "account": (3, 3)}      # rooms, AI pictures
 sells = lambda: False      # V58, set by pay.py: an account can buy more rooms and AI pictures
 also = {}                  # more for the page's answer about the allowance: name -> a function with no arguments
 before = []                # run for an account (its id) before its allowance is read: a payment that has come in since (pay.py)
+also_mine = {}             # more for an account's own answer: name -> a function of (conn, the account's row)
+# V60, set by pay.py: the monthly plan. What an account has left of this month's (rooms, AI pictures); one taken;
+# whether the plan is due to be asked about (its month has run out here, so it may have renewed); and asking.
+plan_left = lambda conn, user_id: (0, 0)
+plan_take = lambda conn, user_id, what: None
+plan_due = lambda conn, user_id: False
+plan_renew = lambda user_id: None
 
 usage = sa.Table(
     "allowance", M.md,
@@ -144,7 +154,7 @@ def refusal(who, what):
     return "You have used your %s. More are coming soon as a paid pack. Colors, floors and your price still work." % words(pictures, "free AI picture")
 
 
-def check(kind):
+def check(kind, again=False):
     """None if this request may go ahead, else (message, status). kind is what the request is for:
     segment (outlines), empty (the furniture-free picture), scan (the room's size), picture (an AI picture),
     light (a small step that is not counted), other (only for the access code)."""
@@ -152,9 +162,10 @@ def check(kind):
         return None
     if not on() or kind == "other":
         return "Private beta access token required", 401
+    due = None
     try:
         with M.engine().begin() as conn:
-            who, key, _ = identify(conn)
+            who, key, u = identify(conn)
             if who == "unknown":      # something was sent that is neither the access code nor a session: say so, as before
                 return "Private beta access token required", 401
             if kind == "light":
@@ -162,16 +173,31 @@ def check(kind):
             row, (rooms, pictures) = load(conn, key, who), limits(who)
             over = ("rooms" if kind == "segment" and row.rereads <= 0 and row.rooms >= rooms else
                     "pictures" if kind == "picture" and row.pictures >= pictures else "")
-            paid = bool(over) and who == "account" and ((row.pack_rooms if over == "rooms" else row.pack_pictures) or 0) > 0      # V58: past the free ones, it comes out of what was bought
-            what = ("" if paid else over) or ("step" if (kind == "empty" and row.empties <= 0) or (kind == "scan" and row.scans <= 0) else "")
-            if what:
-                conn.execute(usage.update().where(usage.c.key == key).values(said_no=usage.c.said_no + 1, updated_at=M.now()))
-                if what != "step" and who == "account" and sells():
-                    g.offer = what      # the reply says more can be bought, so the page can offer it (app.py: refuse)
-                return ("That step goes with a room you open in this visit." if what == "step" else refusal(who, what)), 402
-            g.allow = (key, kind, paid)
+            paid = ""      # past the free ones, where it comes from: the month's (V60), then what was bought as a pack (V58)
+            if over and who == "account":
+                i = 0 if over == "rooms" else 1
+                if not again and plan_due(conn, u.id):
+                    due = u.id      # the plan's month has run out here: it may have renewed, so ask before anything else is used or refused
+                elif plan_left(conn, u.id)[i] > 0:
+                    paid = "plan"
+                elif ((row.pack_rooms if i == 0 else row.pack_pictures) or 0) > 0:
+                    paid = "pack"
+            if due is None:
+                what = ("" if paid else over) or ("step" if (kind == "empty" and row.empties <= 0) or (kind == "scan" and row.scans <= 0) else "")
+                if what:
+                    conn.execute(usage.update().where(usage.c.key == key).values(said_no=usage.c.said_no + 1, updated_at=M.now()))
+                    if what != "step" and who == "account" and sells():
+                        g.offer = what      # the reply says more can be bought, so the page can offer it (app.py: refuse)
+                    return ("That step goes with a room you open in this visit." if what == "step" else refusal(who, what)), 402
+                g.allow = (key, kind, paid)
     except sa.exc.SQLAlchemyError:
         return "Free use is unavailable right now. Try again in a minute.", 503
+    if due is not None:      # outside any transaction of ours: it asks the payment service
+        try:
+            plan_renew(due)
+        except Exception:
+            pass
+        return check(kind, again=True)
     return None
 
 
@@ -190,6 +216,8 @@ def settle(status):
             if kind == "segment":
                 if row.rereads > 0:
                     c["rereads"] = row.rereads - 1                    # the outlines of an AI picture: part of that picture
+                elif paid == "plan":
+                    c.update(scans=row.scans + 1); plan_take(conn, int(key[2:]), "rooms")                # a room opened, out of this month's
                 elif paid:
                     c.update(pack_rooms=max(0, (row.pack_rooms or 0) - 1), scans=row.scans + 1)      # a room opened, out of what was bought
                 else:
@@ -199,6 +227,8 @@ def settle(status):
                 c["empties"] = max(0, row.empties - 1)
             elif kind == "scan":
                 c["scans"] = max(0, row.scans - 1)
+            elif kind == "picture" and paid == "plan":
+                c.update(rereads=row.rereads + 1); plan_take(conn, int(key[2:]), "pictures")
             elif kind == "picture" and paid:
                 c.update(pack_pictures=max(0, (row.pack_pictures or 0) - 1), rereads=row.rereads + 1)
             elif kind == "picture":
@@ -232,7 +262,8 @@ def mine():
         with M.engine().begin() as conn:
             row, (rooms, pictures) = conn.execute(sa.select(usage).where(usage.c.key == key)).first(), limits(who)
             pack = [(row.pack_rooms or 0), (row.pack_pictures or 0)] if row and who == "account" else [0, 0]
-            return jsonify(who=who, rooms=[min(row.rooms, rooms) if row else 0, rooms], pictures=[min(row.pictures, pictures) if row else 0, pictures], pack=pack, **out)
+            more = {name: fn(conn, u) for name, fn in also_mine.items()} if who == "account" else {}      # (V60: the monthly plan, if the account is on it)
+            return jsonify(who=who, rooms=[min(row.rooms, rooms) if row else 0, rooms], pictures=[min(row.pictures, pictures) if row else 0, pictures], pack=pack, **more, **out)
     except sa.exc.SQLAlchemyError:
         return jsonify(who="none", **out)
 

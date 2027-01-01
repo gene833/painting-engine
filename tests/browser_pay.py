@@ -40,7 +40,7 @@ async def main():
         ctx = await b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = await ctx.new_page(); errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         await pg.goto(BASE); await pg.wait_for_function("Acct.ready && Acct.free && Acct.free.on")
-        assert await pg.evaluate("Acct.free.pay") == {"on": True, "test": True, "pack": {"cents": 900, "pictures": 15, "rooms": 3}}
+        assert await pg.evaluate("Acct.free.pay") == {"on": True, "test": True, "pack": {"cents": 900, "pictures": 15, "rooms": 3}, "plan": {"cents": 1500, "pictures": 30, "rooms": 6}}      # (the plan: tests/browser_plan.py)
         await sign_in(pg, "pia@example.com"); await open_room(pg)
         # the one free AI picture
         await pg.evaluate("say('add a tall plant by the window')"); await pg.wait_for_function("S.pic.baked && !S.busy", timeout=90000)
