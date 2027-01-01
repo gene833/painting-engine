@@ -12,13 +12,18 @@ what the business is called (a short profile and a logo), each proposal, and the
     only thing of the customer's that is kept: no phone, email or address.
   - When "total only" was chosen, no line's amount is sent to whoever opens the link, only the total.
   - The business sees when the link was first opened and how often. Its own looks are not counted.
+  - The customer can open a room of the proposal in the editor and try other colors and floors (V57). For that, the
+    proposal keeps what the editor needs of the room: the photo it began as, the picture it is now, what is under
+    its furniture, and where its colors and floor stand. Not what is the business's own: its rates, what it changed
+    by hand in the price, the answers to the price's questions. A part that several proposals share is kept once.
+    The business can switch this off for a proposal. Opening the room this way asks no AI for anything.
   - A proposal can be withdrawn: the link then says so, and its pictures are deleted. Deleting the account deletes
     its proposals. Deleting a project leaves a proposal already sent standing, tied to no project.
 
 Nothing here touches the photo, color, floor, furniture, price or matching parts, and no email or text is sent from
 here: the business passes the link on itself.
 """
-import base64, binascii, datetime, io, re, secrets
+import base64, binascii, datetime, gzip, hashlib, io, json, re, secrets
 
 from flask import Blueprint, Response, jsonify, request
 from PIL import Image
@@ -36,6 +41,7 @@ MAX_SCOPE = 30               # lines of scope for one room
 MAX_LINES = 60               # lines of price for one room
 MAX_AMOUNT = 10_000_000
 DAYS = (7, 14, 30, 60, 90)   # how long a price can be said to be good for
+MAX_COPIES = 150 * 1024 * 1024      # what the rooms kept for customers to open may take up for one account, as kept (squeezed)
 SHOWS = ("lines", "total")
 
 proposals = sa.Table(
@@ -65,6 +71,26 @@ proposal_photos = sa.Table(
     sa.Column("painted", sa.LargeBinary, nullable=False),
     sa.Column("before", sa.LargeBinary),
 )
+# V57: what a customer needs to open a proposal's room in the editor. A part is kept once for an account however many
+# of its proposals use it (the photo of a room is the same in each): proposal_parts says which proposal's room has
+# which part, proposal_blobs holds each part's bytes, as the room itself keeps them.
+proposal_parts = sa.Table(
+    "proposal_parts", M.md,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("proposal_id", sa.Integer, nullable=False, index=True),
+    sa.Column("n", sa.Integer, nullable=False),
+    sa.Column("name", sa.String(24), nullable=False),
+    sa.Column("blob_id", sa.Integer, nullable=False, index=True),
+)
+proposal_blobs = sa.Table(
+    "proposal_blobs", M.md,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("user_id", sa.Integer, nullable=False, index=True),
+    sa.Column("sum", sa.String(64), nullable=False),
+    sa.Column("data", sa.LargeBinary, nullable=False),
+    sa.Column("size", sa.Integer, nullable=False),
+    sa.UniqueConstraint("user_id", "sum"),
+)
 logos = sa.Table(
     "logos", M.md,
     sa.Column("user_id", sa.Integer, primary_key=True),
@@ -79,11 +105,11 @@ def clean_business(value):
         return None
     if not isinstance(value, dict):
         raise Refused("Those business details could not be read")
-    show, days = value.get("show", "lines"), value.get("days", 30)
-    if show not in SHOWS or isinstance(days, bool) or days not in DAYS:
+    show, days, edit = value.get("show", "lines"), value.get("days", 30), value.get("edit", True)
+    if show not in SHOWS or isinstance(days, bool) or days not in DAYS or not isinstance(edit, bool):
         raise Refused("Those business details could not be read")
     return {"name": M.text(value.get("name"), 60, "The business name"), "phone": M.clean_phone(value.get("phone")), "email": M.clean_email(value.get("email")),
-            "reg": M.text(value.get("reg"), 40, "The registration number"), "show": show, "days": days}
+            "reg": M.text(value.get("reg"), 40, "The registration number"), "show": show, "days": days, "edit": edit}      # edit: whether its customers may try other looks, as last chosen (V57)
 
 
 AC.clean_business = clean_business      # POST /api/account/me keeps it with the account (accounts.py)
@@ -150,7 +176,8 @@ def mine_view(p):
     return {"token": p.token, "project": p.project_id, "customer": p.customer, "total": p.total, "rooms": [r["name"] for r in p.body["rooms"]], "state": state_of(p),
             "made": M.stamp(p.created_at), "good_until": M.stamp(p.good_until), "good": good(p), "opened": M.stamp(p.opened_at) if p.opened_at else None,
             "last_open": M.stamp(p.last_open) if p.last_open else None, "opens": p.opens or 0,
-            "outcome": (p.outcome or {}).get("is"), "decided": (p.outcome or {}).get("at")}
+            "outcome": (p.outcome or {}).get("is"), "decided": (p.outcome or {}).get("at"),
+            "edit": not p.withdrawn_at and any(r.get("edit") for r in p.body["rooms"]), "full": bool(p.body.get("full"))}      # the customer can try other looks; it was asked for and there was no room left to keep the rooms
 
 
 def list_proposals(conn, u):
@@ -175,7 +202,7 @@ def public_view(p):
     lines = body["show"] == "lines"
     return {"state": "sent", "business": {"name": b["name"], "phone": b.get("phone", ""), "email": b.get("email", ""), "reg": b.get("reg", ""), "logo": p.logo is not None},
             "customer": p.customer, "made": M.stamp(p.created_at), "good_until": M.stamp(p.good_until), "good": good(p), "show": body["show"], "note": body.get("note", ""),
-            "rooms": [dict({"name": r["name"], "scope": r["scope"], "before": r["before"]}, **({"lines": r["lines"], "total": r["total"]} if lines else {})) for r in body["rooms"]],
+            "rooms": [dict({"name": r["name"], "scope": r["scope"], "before": r["before"], "edit": bool(r.get("edit"))}, **({"lines": r["lines"], "total": r["total"]} if lines else {})) for r in body["rooms"]],
             "extras": body.get("extras", []) if lines else [],
             "total": p.total}
 
@@ -214,6 +241,67 @@ def clean_room(a):
     return {"scope": scope, "lines": clean_lines(a.get("lines")), "total": whole(a.get("total"), "A room’s price")}
 
 
+def room_copy(conn, rid):
+    """What a customer needs of a kept room to open it in the editor: the photo it began as, the picture it is now (when
+    that is an AI picture), what is under its furniture, and where its colors and floor stand. Left out: the other
+    pictures of the business's visit, and everything that is the business's own (what it changed by hand in the price,
+    the answers to the price's questions). Gives the parts by name, as the room keeps them, or None when the room was
+    not kept whole."""
+    got = lambda name: conn.execute(sa.select(AC.room_parts.c.data).where(AC.room_parts.c.room_id == rid, AC.room_parts.c.name == name)).first()
+    row = got("index")
+    if row is None:
+        return None
+    try:
+        idx = json.loads(gzip.decompress(row.data))
+    except (OSError, ValueError):
+        return None
+    metas = [m for m in (idx.get("versions") if isinstance(idx, dict) else None) or [] if isinstance(m, dict) and isinstance(m.get("part"), str) and AC.PART_NAME.fullmatch(m["part"])]
+    first = next((m for m in metas if m.get("first")), metas[0] if metas else None)
+    if first is None or first.get("only"):
+        return None
+    cur = next((m for m in metas if m.get("on") and not m.get("only") and m is not first), None)
+    listed = {str(n) for n in idx.get("parts") or []}
+    names = [first["part"]] + ([cur["part"]] if cur else []) + (["empty"] if "empty" in listed else [])
+    stage = cur["part"] if cur and idx.get("stage") == cur["part"] and "stage" in listed else ""
+    if stage:
+        names.append("stage")
+    st = idx.get("state") if isinstance(idx.get("state"), dict) else {}
+    lean = {"v": 1, "versions": [dict(first, on=cur is None)] + ([dict(cur, on=True)] if cur else []), "parts": names, "scan": idx.get("scan"), "stage": stage,
+            "things": idx.get("things"), "surfaces": idx.get("surfaces"), "state": {k: st[k] for k in ("paint", "floorKey", "floorOpt", "turn", "turnSet", "asked", "spec") if k in st}}
+    parts = {"index": gzip.compress(json.dumps(lean, separators=(",", ":")).encode(), 5)}
+    for name in names:
+        row = got(name)
+        if row is None:
+            return None
+        parts[name] = bytes(row.data)
+    return parts
+
+
+def keep_copies(conn, u, pk, copies):
+    """Keep the rooms of one proposal for its customer to open. A part the account's proposals hold already is not kept
+    twice: parts are told apart by the sum of what they say, not of their squeezed bytes, which carry the time they
+    were squeezed. Gives False, keeping nothing, when there is no room left for them."""
+    named = {(n, name): hashlib.sha256(gzip.decompress(data)).hexdigest() for n, parts in copies.items() for name, data in parts.items()}
+    every = {named[n, name]: data for n, parts in copies.items() for name, data in parts.items()}      # each different part once
+    have = {r.sum: r.id for r in conn.execute(sa.select(proposal_blobs.c.sum, proposal_blobs.c.id).where(proposal_blobs.c.user_id == u.id, proposal_blobs.c.sum.in_(list(every))))} if every else {}
+    used = conn.execute(sa.select(sa.func.coalesce(sa.func.sum(proposal_blobs.c.size), 0)).where(proposal_blobs.c.user_id == u.id)).scalar()
+    if used + sum(len(d) for s, d in every.items() if s not in have) > MAX_COPIES:
+        return False
+    for s, d in every.items():
+        if s not in have:
+            have[s] = conn.execute(proposal_blobs.insert().values(user_id=u.id, sum=s, data=d, size=len(d))).inserted_primary_key[0]
+    for (n, name), s in named.items():
+        conn.execute(proposal_parts.insert().values(proposal_id=pk, n=n, name=name, blob_id=have[s]))
+    return True
+
+
+def drop_copies(conn, user_id, ids):
+    """Let go of what these proposals kept of their rooms, and of any part no proposal of the account uses any more."""
+    if ids:
+        conn.execute(proposal_parts.delete().where(proposal_parts.c.proposal_id.in_(ids)))
+    conn.execute(proposal_blobs.delete().where(proposal_blobs.c.user_id == user_id, proposal_blobs.c.id.notin_(sa.select(proposal_parts.c.blob_id))))
+
+
 @bp.post("/api/account/projects/<int:pid>/proposal")
 @AC.guarded
 def send(pid):
@@ -229,6 +317,9 @@ def send(pid):
     if show not in SHOWS or isinstance(days, bool) or days not in DAYS:
         raise Refused("Say whether the customer sees each line or only the total, and how long the price is good for")
     note = M.text(j.get("note"), 600, "The note")
+    edit = j.get("edit", True)      # whether the customer may open the rooms in the editor and try other looks (V57)
+    if not isinstance(edit, bool):
+        raise Refused("Say whether your customer can try other looks")
     total = whole(j.get("total"), "The price")
     extras = clean_lines(j.get("extras", []))[:10]      # lines for the whole job, after the rooms: up to the smallest job, a discount
     with M.engine().begin() as conn:
@@ -247,7 +338,7 @@ def send(pid):
         if today >= MAX_A_DAY or standing >= MAX_KEPT:
             raise Refused("That is the most proposals for now. Withdraw ones you no longer need, or try again tomorrow.", 429)
         names = {r.id: r.name for r in conn.execute(sa.select(AC.rooms.c.id, AC.rooms.c.name).where(AC.rooms.c.project_id == pid))}
-        its_rooms, images = [], []
+        its_rooms, images, copies = [], [], {}
         for a in asked:
             if a["id"] not in names:
                 raise Refused("One of those rooms is no longer in this project. Go back and try again.", 409)
@@ -257,7 +348,10 @@ def send(pid):
                 raise Refused("“%s” was saved before pictures were kept for sending. Open it once, then send again." % names[a["id"]], 409)
             before = AC.sent_picture(conn, a["id"], "before")
             images.append((painted, before))
-            its_rooms.append(dict(room, name=names[a["id"]], before=before is not None))
+            copy = room_copy(conn, a["id"]) if edit else None
+            if copy:
+                copies[len(its_rooms)] = copy
+            its_rooms.append(dict(room, name=names[a["id"]], before=before is not None, edit=copy is not None))
         logo = conn.execute(sa.select(logos.c.data).where(logos.c.user_id == u.id)).first()
         token = secrets.token_urlsafe(24)
         pk = conn.execute(proposals.insert().values(
@@ -265,6 +359,8 @@ def send(pid):
             body={"rooms": its_rooms, "show": show, "note": note, "extras": extras}, total=total, created_at=t, good_until=t + datetime.timedelta(days=days), opens=0)).inserted_primary_key[0]
         for n, (painted, before) in enumerate(images):
             conn.execute(proposal_photos.insert().values(proposal_id=pk, n=n, painted=painted, before=before))
+        if copies and not keep_copies(conn, u, pk, copies):      # no room left for them: the proposal goes out as it is, without the way into the editor, and says so to the business
+            conn.execute(proposals.update().where(proposals.c.id == pk).values(body={"rooms": [dict(r, edit=False) for r in its_rooms], "show": show, "note": note, "extras": extras, "full": True}))
         made = conn.execute(sa.select(proposals).where(proposals.c.id == pk)).first()
         return jsonify(proposal=mine_view(made)), 201
 
@@ -281,6 +377,7 @@ def withdraw(token):
         if not p.withdrawn_at:
             conn.execute(proposals.update().where(proposals.c.id == p.id).values(withdrawn_at=M.now(), logo=None))
             conn.execute(proposal_photos.delete().where(proposal_photos.c.proposal_id == p.id))
+            drop_copies(conn, u.id, [p.id])
         return jsonify(proposal=mine_view(load(conn, token)))
 
 
@@ -342,6 +439,41 @@ def photo(token, n, kind):
     return Response(bytes(data), mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
+def room_of(conn, token, n):
+    p = load(conn, token)
+    if p.withdrawn_at:
+        raise Refused("This proposal was withdrawn", 410)
+    its = p.body["rooms"]
+    if not 0 <= n < len(its) or not its[n].get("edit"):
+        raise Refused("That room cannot be opened", 404)
+    return p, its[n]
+
+
+@bp.get("/api/proposal/<token>/room/<int:n>")
+@AC.guarded
+def try_room(token, n):
+    """A room of the proposal, for whoever holds the link to open in the editor (V57): whose proposal it is and what the
+    room is called. Its parts are read next. This is not counted as an opening of the proposal."""
+    with M.engine().connect() as conn:
+        p, r = room_of(conn, token, n)
+    return jsonify(business=p.business["name"], room=r["name"], rooms=len(p.body["rooms"]))
+
+
+@bp.get("/api/proposal/<token>/room/<int:n>/parts/<name>")
+@AC.guarded
+def try_part(token, n, name):
+    """One part of that room, as the room itself keeps it."""
+    if not AC.PART_NAME.fullmatch(name):
+        raise Refused("That part of the room was not found", 404)
+    with M.engine().connect() as conn:
+        p, r = room_of(conn, token, n)
+        row = conn.execute(sa.select(proposal_blobs.c.data).select_from(proposal_parts.join(proposal_blobs, proposal_blobs.c.id == proposal_parts.c.blob_id))
+                           .where(proposal_parts.c.proposal_id == p.id, proposal_parts.c.n == n, proposal_parts.c.name == name)).first()
+    if row is None:
+        raise Refused("That part of the room was not found", 404)
+    return Response(gzip.decompress(row.data), mimetype="application/json")
+
+
 @bp.get("/api/proposal/<token>/logo")
 @AC.guarded
 def logo(token):
@@ -360,6 +492,8 @@ def project_gone(conn, pid):
 def account_gone(conn, user_id):
     mine = sa.select(proposals.c.id).where(proposals.c.user_id == user_id)
     conn.execute(proposal_photos.delete().where(proposal_photos.c.proposal_id.in_(mine)))
+    conn.execute(proposal_parts.delete().where(proposal_parts.c.proposal_id.in_(mine)))
+    conn.execute(proposal_blobs.delete().where(proposal_blobs.c.user_id == user_id))
     conn.execute(proposals.delete().where(proposals.c.user_id == user_id))
     conn.execute(logos.delete().where(logos.c.user_id == user_id))
 

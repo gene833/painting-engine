@@ -38,6 +38,9 @@ h1{margin-top:16px}
 .ba input{position:absolute;left:0;bottom:0;width:100%;height:1px;margin:0;opacity:0;pointer-events:none}      /* for the keyboard and for a screen reader; a finger or a mouse drags the picture itself */
 .ba:has(input:focus-visible) .knob i{outline:3px solid var(--ink);outline-offset:2px}
 .ba.one{cursor:default}
+.tryrow{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin-top:12px}
+.tryrow .btn.try{width:auto;min-height:46px;padding:0 20px;font-size:15.5px;text-decoration:none}
+.tryrow small{flex:1;min-width:200px;font-size:13px;line-height:1.35;color:var(--quiet)}
 .cols{display:grid;gap:14px;margin-top:14px}
 .cols .card{margin-top:0}
 .card h3{margin-bottom:8px}
@@ -65,7 +68,7 @@ h1{margin-top:16px}
 @media (prefers-reduced-motion:reduce){.ba .tag{transition:none}}
 @media print{
   body,main{background:#fff}
-  .ba .knob,.ba .tag.l,.ba input,.reach .stack{display:none}
+  .ba .knob,.ba .tag.l,.ba input,.reach .stack,.tryrow{display:none}
   .ba .was{display:none}
   .card,.ba{box-shadow:none;border:1px solid var(--line)}
   .room{break-inside:avoid}
@@ -193,6 +196,11 @@ function render(v) {
     const box = el('section', 'room'), cols = el('div', 'cols' + (detail ? ' two' : '')), scope = el('div', 'card'), list = el('ul', 'scope');
     if (many) box.append(el('h2', '', r.name));
     box.append(compare(n, r.name, r.before));
+    if (r.edit) {      // the room opens in the editor, with this look on it, to try other colors and floors (V57). The price stays the one on this page.
+      const row = el('div', 'tryrow'), go = el('a', 'btn plain try', 'Try other colors'); go.href = './#p=' + encodeURIComponent(token) + '.' + n;
+      go.setAttribute('aria-label', many ? 'Try other colors in ' + r.name : 'Try other colors in this room');
+      row.append(go, el('small', '', 'Opens this room in HueQuote’s editor. Your price here stays as it is.')); box.append(row);
+    }
     scope.append(el('h3', '', 'Scope of work')); for (const s of r.scope) list.append(el('li', '', s)); scope.append(list); cols.append(scope);
     if (detail) { const price = el('div', 'card'); price.append(el('h3', '', many ? 'Price for ' + r.name : 'Price')); lines(price, r.lines, r.total); cols.append(price); }
     box.append(cols); host.append(box);

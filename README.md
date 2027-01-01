@@ -323,6 +323,42 @@ bottom of the screen as before, so nothing there moved. None of this touches the
   database made by the V50 code: the two new columns are added, a V50 request still reads, and a project
   whose rooms were kept by V50 is refused until its rooms are kept again.
 
+**The customer tries other looks from the proposal (V57).** A "Try other colors" button under each
+before and after on the proposal opens that room in the editor, with the look the business sent.
+The copies are kept by `ai_beta/proposals.py`; the way in, the yes before an AI step and the shared
+room loader are in `account.js`; the note, the waiting card and the pop-up are in `index.html`; the
+button is in `proposal.html`; the business's switch is in `pro.js`. Checks in `tests/test_try.py`, a
+walk-through in `tests/browser_try.py`.
+
+- *What the proposal keeps for it* (`proposal_parts`, `proposal_blobs`): for each room, the photo it
+  began as, the picture it is now when that is an AI picture, what is under its furniture, and an
+  index with where its colors and floor stand. Left out: the other pictures of the business's visit,
+  its rates, what it changed by hand in the price and its answers to the price's questions. A part
+  is kept once for an account however many of its proposals use it. Up to 150 MB an account; past
+  that a proposal goes out without the button and the business is told. Withdrawing a proposal, or
+  deleting the account, lets its copies go. A proposal made before V57 has no copy and no button.
+- *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
+  and `.../parts/<name>`): read by the link alone, with no sign-in and no access code, and not
+  counted as an opening. The page knows the address before anything is drawn, so neither the door
+  nor a dashboard shows first. Opening the room asks no AI for anything.
+- *It is a room from a proposal* (`S.from`, `quoted()` in `index.html`): no See my price, no Find
+  pros, no rooms added to it. A note says the price is the one on the proposal, with the way back;
+  the back arrow goes to the proposal, not to the door. The look being tried is held for the browser
+  tab (`sessionStorage`), so going to the proposal and back does not lose it.
+- *The other features are there, under the rules every new visitor has.* Before any AI step the
+  visitor gives the yes a new visitor gives at the door, with the access code while the preview is
+  private. The two buttons that start an AI step ask first; and any request that would send the
+  room's photo to an AI before that yes is stopped where requests leave the page. After the yes,
+  the allowance and its messages are the same as for anyone.
+- *Signed in and saved,* the room is kept in the visitor's own account, in a project named for the
+  business, and it stays a room from a proposal when opened again (`state.from` in its index).
+- *The business's switch* on the Send a proposal form ("Your customer can try other colors and
+  floors", Yes or No), remembered with its details (`business.edit`).
+- *The engine is not touched* and the lock holds. Putting a kept room back on the screen is now one
+  function, `revive()`, used by My projects and by this. A page from before V57 that a browser still
+  holds has none of this and is left as it was. Checked on PostgreSQL 16 with a database made by the
+  V56 code.
+
 **The pro's dashboard (V56).** The third pass of the pro side: a business account's first screen.
 The dashboard is in `pro.js` and `index.html`, the proposal card and what the dashboard asks of the
 account in `account.js`, the won or lost mark in `ai_beta/proposals.py`. Checks in `tests/test_dash.py`

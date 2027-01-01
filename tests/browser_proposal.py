@@ -130,11 +130,11 @@ async def main():
 
         # ---- and straight on to the proposal. The room is kept first (its pictures are the ones the account keeps), then the form.
         await pg.wait_for_selector("#propPop:not([hidden])", timeout=60000); await pg.wait_for_timeout(400)
-        assert await pg.evaluate("Acct.user.business") == {"name": "Cedar Lane Painting", "phone": "(609) 555-0110", "email": "office@cedarlane.example", "reg": "13VH01234500", "show": "lines", "days": 30}
+        assert await pg.evaluate("Acct.user.business") == {"name": "Cedar Lane Painting", "phone": "(609) 555-0110", "email": "office@cedarlane.example", "reg": "13VH01234500", "show": "lines", "days": 30, "edit": True}
         assert await pg.evaluate("[Acct.logo, Acct.kept(), Acct.projects.length, Acct.projects[0].rooms[0].whole]") == [True, True, 1, True]
         assert await pg.inner_text("#propWhy") == "A link for your customer: the before and after, the scope and your price, under Cedar Lane Painting. Check the wording; one line for each thing."
         assert await pg.evaluate(SCOPE) == [scope] and await pg.inner_text("#propTotal") == cash(price) and not await pg.locator("#propLeft").is_visible()
-        assert await pg.evaluate("[...document.querySelectorAll('#propPop .chip[aria-pressed=true]')].map((c) => c.textContent)") == ["Each line and its price", "30 days"]
+        assert await pg.evaluate("[...document.querySelectorAll('#propPop .chip[aria-pressed=true]')].map((c) => c.textContent)") == ["Each line and its price", "30 days", "Yes"]
         assert all(h >= 32 for h in await pg.evaluate("[...document.querySelectorAll('#propPop .chip')].map((c) => c.getBoundingClientRect().height)")) and await pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert await pg.evaluate("(() => { const t = document.querySelector('#propRooms textarea'); return t.scrollHeight <= t.clientHeight + 2; })()")      # the scope is shown whole, not in a box to scroll
         await shot(pg, "prop-3-the-form", full=True)
@@ -230,7 +230,7 @@ async def main():
         await pg.locator("#proSend").click(); await pg.wait_for_selector("#propPop:not([hidden])", timeout=60000); await pg.wait_for_timeout(400)
         assert await pg.evaluate("[...document.querySelectorAll('#propRooms h4')].map((h) => [h.querySelector('span').textContent, h.querySelector('b').textContent])") == [["Room 1: scope of work", cash(price)], ["Hall: scope of work", "$731"]]
         assert await pg.evaluate(SCOPE) == [scope, hall_scope] and await pg.inner_text("#propTotal") == "$6,000" and await pg.inner_text("#propTotalSub") == "2 rooms, at the smallest job you take"
-        assert await pg.evaluate("[...document.querySelectorAll('#propPop .chip[aria-pressed=true]')].map((c) => c.textContent)") == ["Only the total", "14 days"]      # as it was left last time
+        assert await pg.evaluate("[...document.querySelectorAll('#propPop .chip[aria-pressed=true]')].map((c) => c.textContent)") == ["Only the total", "14 days", "Yes"]      # as it was left last time
         await shot(pg, "prop-9-two-rooms-form", full=True)
         await pg.fill("#propCustomer", "The Nguyen family"); await pg.locator("#propShow [data-show=lines]").tap(); await pg.locator("#propDays [data-days='60']").tap()
         await pg.tap("#propGo"); await pg.wait_for_selector("#propDone:not([hidden])", timeout=30000); link3 = await pg.input_value("#propLink"); await pg.tap("#propClose")

@@ -361,7 +361,7 @@
       if (!phone && !email) { $('bizPhone').focus(); return say('bizMsg', 'Add a phone number or an email, so your customer can reach you.'); }
       const go = $('bizSave'); go.disabled = true; say('bizMsg', '');
       try {
-        await Acct.update({ business: { name, phone, email, reg: $('bizReg').value.trim(), show: b.show || 'lines', days: b.days || 30 } });
+        await Acct.update({ business: { name, phone, email, reg: $('bizReg').value.trim(), show: b.show || 'lines', days: b.days || 30, edit: b.edit !== false } });
         if (logoNew !== undefined) await Acct.setLogo(logoNew);
         const next = after; after = null; hide(); flash('Your business details are saved.');
         if (next) next();
@@ -372,7 +372,8 @@
   }
 
   // ---- the proposal itself: who it is for, the scope to check, what the customer sees, how long the price is good
-  let going = [], choice = { show: 'lines', days: 30 }, busy = false;
+  let going = [], choice = { show: 'lines', days: 30, edit: true }, busy = false;      // edit: the customer can open the rooms in the editor and try other looks (V57)
+  const EDIT = !!$('propEdit');      // (a page from before V57 has no such choice: its proposals go out with it on)
   const press = (host, attr, value) => { for (const b of $(host).children) b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))); };
   async function openProposal() {
     if (busy) return;
@@ -385,7 +386,7 @@
     going = rows.filter((r) => r.sheet); const left = rows.filter((r) => !r.sheet);
     if (!going.length) return flash('Pick a color or a floor first, so there is a price to send.', 6000);
     const b = business(), host = $('propRooms'); host.replaceChildren();
-    choice = { show: b.show === 'total' ? 'total' : 'lines', days: [7, 14, 30, 60, 90].includes(b.days) ? b.days : 30 };
+    choice = { show: b.show === 'total' ? 'total' : 'lines', days: [7, 14, 30, 60, 90].includes(b.days) ? b.days : 30, edit: b.edit !== false };
     for (const r of going) {
       const h = document.createElement('h4'), a = document.createElement('span'), m = document.createElement('b'), t = document.createElement('textarea');
       a.textContent = going.length > 1 ? r.name + ': scope of work' : 'Scope of work'; m.textContent = going.length > 1 ? money(r.sheet.total) : ''; h.append(a, m);
@@ -397,7 +398,7 @@
     const sum = going.reduce((n, r) => n + r.sheet.total, 0), least = alone() ? 0 : rates().minimum;      // a room by itself is raised to the smallest job in its own lines; rooms of a project, once, here
     going.total = Math.max(sum, least); going.extras = least > sum ? [{ label: 'Minimum job', sub: '', amount: Math.round(least - sum) }] : [];
     $('propTotal').textContent = money(going.total); $('propTotalSub').textContent = going.length > 1 ? going.length + ' rooms' + (least > sum ? ', at the smallest job you take' : '') : least > sum ? 'At the smallest job you take' : '';
-    press('propShow', 'show', choice.show); press('propDays', 'days', choice.days);
+    press('propShow', 'show', choice.show); press('propDays', 'days', choice.days); if (EDIT) press('propEdit', 'edit', choice.edit ? 'yes' : 'no');
     $('propForm').hidden = false; $('propDone').hidden = true; $('propGo').disabled = false; say('propMsg', '');
     show('propPop'); $('propBox').scrollTop = 0; $('propBox').focus({ preventScroll: true });
     for (const t of host.querySelectorAll('textarea')) { fit(t); t.oninput = () => fit(t); }      // each scope is shown whole: its box is as tall as its words
@@ -406,6 +407,7 @@
   if (CAN) {
     $('propShow').onclick = (e) => { const b = e.target.closest('[data-show]'); if (b) { choice.show = b.dataset.show; press('propShow', 'show', choice.show); } };
     $('propDays').onclick = (e) => { const b = e.target.closest('[data-days]'); if (b) { choice.days = +b.dataset.days; press('propDays', 'days', choice.days); } };
+    if (EDIT) $('propEdit').onclick = (e) => { const b = e.target.closest('[data-edit]'); if (b) { choice.edit = b.dataset.edit === 'yes'; press('propEdit', 'edit', choice.edit ? 'yes' : 'no'); } };
     $('propForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const customer = $('propCustomer').value.replace(/\s+/g, ' ').trim(), rooms = [];
@@ -418,9 +420,10 @@
       }
       const go = $('propGo'); go.disabled = true; say('propMsg', '');
       try {
-        const made = await Acct.sendProposal({ customer, show: choice.show, days: choice.days, note: $('propNote').value.replace(/\s+/g, ' ').trim(), total: going.total, extras: going.extras, rooms });
+        const made = await Acct.sendProposal({ customer, show: choice.show, days: choice.days, edit: choice.edit, note: $('propNote').value.replace(/\s+/g, ' ').trim(), total: going.total, extras: going.extras, rooms });
         const b = business(), link = new URL('proposal.html#' + made.token, location.href).href;
-        if (b.show !== choice.show || b.days !== choice.days) Acct.update({ business: Object.assign({}, b, choice) }).catch(() => {});      // the usual choice, for next time
+        if (b.show !== choice.show || b.days !== choice.days || (b.edit !== false) !== choice.edit) Acct.update({ business: Object.assign({}, b, choice) }).catch(() => {});      // the usual choice, for next time
+        if ($('propFull')) $('propFull').hidden = !made.full;
         $('propDoneTitle').textContent = 'Your proposal for ' + customer + ' is ready'; $('propLink').value = link; $('propOpen').href = link;
         $('propShare').hidden = !navigator.share; $('propShare').dataset.text = 'Your proposal from ' + b.name;
       $('propCopy').className = navigator.share ? 'btn text small' : 'btn';      // where the device has no share sheet, copying is the way to send it

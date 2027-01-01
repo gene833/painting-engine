@@ -35,7 +35,7 @@ def test_a_business_keeps_what_it_is_called_and_its_logo(c):
     u = c.get("/api/account/me", headers=pat).get_json()
     assert u["user"]["business"] is None and u["logo"] is False and u["proposals"] == []
     r = c.post("/api/account/me", json={"kind": "pro", "business": BUSINESS}, headers=pat)
-    assert r.status_code == 200 and r.get_json()["user"]["business"] == {"name": "Cedar Lane Painting", "phone": "(609) 555-0110", "email": "office@cedarlane.example", "reg": "13VH01234500", "show": "lines", "days": 30}
+    assert r.status_code == 200 and r.get_json()["user"]["business"] == {"name": "Cedar Lane Painting", "phone": "(609) 555-0110", "email": "office@cedarlane.example", "reg": "13VH01234500", "show": "lines", "days": 30, "edit": True}
     for bad in ({**BUSINESS, "phone": "555"}, {**BUSINESS, "email": "not an address"}, {**BUSINESS, "show": "all"}, {**BUSINESS, "days": 45}, {**BUSINESS, "name": "x" * 61}, "Cedar Lane", 7):
         assert c.post("/api/account/me", json={"business": bad}, headers=pat).status_code == 422, bad
     assert c.get("/api/account/me", headers=pat).get_json()["user"]["business"]["name"] == "Cedar Lane Painting"
@@ -96,7 +96,7 @@ def test_total_only_sends_no_line_amounts_to_whoever_opens_the_link(c):
     pid, (kitchen, den) = project(c, pat)
     token = propose(c, pat, pid, [dict(KIT, id=kitchen), dict(DENS, id=den)], show="total", total=2900).get_json()["proposal"]["token"]
     v = c.get("/api/proposal/" + token).get_json(); text = json.dumps(v)
-    assert v["total"] == 2900 and v["show"] == "total" and [sorted(x) for x in v["rooms"]] == [["before", "name", "scope"]] * 2
+    assert v["total"] == 2900 and v["show"] == "total" and [sorted(x) for x in v["rooms"]] == [["before", "edit", "name", "scope"]] * 2
     for hidden in ("545", "168 sq ft × $1", "2016", "843", "2209", "lines", "$1.50"):
         assert hidden not in text.replace('"show": "total"', ""), hidden
 
