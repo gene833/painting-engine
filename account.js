@@ -19,6 +19,10 @@ const Acct = (() => {
   //        server holds, and what it looked like when it was last kept (see mark).
   // local: the room that is open, when it is not kept yet: its name, and the project it will join (0: a new one).
   let saved = null, local = { name: '', into: 0 }, next = null, seen = null, pop = null;
+  // A room of a business's proposal, opened by its customer (V57, below): whether this page has that, and whether its
+  // address asks for one. (A page from before V57 that a browser still holds has none of it.)
+  const TRY = typeof quoted === 'function' && !!$('tryPop');
+  const asked4 = TRY ? /^#p=([A-Za-z0-9_-]{20,64})\.(\d{1,2})$/.exec(location.hash || '') : null;
   let every = 15000, tried = 0;      // a kept room that has changed is kept again by itself, this often at most
   const token = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   const keep = (t) => { try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) { /* private browsing: signed in for this page only */ } };
@@ -567,7 +571,7 @@ const Acct = (() => {
     if (!parts.has('look') || saved.look !== sum) { await putPart(rid, 'look', { img: shot.painted }); parts.add('look'); saved.look = sum; }
     names.push('look', 'before');
     await putPart(rid, 'index', { v: 1, versions: meta, parts: names, look: sum, scan: S.scan && typeof S.scan === 'object' ? S.scan : null, stage, things: furnished(), surfaces: pic.surfaces.slice(),
-      state: { paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec, ans: S.ans, pro: S.pro || null } });      // pro: what a business account changed by hand in this room's price (V54)
+      state: Object.assign({ paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet, asked: S.asked, spec: S.spec, ans: S.ans, pro: S.pro || null }, S.from ? { from: S.from } : {}) });      // pro: what a business account changed by hand in this room's price (V54); from: the proposal this room was opened from (V57)
     for (const n of [...parts]) if (!names.includes(n)) parts.delete(n);
     return true;
   }
@@ -605,7 +609,7 @@ const Acct = (() => {
     try {
       d = again ? await api('/rooms/' + saved.room, body)
         : local.into ? await api('/projects/' + local.into + '/rooms', Object.assign({ name: local.name }, body))
-        : await api('/projects', Object.assign({ name: 'My project, ' + new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), room: local.name }, body));
+        : await api('/projects', Object.assign({ name: S.from && S.from.by ? ('From ' + S.from.by).slice(0, 80) : 'My project, ' + new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), room: local.name }, body));
     } catch (e) {
       if (e.status !== 404 || !(again || local.into)) throw e;
       if (again) saved = null;                                      // that room or project was deleted since: this one is kept as a new project
@@ -675,6 +679,40 @@ const Acct = (() => {
   }
 
   // ---- open a kept room: from My projects, or from the row of rooms
+  // A kept room put back on the screen from its parts: the photo it began as, the other pictures of that visit, the one
+  // that was the room, what is under its furniture, and where its colors, floor and furniture stood. get(name) reads a
+  // part; how.open and how.listed are told when the photo is on the screen and when the list of pictures is whole;
+  // how.quiet opens it without asking any AI for anything; how.picks puts other colors and floor in place of the kept ones.
+  async function revive(get, idx, how) {
+    const metas = idx.versions || [], m0 = metas.find((m) => m.first) || metas[0], has = idx.parts || [];
+    if (!m0) throw Error('This room was not saved whole, so it cannot be opened.');
+    const [first, empty] = await Promise.all([get(m0.part), has.includes('empty') ? get('empty').catch(() => null) : null]);
+    S.photo = first.seg.photo;
+    await openRoom(first.seg, false, { empty, scan: idx.scan, quiet: !!how.quiet });
+    if (how.open) how.open();
+    if (m0.geom) { Object.assign(S.pic, m0.geom); S.turn = S.pic.aim; }
+    V[0].uid = m0.part;
+    if (!V[0].seg) V[0].seg = first.seg;                              // the photo's outlines are in hand already: going back to it need not wait for them to be packed again
+    let cur = null;
+    for (const m of metas) if (m !== m0) {                           // the other pictures of that visit join the list
+      const thumb = thumbOf(await loadImage(m.thumb));
+      const v = m.only ? { id: 0, only: true, first: false, img: await loadImage((await get(m.part)).img), label: m.label, thumb, uid: m.part }
+                       : { id: -(V.length + 1), baked: m.baked, first: false, only: false, label: m.label, thumb, seg: null, hold: null, spec: m.spec, geom: m.geom, uid: m.part };
+      V.push(v); if (m.on && !m.only) cur = v;
+    }
+    if (how.listed) how.listed();
+    const fetchSeg = (v) => get(v.uid).then((d) => { if (V.includes(v)) v.seg = d.seg; });
+    if (cur) { await fetchSeg(cur); await goVersion(cur, 'That picture'); }      // the picture that was the room when it was saved
+    for (const v of V) if (!v.only && !v.first && v !== cur) fetchSeg(v).catch(() => {});      // the rest arrive in the background
+    const st = Object.assign({}, idx.state, how.picks), pic = S.pic;
+    if (cur && idx.stage === cur.uid && has.includes('stage')) {      // an AI picture whose furniture could be moved: what is under the furniture comes back with it
+      try { const d = await get('stage'); pic.empty = await stageFrom(d.photo, d.mask, true, d.floor, pic.w, pic.h); pic.emptied = true; pic.emptying = 'ready'; } catch (e) { /* it is asked for again on first need, as for a new picture */ }
+    }
+    const f = await refurnish(pic, cur || m0.on ? idx.things : null);      // the furniture where it was put, and the colors and floor that were waiting
+    restore({ pic, list: f.list, props: f.props, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || S.floorOpt,
+              turn: typeof st.turn === 'number' ? st.turn : pic.aim, turnSet: !!st.turnSet, asked: st.asked || [], staged: f.staged, spec: st.spec || S.spec });
+    return st;
+  }
   async function enter(p, r, how, btn) {
     if (S.busy || !r) return false;
     await idle(); working = true; note('mineMsg', ''); rooms();
@@ -683,36 +721,14 @@ const Acct = (() => {
     try {
       try { await leave('Finishing this room first. About a minute.'); } catch (e) { throw Error('The room you are in could not be saved, so it stays open: ' + e.message); }
       if (how !== 'list') flash('Opening ' + r.name + '…', 20000);
-      const idx = await getPart(r.id, 'index'), metas = idx.versions || [], m0 = metas.find((m) => m.first) || metas[0], has = idx.parts || [];
-      if (!m0) throw Error('This room was not saved whole, so it cannot be opened.');
-      const [first, empty] = await Promise.all([getPart(r.id, m0.part), has.includes('empty') ? getPart(r.id, 'empty').catch(() => null) : null]);
+      const idx = await getPart(r.id, 'index'), has = idx.parts || [];
       if ($('acctCode').value.trim()) { $('code').value = $('acctCode').value.trim(); $('code').dataset.typed = '1'; }      // for this visit only, as when a new room is made
-      S.photo = first.seg.photo;
-      await openRoom(first.seg, false, { empty, scan: idx.scan });
-      swapped = true;
-      if (m0.geom) { Object.assign(S.pic, m0.geom); S.turn = S.pic.aim; }
-      V[0].uid = m0.part;
-      if (!V[0].seg) V[0].seg = first.seg;                              // the photo's outlines are in hand already: going back to it need not wait for them to be packed again
-      let cur = null;
-      for (const m of metas) if (m !== m0) {                           // the other pictures of that visit join the list
-        const thumb = thumbOf(await loadImage(m.thumb));
-        const v = m.only ? { id: 0, only: true, first: false, img: await loadImage((await getPart(r.id, m.part)).img), label: m.label, thumb, uid: m.part }
-                         : { id: -(V.length + 1), baked: m.baked, first: false, only: false, label: m.label, thumb, seg: null, hold: null, spec: m.spec, geom: m.geom, uid: m.part };
-        V.push(v); if (m.on && !m.only) cur = v;
-      }
-      saved = { id: p.id, room: r.id, of: S.raw, parts: new Set(has), stage: idx.stage || '', mark: '', look: typeof idx.look === 'string' ? idx.look : '' };
-      const fetchSeg = (v) => getPart(r.id, v.uid).then((d) => { if (V.includes(v)) v.seg = d.seg; });
-      if (cur) { await fetchSeg(cur); await goVersion(cur, 'That picture'); }      // the picture that was the room when it was saved
-      for (const v of V) if (!v.only && !v.first && v !== cur) fetchSeg(v).catch(() => {});      // the rest arrive in the background
-      const st = idx.state || {}, pic = S.pic;
-      if (cur && idx.stage === cur.uid && has.includes('stage')) {      // an AI picture whose furniture could be moved: what is under the furniture comes back with it
-        try { const d = await getPart(r.id, 'stage'); pic.empty = await stageFrom(d.photo, d.mask, true, d.floor, pic.w, pic.h); pic.emptied = true; pic.emptying = 'ready'; } catch (e) { /* it is asked for again on first need, as for a new picture */ }
-      }
-      const f = await refurnish(pic, cur || m0.on ? idx.things : null);      // the furniture where it was put, and the colors and floor that were waiting
-      restore({ pic, list: f.list, props: f.props, paint: st.paint || {}, floorKey: st.floorKey || '', floorOpt: st.floorOpt || S.floorOpt,
-                turn: typeof st.turn === 'number' ? st.turn : pic.aim, turnSet: !!st.turnSet, asked: st.asked || [], staged: f.staged, spec: st.spec || S.spec });
+      const st = await revive((name) => getPart(r.id, name), idx, {
+        open: () => { swapped = true; },
+        listed: () => { saved = { id: p.id, room: r.id, of: S.raw, parts: new Set(has), stage: idx.stage || '', mark: '', look: typeof idx.look === 'string' ? idx.look : '' }; } });
       S.ans = effective(st.ans, (proj(p.id) || p).job, r.id);          // what was answered for this room's price, and for the whole job, so it is not asked again
       S.pro = pro() ? proHook.clean(st.pro) : st.pro || null;          // what a business account changed by hand in its price (a page with no pro.js carries it along untouched)
+      if (TRY) quoted(st.from);                                        // a room that came from a business's proposal stays one: no price and no pros on it here either (V57)
       const current = Array.isArray(idx.surfaces) && has.includes('look');      // kept before V48 (nothing to work its price out from) or before V51 (no picture to send): it is kept once more, with both
       S.target = 'walls'; H.length = 0; R.length = 0; renderAll();
       if (current) saved.mark = mark();
@@ -743,7 +759,7 @@ const Acct = (() => {
       const into = !kept() && local.into ? proj(local.into) : null;
       if (into && S.raw) S.ans = effective(S.ans, into.job, 0);      // a new room of a project: what was answered for the whole job is answered here too
     }
-    const on = cfg.ready && !!S.pic && !!S.raw && !S.sample && !$('stage').hidden && S.step === 'design';
+    const on = cfg.ready && !!S.pic && !!S.raw && !S.sample && !$('stage').hidden && S.step === 'design' && !S.from;      // (a room from a proposal stands by itself: no rooms are added to it here, V57)
     const wide = !narrow.matches, host = $(wide ? 'roomTabs' : 'roomRow'), other = $(wide ? 'roomRow' : 'roomTabs');
     if (!other.hidden || other.children.length) { other.hidden = true; other.replaceChildren(); other.dataset.sig = ''; }
     host.hidden = !on;
@@ -933,11 +949,12 @@ const Acct = (() => {
 
   // ---- on arrival: is sign-in connected, and is this browser already signed in?
   (async () => {
-    try { cfg = await api('/config', null, 'GET'); } catch (e) { arrived = true; if (typeof proHook !== 'undefined' && proHook) proHook.account(); return; }
+    try { cfg = await api('/config', null, 'GET'); } catch (e) { arrived = true; if (typeof proHook !== 'undefined' && proHook) proHook.account(); if (asked4) tryRoom(asked4[1], +asked4[2]); return; }
     await allowance();
     const known = cfg.ready && !!token();      // (arrived: this check is done, so what is on screen is what the account is. A business account's dashboard waits for it, V56)
     if (!known) arrived = true;
     render();
+    if (asked4) tryRoom(asked4[1], +asked4[2]);      // a room of a proposal: read while the account, if there is one, is being read (V57)
     if (known) { try { await refresh(true); } catch (e) { /* not signed in any more */ } arrived = true; render(); }
   })();
 
@@ -994,6 +1011,93 @@ const Acct = (() => {
     return logoShown;
   }
   async function setLogo(img) { const d = await api('/logo', { img: img || null }); hasLogo = !!d.logo; noLogo(); }
+
+  // ---------------------------------------------------------------- a room of a business's proposal, opened by its customer (V57)
+  // The proposal's page links here with #p=<the proposal's link>.<which room>. The room is read by that link alone: no
+  // sign-in, no access code, and no AI is asked for anything, since the proposal kept what the business's room had worked
+  // out. The visitor changes colors and floors as anyone does. What differs: this room has its price on the proposal,
+  // so there is no price and there are no pros here (index.html: quoted); and before any AI step the visitor gives the
+  // same yes a new visitor gives at the door, with the access code while the preview is private. After that the AI
+  // steps follow the rules every new visitor has.
+  let agreed = false, afterYes = null, tryKey = '', tryPic = 0;
+  const memo = () => { try { return JSON.parse(sessionStorage.getItem(tryKey) || 'null'); } catch (e) { return null; } };
+  function remember() {      // the look they are trying is held for this tab, so going to the proposal and back does not lose it. Only while the picture is the one the proposal sent.
+    if (!tryKey || !S.from || !S.pic || kept()) return;
+    try {
+      if (S.pic.id !== tryPic) sessionStorage.removeItem(tryKey);
+      else sessionStorage.setItem(tryKey, JSON.stringify({ paint: S.paint, floorKey: S.floorKey, floorOpt: S.floorOpt, turn: S.turn, turnSet: S.turnSet }));
+    } catch (e) { /* private browsing: it lasts as long as the page does */ }
+  }
+  async function tryRoom(token, n) {
+    const base = API + '/api/proposal/' + token + '/room/' + n, back = 'proposal.html#' + token;
+    const read = async (url) => {
+      let res; try { res = await fetch(url, { signal: AbortSignal.timeout(60000) }); } catch (e) { throw Error('The room did not open. Check your connection and try again.'); }
+      if (!res.ok) throw Error(res.status === 410 ? 'This proposal was withdrawn, so its room can no longer be opened.' : res.status === 404 ? 'This room can no longer be opened from the proposal.' : 'The room did not open. Try again in a moment.');
+      return res.json();
+    };
+    $('tryBack').href = back;
+    try {
+      const d = await read(base), idx = await read(base + '/parts/index');
+      await idle(); working = true;
+      tryKey = 'hqTry:' + token + '.' + n; const held = memo();
+      await revive((name) => read(base + '/parts/' + name), idx, { quiet: true, picks: held && typeof held === 'object' ? held : null });
+      saved = null; local = { name: String(d.room || '').slice(0, 60), into: 0 }; tryPic = S.pic.id;
+      S.ans = {}; S.pro = null; quoted({ token, n, by: d.business });
+      S.target = 'walls'; H.length = 0; R.length = 0; renderAll();
+      document.documentElement.classList.remove('opening');
+      flash((held ? 'Your room, with the look you were trying. ' : 'Your room, as ' + (d.business || 'the business') + ' sent it. ') + 'Tap a wall or the floor to try another look.', 8000);
+    } catch (e) {      // it stays a short card with the reason and the way back
+      $('tryTitle').textContent = 'This room did not open'; $('tryText').textContent = e.message; $('tryBack').hidden = false; $('tryHome').hidden = false;
+    }
+    working = false; rooms();
+  }
+  // Before an AI step on such a room: their yes, and the access code while one is needed.
+  const needYes = () => TRY && !!S.from && !agreed;
+  function askYes(then) {
+    afterYes = then || null; if (!$('tryPop').hidden) return;
+    $('tryWhy').textContent = 'Make it real sends this photo to the AI services HueQuote uses, which draw the room with your changes. It is HueQuote’s own feature, not part of your proposal' + (S.from.by ? ' from ' + S.from.by : '') + '.';
+    $('tryCodeField').hidden = FREE_USE || $('code').value.trim().length >= 24; note('tryMsg', '');
+    $('tryPop').hidden = false; document.documentElement.classList.add('popping'); $('tryBox').scrollTop = 0; $('tryBox').focus({ preventScroll: true });
+  }
+  function closeYes() { if (!TRY || $('tryPop').hidden) return; $('tryPop').hidden = true; afterYes = null; document.documentElement.classList.remove('popping'); }
+  if (TRY) {
+    $('tryClose').onclick = closeYes;
+    $('tryPop').onclick = (e) => { if (e.target === $('tryPop')) closeYes(); };
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') closeYes(); });
+    $('tryForm').onsubmit = (e) => {
+      e.preventDefault();
+      const code = $('tryCode').value.trim();
+      if (!$('tryCodeField').hidden && code.length < 24) { $('tryCode').focus(); return note('tryMsg', 'Type the access code. HueQuote is in private preview.'); }
+      if (!$('tryConsent').checked) return note('tryMsg', 'Tick the box to agree, or close this to keep changing colors and floors.');
+      if (!$('tryCodeField').hidden) { $('code').value = code; $('code').dataset.typed = '1'; $('tryCode').value = ''; }      // for this visit only, as at the door
+      else pass();
+      agreed = true; $('consent').checked = true;
+      const then = afterYes; closeYes();
+      if (S.pic && S.pic.emptying === 'failed' && !S.pic.emptied) S.pic.emptying = 'idle';      // a piece of furniture was tapped before the yes: it can be got ready now, on the next tap
+      if (then) then();
+    };
+    // The two buttons that start an AI step ask first. Caught on the way down to the button, so the button's own work does not start.
+    document.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest ? e.target.closest('#finishBtn, #make3d') : null;
+      if (!b || b.disabled || !needYes()) return;
+      e.preventDefault(); e.stopPropagation(); askYes(() => b.click());
+    }, true);
+    // And whatever else would send the room's photo to an AI before that yes (a piece of furniture tapped in a room that
+    // has nothing under its furniture yet) is stopped here, where every request leaves the page: it is answered as refused
+    // and the yes is asked for.
+    const send = window.fetch.bind(window);
+    window.fetch = (url, how) => {
+      if (needYes() && how && how.method === 'POST' && typeof url === 'string' && /\/api\/(segment|edit|scan|retouch|lab\/)/.test(url)) {
+        askYes();
+        return Promise.resolve(new Response(JSON.stringify({ error: 'Agree to the AI step first, then try again.' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return send(url, how);
+    };
+    setInterval(remember, 1500);
+    addEventListener('pagehide', remember);
+    // The link of such a room typed or pasted over this page's own address changes only the part after the #: the page is read again, so it opens.
+    addEventListener('hashchange', () => { if (/^#p=[A-Za-z0-9_-]{20,64}\.\d{1,2}$/.test(location.hash) && !(S.from && location.hash === '#p=' + S.from.token + '.' + S.from.n)) location.reload(); });
+  }
 
   // Change what the account is: its kind (home or pro), or a business account's rates.
   async function update(patch) { user = (await api('/me', patch)).user; render(); return user; }
