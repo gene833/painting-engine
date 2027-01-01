@@ -8,12 +8,12 @@ import cv2
 import numpy as np
 import requests
 from PIL import Image, ImageOps, ImageEnhance, ImageFilter
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify, send_file, g
 
 try:
-    from . import refine, match, scan, lab, accounts, allow, proposals
+    from . import refine, match, scan, lab, accounts, allow, proposals, pay
 except ImportError:  # run as a plain script
-    import refine, match, scan, lab, accounts, allow, proposals
+    import refine, match, scan, lab, accounts, allow, proposals, pay
 
 ROOT = Path(__file__).resolve().parent.parent
 app = Flask(__name__)
@@ -124,7 +124,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="57.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="58.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), pay=pay.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -138,7 +138,10 @@ def authorized():
 def refuse(kind):
     """None if this caller may make this kind of AI request (see allow.py), else the reply that says why not."""
     no = allow.check(kind)
-    return error(*no) if no else None
+    if not no:
+        return None
+    offer = g.pop("offer", None)      # V58: out of rooms or AI pictures, and more can be bought: the reply says which, so the page can offer it
+    return (jsonify(error=no[0], pay=offer), no[1]) if offer else error(*no)
 
 def reserve(units):
     with LOCK:
@@ -977,6 +980,7 @@ match.init(app, lambda: allow.check("light") is None)      # looking up and writ
 accounts.init(app)
 proposals.init(app)      # a business account's proposals to its own customers (V55)
 allow.init(app)
+pay.init(app)            # buying more rooms and AI pictures (V58): test money only in this pass
 
 # Room scan (its own module): one look at all the photos to size the room up for the estimate.
 scan.init(app, lambda: allow.check("scan") is None, reserve)

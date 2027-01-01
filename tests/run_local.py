@@ -130,5 +130,27 @@ A.requests.post = lambda url, **kw: GOOGLE.post(url, **kw) if "places.googleapis
 from tiny_glb import box_glb
 _files = F.file_host({F.GLB_URL: box_glb()})                                         # the lab's 3D model is a plain box here
 A.requests.get = lambda url, **kw: _files(url, **kw) if "fal.media" in url else GOOGLE.get(url, **kw)
+# Buying (V58): with PAY=on Stripe is stood in for too, and its payment page is a plain page on this machine with two
+# buttons: pay, or go back without paying. (Start it with FREE_USE=on as well: buying follows the free ones.)
+if os.environ.get("PAY") == "on":
+    os.environ.setdefault("STRIPE_KEY", "sk_test_local_stand_in_0000000000000000")
+    from flask import redirect as _redirect
+    from fake_stripe import Stripe
+    from ai_beta import pay as _pay
+    STRIPE = Stripe(page="http://localhost:%s/standin/pay/" % os.environ.get("PORT", "8765"))
+    _pay.http = STRIPE; _pay.PAGE = STRIPE.page
+
+    @A.app.route("/standin/pay/<sid>", methods=["GET", "POST"])
+    def _payment_page(sid):
+        s = STRIPE.sessions.get(sid)
+        if s is None or s["status"] != "open":
+            return "<!doctype html><title>Closed</title><h1 id=closed>This payment page is closed.</h1>", 410
+        if A.request.method == "POST":
+            STRIPE.pay(sid)
+            return _redirect(s["success_url"], 303)
+        return ("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Stand-in payment page</title>"
+                "<body style='font:17px system-ui;margin:40px 24px'><p style='color:#777'>STAND-IN PAYMENT PAGE (this machine only)</p><h1 id=what style='font-size:20px'>HueQuote pack</h1>"
+                "<p id=total>$%.2f</p><form method=post><button id=pay style='font:inherit;padding:14px 22px'>Pay</button></form><p><a id=back href='%s'>Back</a></p>" % (s["amount_total"] / 100, s["cancel_url"]))
+
 if __name__ == "__main__":
     A.app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "8765")), threaded=True)

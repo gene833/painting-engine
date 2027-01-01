@@ -337,6 +337,32 @@ walk-through in `tests/browser_try.py`.
   is kept once for an account however many of its proposals use it. Up to 150 MB an account; past
   that a proposal goes out without the button and the business is told. Withdrawing a proposal, or
   deleting the account, lets its copies go. A proposal made before V57 has no copy and no button.
+
+**Buying more rooms and AI pictures (V58, pass 1: test money only).** When an account has used its free rooms
+or AI pictures, the server's refusal says that more can be had, and the page brings up a pop-up with the one
+pack there is: $9 for 15 AI pictures and 3 rooms, used after the free ones, never expiring. Previews, the
+price and sending to pros stay free.
+
+- `ai_beta/pay.py`. The payment is made on Stripe's own page (Checkout). The app sends Stripe what is sold,
+  its price and a reference of its own: no name, no email, and it never sees a card. What was bought is added
+  only when Stripe says the payment is paid: on the way back from the payment page, and again when the
+  account's allowance is read while a payment is still open (so a tab closed after paying loses nothing).
+  A payment is counted once. Coming back without paying closes that payment page at Stripe.
+- **Test money only.** `STRIPE_KEY` must be a test key from a Stripe sandbox (`sk_test_…` or `rk_test_…`).
+  Any other key is refused, and a payment Stripe reports as live is not counted. `/healthz` says where
+  buying stands in one word (`pay`: `off`, `test`, `not a test key`, `waiting for free use`), never the key.
+  Buying is on only with that key **and** `FREE_USE=on`: it is what follows the free ones.
+- `ai_beta/allow.py` keeps what an account bought and has not used beside its free count (`pack_rooms`,
+  `pack_pictures`), and takes from it only once the free ones are gone. The access code is never counted.
+- The page (`account.js`, `#payPop` in `index.html`): the room that is open is saved to My projects first,
+  the buyer goes to the payment page, and on the way back the same room opens again. My projects says what
+  is left, with "Get more" beside it. A page from before V58 that a browser still holds has no pop-up and
+  shows the server's words, as before.
+- Deleting the account deletes what was left of a pack and any unfinished payment; the record of a finished
+  payment stays for the books, tied to no account.
+- Checks: `tests/test_pay.py` (with `tests/fake_stripe.py`, a stand-in for Stripe), and in a browser
+  `tests/browser_pay.py` against `PAY=on FREE_USE=on FREE_ROOMS_ACCOUNT=1 FREE_PICTURES_ACCOUNT=1 python tests/run_local.py`,
+  where the payment page is a stand-in on this machine. Still to come: the monthly plan, then real cards.
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
   and `.../parts/<name>`): read by the link alone, with no sign-in and no access code, and not
   counted as an opening. The page knows the address before anything is drawn, so neither the door
@@ -922,6 +948,7 @@ about 23 units against the daily limit; a 3D view used in the room is lit neutra
 | `OPENAI_SCAN_MODEL` | `gpt-6.3-astra` | Vision model for the room scan. Falls back to `gpt-6-astra` if the key cannot use it. |
 | `FURNITURE_REMOVAL` | `whole` | `whole` redraws the whole photo for furniture. `patch` goes back to patching the spot, as before V13. |
 | `MASK_CLEANUP` | `on` | Set to `off` to get the plain V8 outlines back without a redeploy. |
+| `STRIPE_KEY` | none | V58: a Stripe **test** key from a sandbox (`sk_test_…`). With it and `FREE_USE=on`, an account that has used its free rooms or AI pictures can buy a pack, with test money only. Any other key is refused. Without it nothing about buying shows. |
 | `BETA_DAILY_CALLS` | `300` | Daily budget, about one cent per unit; `/healthz` shows the value in use. One photo uses 23 (7 touch-up, 16 detection). The room scan uses 8 per room. Patching a flat thing uses 9 (10 when it was typed by name). Removing furniture uses 23, the same as a new photo. |
 
 The clean-up needs roughly 350 MB of memory while a photo is being analyzed.

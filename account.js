@@ -23,6 +23,11 @@ const Acct = (() => {
   // address asks for one. (A page from before V57 that a browser still holds has none of it.)
   const TRY = typeof quoted === 'function' && !!$('tryPop');
   const asked4 = TRY ? /^#p=([A-Za-z0-9_-]{20,64})\.(\d{1,2})$/.exec(location.hash || '') : null;
+  // More rooms and AI pictures can be bought (V58, below): whether this page has the pop-up for it. (A page from before
+  // V58 that a browser still holds has none: it shows the server's words, as it always did.) And whether its address
+  // says the buyer is back from the payment page: ?paid=<our reference>, or ?notpaid=<it> when they came back without paying.
+  const PAY = !!$('payPop');
+  const paidBack = PAY ? /[?&](paid|notpaid)=([A-Za-z0-9_-]{16,40})(?:&|$)/.exec(location.search || '') : null;
   let every = 15000, tried = 0;      // a kept room that has changed is kept again by itself, this often at most
   const token = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
   const keep = (t) => { try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) { /* private browsing: signed in for this page only */ } };
@@ -65,10 +70,14 @@ const Acct = (() => {
   $('code').addEventListener('input', () => { $('code').dataset.typed = $('code').value.trim() ? '1' : ''; });
   $('codeLink').onclick = () => { $('codeField').hidden = false; $('codeLink').hidden = true; $('code').focus(); };
   const used = (pair, one, many) => pair[0] + ' of ' + pair[1] + ' ' + (pair[1] === 1 ? one : many);
+  const some = (n, one) => n + ' ' + one + (n === 1 ? '' : 's');
+  // what an account has left: its free ones not yet used, and what it bought (V58: f.pack is [rooms, AI pictures])
+  const leftOf = (f) => ({ rooms: Math.max(0, f.rooms[1] - f.rooms[0]) + (f.pack ? f.pack[0] : 0), pictures: Math.max(0, f.pictures[1] - f.pictures[0]) + (f.pack ? f.pack[1] : 0) });
+  const sells = () => PAY && !!user && !!(free && free.on && free.who !== 'code' && free.pay && free.pay.on && free.pay.pack);      // more can be bought: the server says so, and someone is signed in
   // a limit was reached: the server's own words are on the screen already; if signing in would give more, open the door to it
   for (const id of ['setupMsg', 'finishMsg']) new MutationObserver(() => {
     const text = $(id).textContent;
-    if (!user && cfg.ready && /Sign in for \d+ more/.test(text) && $('acctPop').hidden) { open(); $('acctTitle').textContent = 'Sign in for more'; $('acctWhy').textContent = text; }
+    if (!user && cfg.ready && /Sign in for \d+ more|Sign in to get more/.test(text) && $('acctPop').hidden) { open(); $('acctTitle').textContent = 'Sign in for more'; $('acctWhy').textContent = text; }
   }).observe($(id), { childList: true, characterData: true, subtree: true });
 
   // ---- what shows where
@@ -173,8 +182,12 @@ const Acct = (() => {
     $('acctWho').textContent = 'Signed in as ' + user.email + '.';
     $('projNone').hidden = projects.length > 0; $('delForm').hidden = true; note('mineMsg', '');
     $('codeAsk').hidden = !(projects.some((p) => p.room) && $('code').value.trim().length < 24) || !!(free && free.on);      // a room opened on a new visit has no access code yet (none is needed once free use is on)
-    $('acctFree').hidden = true;
-    if (free && free.on) allowance().then((f) => { if (f && f.who === 'account' && !$('acctMine').hidden) { $('acctFree').textContent = 'Free use so far: ' + used(f.rooms, 'room', 'rooms') + ' and ' + used(f.pictures, 'AI picture', 'AI pictures') + '.'; $('acctFree').hidden = false; } });
+    $('acctFree').hidden = true; if (PAY) $('acctMoreRow').hidden = true;
+    if (free && free.on) allowance().then((f) => { if (f && f.who === 'account' && !$('acctMine').hidden) {
+      const l = leftOf(f);      // once more can be bought (V58) the line says what is left, free and bought together, with the way to more beside it
+      $('acctFree').textContent = sells() ? 'You have ' + some(l.pictures, 'AI picture') + ' and ' + some(l.rooms, 'room') + ' left.' : 'Free use so far: ' + used(f.rooms, 'room', 'rooms') + ' and ' + used(f.pictures, 'AI picture', 'AI pictures') + '.';
+      $('acctFree').hidden = false; if (PAY) $('acctMoreRow').hidden = !sells();
+    } });
     $('projList').replaceChildren(...projects.map((p) => {
       const row = document.createElement('div'), pic = document.createElement(p.thumb ? 'img' : 'span'), body = document.createElement('div'), name = document.createElement('input'), sub = document.createElement('small'), del = document.createElement('button');
       row.className = 'proj'; row.dataset.id = p.id; pic.className = 'pic'; if (p.thumb) { pic.src = p.thumb; pic.alt = ''; }
@@ -814,7 +827,7 @@ const Acct = (() => {
     if (count >= MAX_ROOMS) return flash('A project holds up to ' + MAX_ROOMS + ' rooms. Start a new project for more.', 7000);
     if (free && free.on) {      // free use: a room added is a room opened, so say now if there are none left
       const f = await allowance();
-      if (f && f.who === 'account' && f.rooms[0] >= f.rooms[1]) return flash('You have used your ' + f.rooms[1] + ' free room' + (f.rooms[1] === 1 ? '' : 's') + '. More rooms are coming soon as a paid pack. The rooms you have opened still work.', 9000);
+      if (f && f.who === 'account' && leftOf(f).rooms <= 0) return sells() ? offer('rooms') : flash('You have used your ' + f.rooms[1] + ' free room' + (f.rooms[1] === 1 ? '' : 's') + '. More rooms are coming soon as a paid pack. The rooms you have opened still work.', 9000);
     }
     pop = { mode: 'add', photo: '' };
     $('roomAdd').hidden = false; $('roomEdit').hidden = true; $('roomName').value = ''; $('roomName').placeholder = 'Room ' + (count + 1);
@@ -836,7 +849,7 @@ const Acct = (() => {
     if (projects.length + (loose && !local.into ? 1 : 0) >= MAX_PROJECTS) return note('mineMsg', 'That is the most projects one account can keep. Delete one to add another.');
     if (free && free.on) {      // free use: a new project's first room is a room opened, so say now if there are none left
       const f = await allowance();
-      if (f && f.who === 'account' && f.rooms[0] >= f.rooms[1]) return note('mineMsg', 'You have used your ' + f.rooms[1] + ' free room' + (f.rooms[1] === 1 ? '' : 's') + '. More rooms are coming soon as a paid pack. The rooms you have opened still work.');
+      if (f && f.who === 'account' && leftOf(f).rooms <= 0) { if (sells()) { close(); return offer('rooms'); } return note('mineMsg', 'You have used your ' + f.rooms[1] + ' free room' + (f.rooms[1] === 1 ? '' : 's') + '. More rooms are coming soon as a paid pack. The rooms you have opened still work.'); }
     }
     close();
     pop = { mode: 'add', photo: '', fresh: true };
@@ -956,6 +969,7 @@ const Acct = (() => {
     render();
     if (asked4) tryRoom(asked4[1], +asked4[2]);      // a room of a proposal: read while the account, if there is one, is being read (V57)
     if (known) { try { await refresh(true); } catch (e) { /* not signed in any more */ } arrived = true; render(); }
+    if (paidBack) cameBack();      // back from the payment page (V58)
   })();
 
   // ---- a proposal (V55, pro.js). The room that is open is kept first: the proposal's pictures are the ones the account
@@ -1097,6 +1111,80 @@ const Acct = (() => {
     addEventListener('pagehide', remember);
     // The link of such a room typed or pasted over this page's own address changes only the part after the #: the page is read again, so it opens.
     addEventListener('hashchange', () => { if (/^#p=[A-Za-z0-9_-]{20,64}\.\d{1,2}$/.test(location.hash) && !(S.from && location.hash === '#p=' + S.from.token + '.' + S.from.n)) location.reload(); });
+  }
+
+  // ---------------------------------------------------------------- more rooms and AI pictures (V58)
+  // When an account has used its free rooms or AI pictures the server says so, and says that more can be bought. The
+  // pop-up offers the one pack there is. The payment is made on Stripe's own page: this page sends no card and no name
+  // anywhere, it only asks the server for that page's address and goes there. A room that is open is kept first, so it
+  // is open again on the way back. Back here, the server asks Stripe whether it was paid: the page's word is not taken
+  // for it. In this pass it is test money only, which the pop-up says.
+  let payAnyway = false, leaving = false;
+  const price = (cents) => '$' + (cents % 100 ? (cents / 100).toFixed(2) : cents / 100);
+  function offer(what) {
+    if (!sells() || !$('payPop').hidden) return;
+    const p = free.pay.pack, l = free.who === 'account' ? leftOf(free) : null;
+    $('payTitle').textContent = what === 'rooms' ? 'Get more rooms' : what === 'pictures' ? 'Get more AI pictures' : 'Get more rooms and AI pictures';
+    $('payWhy').textContent = what === 'rooms' ? 'You have used your rooms. The rooms you have opened still work.' : what === 'pictures' ? 'You have used your AI pictures. Colors and floors still change for free.'
+      : l ? 'You have ' + some(l.pictures, 'AI picture') + ' and ' + some(l.rooms, 'room') + ' left.' : '';
+    $('payPrice').textContent = price(p.cents); $('payWhat').textContent = some(p.pictures, 'AI picture') + ' and ' + some(p.rooms, 'room');
+    $('payTest').hidden = !free.pay.test; $('payKeep').textContent = roomOpen() ? 'The room you are in is saved to My projects first, so it is open when you come back. ' : '';
+    payAnyway = false; note('payMsg', ''); $('payGo').disabled = false; $('payGo').textContent = 'Continue to payment';
+    $('payPop').hidden = false; document.documentElement.classList.add('popping'); $('payBox').scrollTop = 0; $('payBox').focus({ preventScroll: true });
+  }
+  function closePay() { if (!PAY || $('payPop').hidden || leaving) return; $('payPop').hidden = true; document.documentElement.classList.remove('popping'); }
+  async function buy() {
+    if (!sells() || leaving || $('payGo').disabled) return;
+    if (S.busy) return note('payMsg', 'Wait for the picture that is being made, then try again.');
+    const b = $('payGo'), label = () => (payAnyway ? 'Continue anyway' : 'Continue to payment'); b.disabled = true; note('payMsg', '');
+    if (roomOpen() && !payAnyway) {      // the room that is open is kept first
+      b.textContent = 'Saving your room…'; await idle(); working = true; let why = '';
+      try { await settle(); why = (await store()).why; } catch (e) { why = e.message; }      // (what the AI is still doing for this room is let finish, so it comes back whole)
+      working = false; rooms();
+      if (why) { payAnyway = true; b.disabled = false; b.textContent = label(); return note('payMsg', 'Your room could not be saved first, so it will not be open when you come back: ' + why); }
+    }
+    b.textContent = 'Opening the payment page…';
+    try {
+      const d = await api('/pay/start', { what: 'pack', back: roomOpen() && kept() ? { p: saved.id, r: saved.room } : null });
+      const testPage = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && String(d.url).indexOf(location.origin + '/') === 0;      // (the stand-in payment page, on a developer's machine only)
+      if (!/^https:\/\/checkout\.stripe\.com\//.test(String(d.url)) && !testPage) throw Error('The payment page could not be opened. Try again in a moment.');
+      leaving = true; location.href = d.url;
+    } catch (e) { b.disabled = false; b.textContent = label(); note('payMsg', e.message); }
+  }
+  // Back from the payment page. The address says which payment and whether they paid; the server asks Stripe. Then the
+  // room that was open is opened again.
+  async function cameBack() {
+    const ok = paidBack[1] === 'paid', ref = paidBack[2];
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* the address keeps its ending: nothing reads it twice */ }
+    if (!user) { if (ok) { flash('Sign in to see what you bought.', 9000); open(); } return; }
+    if (ok) flash('Checking your payment…', 30000);
+    let d = null;
+    for (let i = 0; i < (ok ? 6 : 1); i++) {
+      try { d = await api('/pay/done', { ref, left: !ok }); } catch (e) { d = null; if (e.status === 404 || e.status === 401) break; }
+      if (d && d.state !== 'open') break;
+      if (i < 5 && ok) await sleep(2500);      // Stripe has not said "paid" yet: a moment more
+    }
+    await allowance();
+    const said = d && d.state === 'paid' ? 'Payment received. ' + some(d.bought.pictures, 'AI picture') + ' and ' + some(d.bought.rooms, 'room') + ' were added.'
+      : ok ? 'Your payment is not confirmed yet. What you bought is added as soon as it is. Look in My projects in a minute.' : 'No payment was made.';
+    if (d && d.back && !S.pic && user) { try { await openProject(d.back.p, d.back.r); } catch (e) { /* the room is in My projects */ } }
+    flash(said, 9000); render();
+  }
+  if (PAY) {
+    $('payClose').onclick = closePay;
+    $('payPop').onclick = (e) => { if (e.target === $('payPop')) closePay(); };
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') closePay(); });
+    $('payGo').onclick = buy;
+    $('acctMore').onclick = () => { allowance().then(() => { if (sells()) { close(); offer(''); } }); };
+    addEventListener('pageshow', (e) => { if (e.persisted) { leaving = false; closePay(); } });      // back from the payment page by the browser's own back button: the pop-up is not left stuck
+    // Where every request leaves the page: a reply that says "none left, and more can be bought" brings the pop-up up.
+    // The page's own words for it are on the screen already; nothing about the request is changed.
+    const sent = window.fetch.bind(window);
+    window.fetch = (url, how) => sent(url, how).then((res) => {
+      if (res.status === 402 && how && how.method === 'POST' && typeof url === 'string' && url.indexOf('/api/account/') < 0)
+        res.clone().json().then((d) => { if (d && (d.pay === 'rooms' || d.pay === 'pictures')) allowance().then(() => setTimeout(() => offer(d.pay), 350)); }).catch(() => {});
+      return res;
+    });
   }
 
   // Change what the account is: its kind (home or pro), or a business account's rates.

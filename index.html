@@ -446,6 +446,14 @@ details.owner .line{font-size:13px}
 /* A pop-up over the page: where a reply should go. It rises from the bottom on a phone and sits in the middle on
    anything wider. The list of pros ends in the button that opens it, kept in sight at the foot of the list. */
 html.popping{overflow:hidden}
+/* ---- the pack an account can buy (V58): one white card in the pay pop-up */
+.packcard{margin-top:16px;padding:18px 18px 16px;border-radius:24px;background:#fff;box-shadow:0 0 0 1px rgba(21,20,17,.05),0 14px 34px -18px rgba(21,20,17,.28)}
+.packtop{display:flex;align-items:baseline;gap:10px}
+.packtop b{font-size:36px;line-height:1;font-weight:600;letter-spacing:-.04em}
+.packtop span{font-size:14px;color:var(--quiet)}
+.packwhat{margin:12px 0 0;font-size:17px;line-height:1.3;font-weight:500;letter-spacing:-.01em}
+.packcard .fine{margin:6px 0 0}
+#payGo{margin-top:14px}
 .pop{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(21,20,17,.5);animation:popDim .22s ease both}
 .pop .box{position:relative;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;padding:22px 20px calc(18px + env(safe-area-inset-bottom));border-radius:28px 28px 0 0;background:var(--bg);box-shadow:0 -10px 40px rgba(0,0,0,.25);outline:0;animation:popUp .34s cubic-bezier(.2,.8,.2,1) both}
 .pop .x{position:absolute;right:12px;top:12px;width:40px;height:40px;padding:0;border-radius:50%;border:0;background:#fff;box-shadow:0 0 0 1px rgba(21,20,17,.06),0 6px 16px -8px rgba(21,20,17,.25);font-size:22px;line-height:1;color:var(--ink)}
@@ -638,7 +646,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 <body>
 <script>if (/^#p=[A-Za-z0-9_-]{20,64}\.\d{1,2}$/.test(location.hash)) document.documentElement.classList.add('opening'); else try { if (localStorage.getItem('hqAccount') && localStorage.getItem('hqPro') === '1') document.documentElement.classList.add('prodash'); } catch (e) { /* private browsing: the door shows until the account is known */ }</script>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V57</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V58</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <!-- a room of a business's proposal, opened by its customer (V57, account.js): this stands while it is read, in the door's place -->
   <div id="tryWait"><h1 id="tryTitle">Opening your room</h1><p class="sub" id="tryText">One moment.</p><a class="btn plain" id="tryBack" style="margin-top:18px" hidden>Back to your proposal</a><a class="btn text small" id="tryHome" href="./" style="margin-top:8px" hidden>Go to HueQuote</a></div>
@@ -861,7 +869,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V57</p>
+          <p class="fine">Private preview · V58</p>
         </details>
       </div>
       </div>
@@ -968,6 +976,25 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       <button class="btn" type="submit" id="tryGo">Continue</button>
       <p class="fine" style="margin-top:8px">Changing colors and floors here needs none of this. Your access code is not saved. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
     </form>
+  </div>
+</div>
+
+<!-- more rooms and AI pictures (V58, account.js): shown to an account when its free ones are used up, or from My
+     projects. One pack. The payment itself is made on Stripe's page. Test money only in this pass: the server refuses any other key. -->
+<div class="pop" id="payPop" role="dialog" aria-modal="true" aria-labelledby="payTitle" hidden>
+  <div class="box" id="payBox" tabindex="-1">
+    <button type="button" class="x" id="payClose" aria-label="Close">&times;</button>
+    <h3 id="payTitle">Get more AI pictures</h3>
+    <p class="note" id="payWhy" style="margin-top:8px"></p>
+    <div class="packcard">
+      <div class="packtop"><b id="payPrice">$9</b><span>one payment</span></div>
+      <p class="packwhat" id="payWhat">15 AI pictures and 3 rooms</p>
+      <p class="fine">Used after your free ones. They never expire.</p>
+    </div>
+    <p class="msg" id="payMsg" role="alert" hidden></p>
+    <button class="btn" type="button" id="payGo">Continue to payment</button>
+    <p class="fine" id="payTest" style="margin-top:10px" hidden>Test mode. No real money is taken.</p>
+    <p class="fine" style="margin-top:8px"><span id="payKeep"></span>You pay on Stripe’s secure page. HueQuote never sees your card number. Colors, floors, your price and sending to pros stay free. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
   </div>
 </div>
 
@@ -1161,6 +1188,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
     <div id="acctMine" hidden>
       <p class="note" id="acctWho" style="margin-top:8px"></p>
       <p class="fine" id="acctFree" style="margin-top:8px" hidden></p>
+      <div class="chips" id="acctMoreRow" style="margin-top:8px" hidden><button type="button" class="chip" id="acctMore">Get more</button></div>
       <div id="acctPro" hidden><p class="fine" id="acctProNote" style="margin-top:8px"></p><div class="chips" id="acctProChips" style="margin-top:8px"></div></div>
       <button type="button" class="btn outline" id="projNew">+ New project</button>
       <div id="projList"></div>
@@ -3421,7 +3449,7 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=57"></script>
-<script src="pro.js?v=57"></script>
+<script src="account.js?v=58"></script>
+<script src="pro.js?v=58"></script>
 </body>
 </html>

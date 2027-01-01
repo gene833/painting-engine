@@ -129,7 +129,7 @@ def test_the_address_is_the_one_the_host_saw(c):
 
 
 def test_the_page_and_the_owner_can_see_the_count(c):
-    assert c.get("/api/account/allowance", headers={"X-Real-IP": "203.0.113.7"}).get_json() == {"on": True, "who": "visitor", "rooms": [0, 1], "pictures": [0, 1], "visitor": [1, 1], "account": [3, 3]}
+    assert c.get("/api/account/allowance", headers={"X-Real-IP": "203.0.113.7"}).get_json() == {"on": True, "who": "visitor", "rooms": [0, 1], "pictures": [0, 1], "visitor": [1, 1], "account": [3, 3], "pack": [0, 0], "pay": {"on": False}}      # (V58: nothing bought, nothing sold: tests/test_pay.py)
     ask("segment"); ask("picture"); ask("picture"); dana = session(c, "dana@example.com"); ask("segment", dana); ask("segment", dana)
     assert c.get("/api/account/allowance", headers={"X-Real-IP": "203.0.113.7"}).get_json()["rooms"] == [1, 1]
     mine = c.get("/api/account/allowance", headers=dana).get_json()
