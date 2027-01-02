@@ -423,6 +423,9 @@ owner could put a pro on the list homeowners pick from.
   `GET /api/match/admin/joins`, `POST /api/match/admin/joins/<id>`); the account's own reads carry `listing`. A page
   from before V62 that a browser still holds shows no Leads card.
 - Checks: `tests/test_join.py`, and `tests/browser_join.py` (business, owner page, what a homeowner is offered).
+
+**"Registered" (V63).** The tag a homeowner sees on a pro that has a registration number said "NJ registered". Pros can
+now join from any state, so it says "Registered".
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
   and `.../parts/<name>`): read by the link alone, with no sign-in and no access code, and not
   counted as an opening. The page knows the address before anything is drawn, so neither the door
