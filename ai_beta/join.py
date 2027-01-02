@@ -105,14 +105,16 @@ def view(conn, u):
     if u.kind != "pro":
         return None
     row = mine(conn, u.id)
+    fee = M.fees.terms() if M.fees is not None else None      # V65: what a lead costs once a homeowner chooses it, said before joining; absent with the fee off
+    fee = {"fee": fee} if fee else {}
     if row is None:
-        return {"state": "none"}
+        return {"state": "none", **fee}
     state, form = row.state, row.form
     if state == "listed":
         p = pro_of(conn, row)
         state = "off" if p is None or not p.verified or (not p.active and not row.paused) else "paused" if row.paused else "listed"
         form = as_form(p, row.form) if p is not None else form
-    return {"state": state, "form": form, "note": row.note if row.state == "declined" else "", "asked": M.stamp(row.asked_at)}
+    return {"state": state, "form": form, "note": row.note if row.state == "declined" else "", "asked": M.stamp(row.asked_at), **fee}
 
 
 AC.also["listing"] = view
@@ -132,15 +134,22 @@ LEADS = 40                                            # a dashboard is given thi
 CLOSED = {"matched": "The customer chose another %s.", "cancelled": "The customer withdrew this request.", "expired": "This request has expired."}
 
 
-def lead(k):
-    """One request as its pro's dashboard lists it. What the job is (rooms, estimate) is given only while it is open or theirs, as on the job's own page."""
+def lead(k, fee=None):
+    """One request as its pro's dashboard lists it. What the job is (rooms, estimate) is given only while it is open or theirs, as on the job's own page.
+    V65: `fee` is the lead fee of this reply, if the homeowner chose it (leadfee.py): one that is due is said with its time, and one not paid in time closes the lead."""
     state = M.state_of(k)
     theirs = state == "matched" and k.matched_pick == k.id
-    where = "chosen" if theirs else "closed" if state != "open" else "replied" if k.answer else "new"
+    late = fee is not None and fee.state == "lapsed"
+    where = "closed" if late else "chosen" if theirs else "closed" if state != "open" else "replied" if k.answer else "new"
     trade = M.trade_of(k.trade)
     out = {"token": k.token, "state": where, "first_name": k.first_name, "town": k.town, "trade": trade, "sent": M.stamp(k.created_at), "opened": M.stamp(k.viewed_at), "answer": k.answer,
            "price": k.price, "replied": M.stamp(k.replied_at), "why": None, "rooms": [], "estimate": None}
-    if where == "closed":
+    if where == "chosen" and fee is not None:
+        due = M.fees is not None and M.fees.held(fee)
+        out["fee"] = {"state": "due", "cents": fee.cents, "by": M.stamp(fee.due_by)} if due else {"state": fee.state if fee.state in ("free", "paid") else "off", "cents": fee.cents}
+    if late:
+        out["why"] = M.fees.LATE
+    elif where == "closed":
         out["why"] = CLOSED[state] % M.TRADES[trade][0] if state == "matched" else CLOSED[state]
     else:
         out["rooms"] = [r["name"] for r in M.rooms_sent(k)]
@@ -158,7 +167,8 @@ def leads(conn, u):
     J, K = M.jobs, M.picks
     rows = conn.execute(sa.select(K.c.id, K.c.token, K.c.viewed_at, K.c.answer, K.c.price, K.c.replied_at, J.c.first_name, J.c.town, J.c.status, J.c.expires_at, J.c.matched_pick, J.c.details, J.c.trade,
                                   J.c.created_at).select_from(K.join(J, K.c.job_id == J.c.id)).where(K.c.painter_id == row.painter_id).order_by(K.c.id.desc()).limit(LEADS)).all()
-    return [lead(k) for k in rows]
+    owed = M.fees.of_picks(conn, [k.id for k in rows]) if M.fees is not None else {}
+    return [lead(k, owed.get(k.id)) for k in rows]
 
 
 AC.also["leads"] = leads
