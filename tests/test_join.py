@@ -242,4 +242,101 @@ def test_the_pages_are_wired_for_it():
     for name in ("index.html", "paint-flow.html"):
         assert "if (p.registered) tag('Registered');" in read(name) and "NJ registered" not in read(name)
     assert "as Verified and Registered." in admin
+    # V64: the list of leads under the card; a page from before it has none and is left as it was
+    for part in ('<div class="reqs" id="leadList" hidden></div>', 'id="leadNone" hidden>No leads yet. When a homeowner picks you, it shows here and we email you.</p>', 'id="leadAll" hidden></button>'):
+        assert part in page, part
+    assert "const LEADS = JOIN && !!$('leadList') && !!$('leadNone') && !!$('leadAll')" in pro and "go.href = 'job.html#' + x.token; go.target = '_blank'; go.rel = 'noopener';" in pro
+    assert "get leads() { return leads; }" in acct and acct.count("leads = d.leads || []") == 2 and acct.count("listing = null; leads = [];") == 3
     docker = read("Dockerfile"); assert "COPY ai_beta /app/ai_beta" in docker and "pro.js" in docker and "admin.html" in docker      # join.py ships with the folder
+
+
+# ---------------------------------------------------------------- leads (V64)
+from test_match import request_job                                    # noqa: E402 (a homeowner's request, as the matching tests send one)
+
+
+def leads(c, me):
+    return c.get("/api/account/me", headers=me).get_json()["leads"]
+
+
+def listed(c, email="sam@cedarlane.test", **over):
+    """A business account that asked and was approved; answers its sign-in and its place on the owner's list."""
+    me = sign_in(c, email); c.post("/api/account/listing", json={**FORM, **over}, headers=me)
+    decide(c, [w for w in waiting(c) if w["account"] == email][0]["id"], True)
+    return me, [p for p in pros(c) if p["business"] == {**FORM, **over}["business"]][0]["id"]
+
+
+def test_a_listed_business_reads_the_requests_sent_to_it(c, outbox):
+    home = sign_in(c, "dana@example.com", kind="home"); assert "leads" in c.get("/api/account/me", headers=home).get_json() and leads(c, home) is None      # a home account has none to read
+    me = sign_in(c, "sam@cedarlane.test"); assert leads(c, me) == []                                                                                          # nor a business that is not listed yet
+    c.post("/api/account/listing", json=FORM, headers=me); assert leads(c, me) == []
+    decide(c, waiting(c)[0]["id"], True); pid = pros(c)[0]["id"]; assert leads(c, me) == []
+    # a homeowner sends it a request: it is there, new, with what the job page shows before anyone is chosen, and the business's own link to the job
+    token = request_job(c, [pid]).get_json()["token"]
+    (lead,) = leads(c, me); link = lead["token"]
+    assert {k: v for k, v in lead.items() if k not in ("token", "sent")} == {"state": "new", "first_name": "Dana", "town": "East Windsor", "trade": "painter", "opened": None, "answer": None, "price": None,
+                                                                            "replied": None, "why": None, "rooms": [], "estimate": 1245}
+    assert lead["sent"].endswith("Z") and link != token and c.get("/api/match/pick/%s?peek=1" % link).get_json()["first_name"] == "Dana"
+    everything = str(c.get("/api/account/me", headers=me).get_json())
+    for hidden in ("555-0142", "dana@example.com", token):      # how to reach the customer, and the customer's own link, are nowhere in it
+        assert hidden not in everything, hidden
+    assert leads(c, me)[0]["opened"] is None                    # reading the list is not opening the job
+    c.get("/api/match/pick/" + link); assert leads(c, me)[0]["opened"].endswith("Z") and leads(c, me)[0]["state"] == "new"
+    # it replies on the job page: replied, with its price
+    assert c.post("/api/match/pick/%s/reply" % link, json={"answer": "counter", "price": 1400, "note": "Can start Monday."}).status_code == 200
+    (lead,) = leads(c, me); assert (lead["state"], lead["answer"], lead["price"], lead["estimate"]) == ("replied", "counter", 1400, 1245) and lead["replied"].endswith("Z")
+    # the homeowner chooses it: chosen. How to reach them stays on the job page, as before
+    pick = c.get("/api/match/jobs/" + token).get_json()["picks"][0]["id"]; assert c.post("/api/match/jobs/%s/choose" % token, json={"pick": pick}).status_code == 200
+    (lead,) = leads(c, me); assert (lead["state"], lead["price"], lead["why"]) == ("chosen", 1400, None)
+    assert "555-0142" not in str(c.get("/api/account/me", headers=me).get_json()) and c.get("/api/match/pick/" + link).get_json()["customer"]["phone"] == "(609) 555-0142"
+
+
+def test_a_lead_that_went_elsewhere_or_away_is_closed_and_says_why(c, outbox):
+    me, pid = listed(c)
+    other = c.post("/api/match/admin/painters", json={"business": "Quiet Painters", "zips": "08520", "verified": True}, headers=OWNER).get_json()["painter"]["id"]
+    link_of = lambda token, painter: [k["token"] for j in c.get("/api/match/admin/jobs", headers=OWNER).get_json()["jobs"] if j["token"] == token for k in j["picks"] if k["painter"] == painter][0]
+    # chosen another
+    a = request_job(c, [pid, other]).get_json()["token"]
+    c.post("/api/match/pick/%s/reply" % link_of(a, other), json={"answer": "accept"})
+    theirs = [k for k in c.get("/api/match/jobs/" + a).get_json()["picks"] if k["answer"]][0]["id"]; c.post("/api/match/jobs/%s/choose" % a, json={"pick": theirs})
+    # withdrawn
+    b = request_job(c, [pid], first_name="Lee").get_json()["token"]; c.post("/api/match/jobs/%s/cancel" % b)
+    # run out
+    d = request_job(c, [pid], first_name="Ravi").get_json()["token"]
+    with M.engine().begin() as conn:
+        conn.execute(M.jobs.update().where(M.jobs.c.token == d).values(expires_at=M.now() - __import__("datetime").timedelta(days=1)))
+    # and one still open, newest
+    request_job(c, [pid], first_name="Noor")
+    got = [(x["first_name"], x["state"], x["why"], x["estimate"], x["rooms"]) for x in leads(c, me)]
+    assert got == [("Noor", "new", None, 1245, []), ("Ravi", "closed", "This request has expired.", None, []), ("Lee", "closed", "The customer withdrew this request.", None, []),
+                   ("Dana", "closed", "The customer chose another painter.", None, [])], got
+    # the other pro's requests are not this business's to read, and it reads only its own
+    assert all(x["token"] != link_of(a, other) for x in leads(c, me))
+    you, yours = listed(c, "lee@example.com", business="Lee Floors", trade="flooring"); assert leads(c, you) == [] and len(leads(c, me)) == 4
+
+
+def test_leads_stay_with_a_paused_or_unlisted_business_and_go_with_its_account(c, outbox):
+    me, pid = listed(c); request_job(c, [pid])
+    c.post("/api/account/listing/pause", json={"paused": True}, headers=me); assert len(leads(c, me)) == 1                       # paused: what came before is still its to answer
+    c.put("/api/match/admin/painters/%d" % pid, json={"verified": False}, headers=OWNER); assert len(leads(c, me)) == 1        # taken off the list by the owner: the same
+    c.post("/api/account/me", json={"kind": "home"}, headers=me); assert leads(c, me) is None                                   # a home account reads none
+    c.post("/api/account/me", json={"kind": "pro"}, headers=me); assert len(leads(c, me)) == 1
+    # at most forty, newest first
+    for i in range(J.LEADS + 2):
+        with M.engine().begin() as conn:
+            job = conn.execute(sa.select(M.jobs)).first()
+            conn.execute(M.picks.insert().values(job_id=job.id, painter_id=pid, token="t%063d" % i, created_at=M.now(), note=""))
+    got = leads(c, me); assert len(got) == J.LEADS and got[0]["token"] == "t%063d" % (J.LEADS + 1)
+    # the account is deleted: nothing of it is left to read with
+    assert c.post("/api/account/delete", json={"confirm": "sam@cedarlane.test"}, headers=me).status_code == 200 and c.get("/api/account/me", headers=me).status_code == 401
+
+
+def test_a_request_for_a_whole_project_names_its_rooms(c, outbox):
+    me, pid = listed(c)
+    k = {"token": "x" * 40, "status": "open", "expires_at": M.now() + __import__("datetime").timedelta(days=5), "matched_pick": None, "id": 7, "viewed_at": None, "answer": None, "price": None, "replied_at": None,
+         "first_name": "Dana", "town": "East Windsor", "trade": "general", "created_at": M.now(),
+         "details": {"price": 5200, "range": [4800, 5600], "rooms": [{"name": "Living room", "range": [2000, 2400]}, {"name": "Kitchen", "range": [2800, 3200]}]}}
+    row = type("Row", (), k)()
+    assert J.lead(row)["rooms"] == ["Living room", "Kitchen"] and J.lead(row)["estimate"] == 5200 and J.lead(row)["trade"] == "general"
+    row.status, row.matched_pick = "matched", 9
+    assert J.lead(row) | {"token": 0, "sent": 0} == {"token": 0, "sent": 0, "state": "closed", "first_name": "Dana", "town": "East Windsor", "trade": "general", "opened": None, "answer": None, "price": None,
+                                                    "replied": None, "why": "The customer chose another general contractor.", "rooms": [], "estimate": None}

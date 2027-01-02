@@ -359,6 +359,8 @@ html.prodash #intro>:not(#dash):not(#doorMsg){display:none}
 .leadcard strong{display:block;font-size:15.5px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
 .leadcard small{display:block;margin-top:3px;font-size:13.5px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
 .leadcard .chips{margin-top:0}
+#leadList{margin-top:12px}#leadNone{margin:12px 2px 0}#leadAll{margin-top:6px}
+.req.lead.new{box-shadow:var(--ring),inset 3px 0 0 var(--ink)}      /* the ones waiting for a reply stand out by a bar at the edge */
 #joinPop .chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 #joinPop textarea{width:100%;min-height:74px;padding:12px 16px;border-radius:14px;border:0;box-shadow:inset 0 0 0 1px var(--edge);background:#fff;font-size:15px;line-height:1.45;resize:vertical}
 @media(min-width:700px){.leadcard{flex-direction:row;align-items:center;justify-content:space-between}.leadcard .chips{flex-shrink:0}}
@@ -671,7 +673,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 <body>
 <script>if (/^#p=[A-Za-z0-9_-]{20,64}\.\d{1,2}$/.test(location.hash)) document.documentElement.classList.add('opening'); else try { if (localStorage.getItem('hqAccount') && localStorage.getItem('hqPro') === '1') document.documentElement.classList.add('prodash'); } catch (e) { /* private browsing: the door shows until the account is known */ }</script>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V63</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V64</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <!-- a room of a business's proposal, opened by its customer (V57, account.js): this stands while it is read, in the door's place -->
   <div id="tryWait"><h1 id="tryTitle">Opening your room</h1><p class="sub" id="tryText">One moment.</p><a class="btn plain" id="tryBack" style="margin-top:18px" hidden>Back to your proposal</a><a class="btn text small" id="tryHome" href="./" style="margin-top:8px" hidden>Go to HueQuote</a></div>
@@ -719,6 +721,10 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
             <h2 id="leadsTitle">Leads</h2>
             <div class="card leadcard"><div><strong id="leadLine"></strong><small id="leadFine"></small></div>
               <span class="chips" id="leadActs"><button type="button" class="chip" id="leadJoin">Get listed</button><button type="button" class="chip" id="leadPause" hidden>Pause</button></span></div>
+            <!-- the requests homeowners sent to this business (V64, pro.js): each opens its job page, where the business replies -->
+            <div class="reqs" id="leadList" hidden></div>
+            <p class="fine" id="leadNone" hidden>No leads yet. When a homeowner picks you, it shows here and we email you.</p>
+            <button type="button" class="btn text small" id="leadAll" hidden></button>
           </section>
           <section id="dashNeeds" aria-labelledby="needTitle">
             <h2 id="needTitle">Needs you</h2>
@@ -902,7 +908,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V63</p>
+          <p class="fine">Private preview · V64</p>
         </details>
       </div>
       </div>
@@ -3535,7 +3541,7 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=63"></script>
-<script src="pro.js?v=63"></script>
+<script src="account.js?v=64"></script>
+<script src="pro.js?v=64"></script>
 </body>
 </html>

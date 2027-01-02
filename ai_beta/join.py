@@ -19,6 +19,12 @@ account can ask to be on it:
   - A business account that is made a home account has its listing paused. Deleting the account deletes the ask,
     takes the business off the list and clears how to reach it; its name stays on the requests it already answered.
 
+Leads (V64). A listed business reads, with its own account, the requests homeowners sent to it: who (first name and
+town, as on the job's own page), when, which rooms, the estimate, and where each one stands: new, replied, chosen, or
+closed. Each comes with the business's own private link to the job, the one its job email carries, so it opens the job
+and replies there as before. Nothing about a request changes by being listed here, and reading the list does not count
+as opening the job.
+
 Nothing here touches how pros are matched to a request, what a homeowner sees of them, or any notice about a request.
 """
 import re
@@ -119,6 +125,43 @@ def tell_owner(conn, row, form, again):
         return []
     conn.execute(listings.update().where(listings.c.user_id == (row.user_id if row is not None else -1)).values(told_at=t))
     return [dict(notices.join_asked(form["business"], M.TRADES[form["trade"]][0], form["zips"], again), to=M.owner_address())]
+
+
+# ---------------------------------------------------------------- leads (V64)
+LEADS = 40                                            # a dashboard is given this many at most, newest first
+CLOSED = {"matched": "The customer chose another %s.", "cancelled": "The customer withdrew this request.", "expired": "This request has expired."}
+
+
+def lead(k):
+    """One request as its pro's dashboard lists it. What the job is (rooms, estimate) is given only while it is open or theirs, as on the job's own page."""
+    state = M.state_of(k)
+    theirs = state == "matched" and k.matched_pick == k.id
+    where = "chosen" if theirs else "closed" if state != "open" else "replied" if k.answer else "new"
+    trade = M.trade_of(k.trade)
+    out = {"token": k.token, "state": where, "first_name": k.first_name, "town": k.town, "trade": trade, "sent": M.stamp(k.created_at), "opened": M.stamp(k.viewed_at), "answer": k.answer,
+           "price": k.price, "replied": M.stamp(k.replied_at), "why": None, "rooms": [], "estimate": None}
+    if where == "closed":
+        out["why"] = CLOSED[state] % M.TRADES[trade][0] if state == "matched" else CLOSED[state]
+    else:
+        out["rooms"] = [r["name"] for r in M.rooms_sent(k)]
+        out["estimate"] = (k.details or {}).get("price")
+    return out
+
+
+def leads(conn, u):
+    """For a business account's dashboard: the requests homeowners sent to it as a listed pro, newest first. None for a home account; empty until it has been listed."""
+    if u.kind != "pro":
+        return None
+    row = mine(conn, u.id)
+    if row is None or not row.painter_id:
+        return []
+    J, K = M.jobs, M.picks
+    rows = conn.execute(sa.select(K.c.id, K.c.token, K.c.viewed_at, K.c.answer, K.c.price, K.c.replied_at, J.c.first_name, J.c.town, J.c.status, J.c.expires_at, J.c.matched_pick, J.c.details, J.c.trade,
+                                  J.c.created_at).select_from(K.join(J, K.c.job_id == J.c.id)).where(K.c.painter_id == row.painter_id).order_by(K.c.id.desc()).limit(LEADS)).all()
+    return [lead(k) for k in rows]
+
+
+AC.also["leads"] = leads
 
 
 # ---------------------------------------------------------------- the business account's requests

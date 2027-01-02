@@ -552,6 +552,38 @@
   const TRADE = { painter: 'Painting', flooring: 'Flooring', general: 'General contractor' };
   const place = (f) => { const z = f.zips || []; return (TRADE[f.trade] || 'Painting') + ' in ' + z.slice(0, 3).join(', ') + (z.length > 3 ? ' and ' + (z.length - 3) + ' more' : ''); };
   let joinPick = { trade: '', insured: null }, joinBusy = false;
+  // The requests homeowners sent to this business (V64): who, when, which rooms, the estimate, and where each stands.
+  // Each opens its job page (the one its job email links to), where the business replies as before. The ones to
+  // act on come first: new, then chosen, then waiting on the customer, then closed. (A page from before V64 has no list.)
+  const LEADS = JOIN && !!$('leadList') && !!$('leadNone') && !!$('leadAll'), RANK = { new: 0, chosen: 1, replied: 2, closed: 3 };
+  let allLeads = false;
+  function leadCard(x) {
+    const shut = x.state === 'closed', card = el('div', 'req lead ' + x.state + (shut ? ' gone' : '')), head = el('div', 'reqhead'), line = el('div', 'reqline'), text = el('span');
+    card.dataset.token = x.token;
+    head.append(el('strong', '', x.first_name + ' in ' + x.town), el('small', '', ['Sent ' + day(x.sent), (x.rooms || []).join(', '), x.estimate != null ? 'AI estimate ' + money(x.estimate) : ''].filter(Boolean).join(' · ')));
+    const words = {
+      new: ['New', x.opened ? 'You opened it ' + day(x.opened) + '. No reply yet.' : 'Reply with your price, or ask to see it first.'],
+      replied: ['You replied ' + day(x.replied || x.sent), (x.answer === 'visit' ? 'You asked to see it first. ' : x.answer === 'accept' ? 'You took the estimate. ' : '') + 'Waiting for ' + x.first_name + ' to choose.'],
+      chosen: [x.first_name + ' chose you', 'Their phone and email are on the job.'],
+      closed: ['Closed', x.why || 'This request is closed.'],
+    }[x.state] || ['', ''];
+    text.append(el('em', '', words[0]), el('small', '', words[1])); line.append(text);
+    if (!shut && x.price != null && x.answer !== 'visit') line.append(el('b', '', money(x.price)));      // the price it gave
+    card.append(head, line);
+    if (shut) return card;
+    const acts = el('div', 'reqacts'), go = el('a', 'chip reqgo' + (x.state === 'new' || x.state === 'chosen' ? ' main' : ''), x.state === 'new' ? 'Open and reply' : 'Open the job');
+    go.href = 'job.html#' + x.token; go.target = '_blank'; go.rel = 'noopener';
+    go.onclick = () => { fresh = 0; };      // back from the job, the list is read again at once
+    acts.append(go); card.append(acts); return card;
+  }
+  function leadList(l) {
+    if (!LEADS) return;
+    const has = l.state === 'listed' || l.state === 'paused' || l.state === 'off', list = (Acct.leads || []).slice().sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9));      // (newest first within each, as they come)
+    const few = list.filter((x) => x.state !== 'closed').length, cut = Math.max(FEW, Math.min(few, 12));      // every open one up to a dozen, and never fewer than the usual few
+    $('leadList').replaceChildren(...(allLeads ? list : list.slice(0, cut)).map(leadCard)); $('leadList').hidden = !list.length;
+    $('leadNone').hidden = !has || !!list.length;
+    $('leadAll').hidden = allLeads || list.length <= cut; $('leadAll').textContent = 'Show all ' + list.length;
+  }
   function leads() {
     if (!JOIN) return;
     const l = typeof Acct === 'object' ? Acct.listing : null; $('dashLeads').hidden = !l;
@@ -568,6 +600,7 @@
     $('leadLine').textContent = words[0]; $('leadFine').textContent = words[1];
     $('leadJoin').textContent = words[2]; $('leadJoin').hidden = !words[2]; $('leadJoin').classList.toggle('main', state === 'none' || state === 'declined');      // the one thing to do is the filled button
     $('leadPause').hidden = !(state === 'listed' || state === 'paused'); $('leadPause').textContent = state === 'paused' ? 'Resume' : 'Pause'; $('leadPause').disabled = joinBusy;
+    leadList(l);
   }
   function joinChanged() {      // a listed business is told before it sends a change that needs a yes again
     const l = Acct.listing, f = l && l.form;
@@ -587,6 +620,7 @@
     $('joinSave').textContent = l.state === 'listed' || l.state === 'paused' ? 'Save' : 'Ask to be listed'; $('joinSave').disabled = false;
     say('joinMsg', ''); joinChanged(); show('joinPop'); $('joinBox').scrollTop = 0; $('joinBox').focus({ preventScroll: true }); fit($('joinZips'));
   }
+  if (LEADS) $('leadAll').onclick = () => { allLeads = true; leads(); };
   if (JOIN) {
     $('leadJoin').onclick = openJoin;
     $('leadPause').onclick = async () => {
