@@ -1293,7 +1293,7 @@ function renderPick() {
   for (const p of m.painters) host.append(pickRow('p' + p.id, p.business, (text) => {
     const tags = document.createElement('span'); tags.className = 'tags';
     const tag = (label, ok) => { const t = document.createElement('span'); t.className = 'tag' + (ok ? ' ok' : ''); t.textContent = label; tags.append(t); };
-    tag('Verified', true); if (p.insured) tag('Insurance on file'); if (p.registered) tag('NJ registered');
+    tag('Verified', true); if (p.insured) tag('Insurance on file'); if (p.registered) tag('Registered');
     text.append(tags);
     if (p.towns.length) { const where = document.createElement('small'); where.textContent = 'Works in ' + p.towns.slice(0, 4).join(', ') + (p.towns.length > 4 ? ' and nearby' : ''); text.append(where); }
   }));

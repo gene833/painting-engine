@@ -238,4 +238,8 @@ def test_the_pages_are_wired_for_it():
     assert 'id="askBox" hidden' in admin and "call('joins')" in admin and "call('joins/' + j.id, 'POST', { approve, note: why.value })" in admin
     assert "customers see “Insurance on file” only after you tick it" in admin
     assert "<strong>A listing for leads.</strong>" in read("privacy.html") and "<h2>If your business is listed</h2>" in read("terms.html") and "“Insurance on file” means the business gave HueQuote a certificate" in read("terms.html")
+    # V63: pros can be in any state, so the tag a homeowner sees on one with a registration number names no state
+    for name in ("index.html", "paint-flow.html"):
+        assert "if (p.registered) tag('Registered');" in read(name) and "NJ registered" not in read(name)
+    assert "as Verified and Registered." in admin
     docker = read("Dockerfile"); assert "COPY ai_beta /app/ai_beta" in docker and "pro.js" in docker and "admin.html" in docker      # join.py ships with the folder
