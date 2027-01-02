@@ -14,7 +14,7 @@
 const Acct = (() => {
   if (!document.getElementById('roomPop')) return { ready: false, kept: () => false };      // a page from before V46 that a browser still holds: accounts wait for its next load
   const KEY = 'hqAccount', MAX_ROOMS = 10, MAX_PROJECTS = 60, NAMES = ['Living room', 'Bedroom', 'Kitchen', 'Bathroom', 'Dining room', 'Hallway', 'Office', 'Basement'];
-  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], requests = [], proposals = [], hasLogo = false, logoShown = '', arrived = false, after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
+  let cfg = { ready: false, google_client_id: '' }, user = null, projects = [], requests = [], proposals = [], listing = null, hasLogo = false, logoShown = '', arrived = false, after = null, asked = null, gsi = null, armed = 0, working = false, free = null;
   // saved: the room that is open, when it is kept: its project, its room there, the room it is (S.raw), the parts the
   //        server holds, and what it looked like when it was last kept (see mark).
   // local: the room that is open, when it is not kept yet: its name, and the project it will join (0: a new one).
@@ -49,7 +49,7 @@ const Acct = (() => {
         body: get ? undefined : JSON.stringify(body || {}), signal: AbortSignal.timeout(30000) });
       d = await res.json();
     } catch (e) { throw Error('That did not go through. Check your connection and try again.'); }
-    if (res.status === 401 && path !== '/google' && (token() || mem)) { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; hasLogo = false; render(); }      // the session has run out
+    if (res.status === 401 && path !== '/google' && (token() || mem)) { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; listing = null; hasLogo = false; render(); }      // the session has run out
     if (!res.ok) throw Object.assign(Error(d.error || 'That did not work. Try again.'), { status: res.status });
     return d;
   }
@@ -277,7 +277,7 @@ const Acct = (() => {
   // What the account holds, read again from the server.
   async function refresh(quiet) {
     const d = await api('/me', null, 'GET');
-    user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo;
+    user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; listing = d.listing || null; hasLogo = !!d.logo;
     if (!quiet) render();
   }
   function close() {
@@ -312,7 +312,7 @@ const Acct = (() => {
     try {
       const d = await api('/google', { credential: reply && reply.credential });
       keep(d.session); if (!token()) mem = d.session;
-      user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; hasLogo = !!d.logo;
+      user = d.user; projects = d.projects.map(tidy); requests = d.requests || []; proposals = d.proposals || []; listing = d.listing || null; hasLogo = !!d.logo;
       if (d.new) { render(); return state('kind'); }
       signedIn();
     } catch (e) { note('acctMsg', e.message); }
@@ -514,7 +514,7 @@ const Acct = (() => {
     } catch (e) { throw Error('That did not go through. Check your connection and try again.'); }
     if (res.ok) return d;
     const mine = res.status === 401 && d.error === 'Sign in first';
-    if (mine) { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; hasLogo = false; render(); }      // the session has run out
+    if (mine) { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; listing = null; hasLogo = false; render(); }      // the session has run out
     throw Object.assign(Error(mine ? 'Sign in again to send your project.' : res.status === 401 ? 'That access code was not accepted.' : d.error || 'That did not work. Try again.'), { status: res.status });
   }
   async function fetchLean(rid) {      // a room not opened in this visit: the small part of it the price needs
@@ -957,10 +957,10 @@ const Acct = (() => {
   for (const b of document.querySelectorAll('.saveroom')) b.onclick = save;
   for (const b of document.querySelectorAll('.myprojects')) b.onclick = () => open();
   for (const b of document.querySelectorAll('#acctKind [data-kind]')) b.onclick = async () => {
-    try { user = (await api('/me', { kind: b.dataset.kind })).user; } catch (e) { /* it stays a home account; the question can be asked again later */ }
+    try { await update({ kind: b.dataset.kind }); } catch (e) { /* it stays a home account; the question can be asked again later */ }
     $('acctKind').hidden = true; signedIn();
   };
-  const gone = () => { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; hasLogo = false; noLogo(); saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; lean.clear(); close(); render(); };
+  const gone = () => { keep(''); mem = ''; user = null; projects = []; requests = []; proposals = []; listing = null; hasLogo = false; noLogo(); saved = null; local = { name: local.name, into: 0 }; cache.clear(); recent.length = 0; lean.clear(); close(); render(); };
   $('signOut').onclick = async () => {
     try { await api('/signout'); } catch (e) { /* signed out on this device either way */ }
     gone(); flash('Signed out.');
@@ -1037,6 +1037,9 @@ const Acct = (() => {
     } catch (e) { return ''; }
     return logoShown;
   }
+  // A business account's listing for leads (V62, pro.js draws it): ask for one or change it, and pause or resume it.
+  async function setListing(form) { const d = await api('/listing', form); listing = d.listing || null; render(); return listing; }
+  async function pauseListing(off) { const d = await api('/listing/pause', { paused: !!off }); listing = d.listing || null; render(); return listing; }
   async function setLogo(img) { const d = await api('/logo', { img: img || null }); hasLogo = !!d.logo; noLogo(); }
 
   // ---------------------------------------------------------------- a room of a business's proposal, opened by its customer (V57)
@@ -1246,7 +1249,8 @@ const Acct = (() => {
   }
 
   // Change what the account is: its kind (home or pro), or a business account's rates.
-  async function update(patch) { user = (await api('/me', patch)).user; render(); return user; }
-  return { open, close, save, update, withGoogle, allowance, kept, leave: leaveNow, rooms, proposalRooms, sendProposal, logoUrl, setLogo, refresh, openProject, proposalCard, markProposal, proposalLink: linkOf, get arrived() { return arrived; }, get logo() { return hasLogo; }, get proposals() { return proposals; }, get every() { return every; }, set every(ms) { every = ms; },
+  // (V62: home or business decides what comes with the account, such as a business's listing for leads, so that is read again)
+  async function update(patch) { user = (await api('/me', patch)).user; if (patch && patch.kind) { try { await refresh(true); } catch (e) { /* what is on the page stands */ } } render(); return user; }
+  return { open, close, save, update, withGoogle, allowance, kept, leave: leaveNow, rooms, proposalRooms, sendProposal, logoUrl, setLogo, setListing, pauseListing, get listing() { return listing; }, refresh, openProject, proposalCard, markProposal, proposalLink: linkOf, get arrived() { return arrived; }, get logo() { return hasLogo; }, get proposals() { return proposals; }, get every() { return every; }, set every(ms) { every = ms; },
            get free() { return free; }, get saved() { return saved; }, get user() { return user; }, get projects() { return projects; }, get requests() { return requests; }, get ready() { return cfg.ready; } };
 })();

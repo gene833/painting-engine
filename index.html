@@ -353,7 +353,15 @@ html.prodash #intro>:not(#dash):not(#doorMsg){display:none}
 .dashacts .chips{margin-top:0}
 .dashgrid{display:flex;flex-direction:column}
 .dashmain,.dashside{display:contents}      /* on a phone the four parts are one column, in the order of use: what needs you, the numbers, proposals, projects */
-#dashNeeds{order:1}#dashNums{order:2}#dashPropsBox{order:3}#dashProjsBox{order:4}
+#dashLeads{order:0}#dashNeeds{order:1}#dashNums{order:2}#dashPropsBox{order:3}#dashProjsBox{order:4}
+/* leads (V62): where a business's listing stands, and the way to ask for one */
+.leadcard{display:flex;flex-direction:column;gap:12px;padding:16px 18px}
+.leadcard strong{display:block;font-size:15.5px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
+.leadcard small{display:block;margin-top:3px;font-size:13.5px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
+.leadcard .chips{margin-top:0}
+#joinPop .chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+#joinPop textarea{width:100%;min-height:74px;padding:12px 16px;border-radius:14px;border:0;box-shadow:inset 0 0 0 1px var(--edge);background:#fff;font-size:15px;line-height:1.45;resize:vertical}
+@media(min-width:700px){.leadcard{flex-direction:row;align-items:center;justify-content:space-between}.leadcard .chips{flex-shrink:0}}
 #dash .needs{padding:2px 18px}
 .need{display:flex;flex-direction:column;gap:10px;padding:14px 0;border-bottom:1px solid var(--line)}
 .need:last-child{border-bottom:0}
@@ -663,7 +671,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
 <body>
 <script>if (/^#p=[A-Za-z0-9_-]{20,64}\.\d{1,2}$/.test(location.hash)) document.documentElement.classList.add('opening'); else try { if (localStorage.getItem('hqAccount') && localStorage.getItem('hqPro') === '1') document.documentElement.classList.add('prodash'); } catch (e) { /* private browsing: the door shows until the account is known */ }</script>
 <main class="wide" id="main">
-  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V61</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
+  <div class="bar"><a class="brand" href="./" style="color:inherit;text-decoration:none">HueQuote</a><div class="roomtabs" id="roomTabs" role="group" aria-label="Rooms in this project" hidden></div><span class="barend"><span class="step">Private preview · V62</span><button type="button" class="chip" id="acctBtn" hidden>Sign in</button></span></div>
   <!-- 1. the door: what you get, shown, and one thing to tap -->
   <!-- a room of a business's proposal, opened by its customer (V57, account.js): this stands while it is read, in the door's place -->
   <div id="tryWait"><h1 id="tryTitle">Opening your room</h1><p class="sub" id="tryText">One moment.</p><a class="btn plain" id="tryBack" style="margin-top:18px" hidden>Back to your proposal</a><a class="btn text small" id="tryHome" href="./" style="margin-top:8px" hidden>Go to HueQuote</a></div>
@@ -706,6 +714,12 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       </div>
       <div class="dashgrid" id="dashBody" hidden>
         <div class="dashmain">
+          <!-- leads (V62, pro.js): a business account asks to be listed for homeowners to pick, and sees where that stands -->
+          <section id="dashLeads" aria-labelledby="leadsTitle" hidden>
+            <h2 id="leadsTitle">Leads</h2>
+            <div class="card leadcard"><div><strong id="leadLine"></strong><small id="leadFine"></small></div>
+              <span class="chips" id="leadActs"><button type="button" class="chip" id="leadJoin">Get listed</button><button type="button" class="chip" id="leadPause" hidden>Pause</button></span></div>
+          </section>
           <section id="dashNeeds" aria-labelledby="needTitle">
             <h2 id="needTitle">Needs you</h2>
             <div class="card needs" id="needList"></div>
@@ -888,7 +902,7 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
           <label class="field" style="margin-top:14px">Owner password <small>To save this room as the sample room at the door. Not saved.</small><input id="ownerPass" type="password" autocomplete="off"></label>
           <div class="row"><button class="btn plain small" type="button" id="sampleSave">Save as the sample room</button><button class="btn text small" type="button" id="sampleDrop">Remove the sample room</button></div>
           <p class="fine" id="sampleNote">Visitors can recolor the sample room without a code, so use only a photo you have the right to show publicly.</p>
-          <p class="fine">Private preview · V61</p>
+          <p class="fine">Private preview · V62</p>
         </details>
       </div>
       </div>
@@ -1042,6 +1056,29 @@ main.staged:has(#thingBar:not([hidden])) #roomRow{display:none}      /* while fu
       </div>
       <p class="msg" id="bizMsg" role="alert" hidden></p>
       <button class="btn" type="submit" id="bizSave">Save</button>
+    </form>
+  </div>
+</div>
+<!-- a business account asks to be listed for leads (V62, pro.js). HueQuote's owner approves each one before homeowners see it. -->
+<div class="pop" id="joinPop" role="dialog" aria-modal="true" aria-labelledby="joinTitle" hidden>
+  <div class="box" id="joinBox" tabindex="-1">
+    <button type="button" class="x" id="joinClose" aria-label="Close">&times;</button>
+    <form id="joinForm" novalidate>
+      <h3 id="joinTitle">Get listed for leads</h3>
+      <p class="note" id="joinWhy" style="margin-top:8px">Homeowners near you who need your trade can pick you for their job. Joining is free. HueQuote checks each business before listing it.</p>
+      <label class="field" style="margin-top:14px">Business name<input id="joinName" maxlength="60" autocomplete="organization" placeholder="Cedar Lane Painting"></label>
+      <div class="field">Your trade <small>Which jobs you are offered for.</small><div class="chips" id="joinTrade"><button type="button" class="chip" data-trade="painter">Painting</button><button type="button" class="chip" data-trade="flooring">Flooring</button><button type="button" class="chip" data-trade="general">General contractor</button></div></div>
+      <label class="field">Zip codes you cover <small>Separate them with commas. Homeowners are matched by zip code.</small><textarea id="joinZips" inputmode="numeric" autocomplete="off" placeholder="08540, 08542, 08550"></textarea></label>
+      <label class="field">Towns you cover <small>Optional. Homeowners see these.</small><input id="joinTowns" maxlength="400" autocomplete="off" placeholder="Princeton, West Windsor"></label>
+      <label class="field">Registration or license number <small>HueQuote checks it before listing you.</small><input id="joinReg" maxlength="40" autocomplete="off"></label>
+      <div class="field">Are you insured? <small>Homeowners are shown “Insurance on file” once HueQuote has your certificate.</small><div class="chips" id="joinInsured"><button type="button" class="chip" data-insured="yes">Yes</button><button type="button" class="chip" data-insured="no">No</button></div></div>
+      <label class="field">Your name<input id="joinContact" maxlength="80" autocomplete="name"></label>
+      <label class="field">Phone<input id="joinPhone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="(609) 555-0110"></label>
+      <label class="field">Email <small>Phone or email, one is enough. Jobs are emailed here.</small><input id="joinEmail" type="email" inputmode="email" maxlength="160" autocomplete="email"></label>
+      <p class="fine" id="joinAgain" hidden>A new business name, trade or registration number goes back to HueQuote. Homeowners do not see you until it is approved again.</p>
+      <p class="msg" id="joinMsg" role="alert" hidden></p>
+      <button class="btn" type="submit" id="joinSave">Ask to be listed</button>
+      <p class="fine" style="margin-top:10px">Homeowners see your business name and your towns, and that HueQuote checked your registration. <a href="terms.html">Terms</a> · <a href="privacy.html">Privacy</a></p>
     </form>
   </div>
 </div>
@@ -3498,7 +3535,7 @@ $('contactForm').onsubmit = async (e) => {
 
 $('logTotal').textContent = 'Nothing spent yet.';
 </script>
-<script src="account.js?v=61"></script>
-<script src="pro.js?v=61"></script>
+<script src="account.js?v=62"></script>
+<script src="pro.js?v=62"></script>
 </body>
 </html>

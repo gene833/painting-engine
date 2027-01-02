@@ -232,6 +232,7 @@ def user_view(u):
 also = {}
 on_project_gone = []
 on_account_gone = []
+on_changed = []            # V62: after an account changes its own details, each is called with (conn, the account as it was, what changed)
 clean_business = None
 
 
@@ -532,6 +533,8 @@ def change_me():
             change["business"] = clean_business(j.get("business"))
         if change:
             conn.execute(users.update().where(users.c.id == u.id).values(**change))
+            for fn in on_changed:
+                fn(conn, u, change)
         return jsonify(user=user_view(conn.execute(sa.select(users).where(users.c.id == u.id)).first()))
 
 
