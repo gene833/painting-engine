@@ -102,6 +102,8 @@ def chosen(greeting, business, link, first, town, price, fee=None):
         how = "It is %s to see how to reach them, on your job page. You have %d hours. After that they can choose another pro." % (money(fee["cents"] / 100), fee["hours"])
     elif fee and fee.get("state") == "free":
         how += " This first lead is free. After it, a lead is %s when a homeowner chooses you." % money(fee["cents"] / 100)
+    elif fee and fee.get("state") == "credit":
+        how += " Your credit paid for this lead."
     return _message(subject, subject,
                     ["Hi %s, %s in %s chose %s%s." % (greeting, first, town, business, " at %s" % money(price) if price else ""),
                      how],
@@ -123,6 +125,29 @@ def not_picked_up(first, token, business, one):
     return _message(heading, heading, ["Hi %s, %s did not pick up your job in time, so your request is open again." % (first, business),
                                        "They did not get your phone or email. You can choose another %s, or wait for more replies." % one],
                     "Open my request", "%s/status.html#%s" % (site(), token), ["Nobody calls you until you choose."], ASKED)
+
+
+def bad_contact_asked(business, reason):
+    """To the owner (V66): a business says a lead it paid for had a bad contact. What it wrote, and how to reach the homeowner, are on the owner page, not here."""
+    return _message("A pro reported a bad contact: %s" % business, "A pro reported a bad contact",
+                    ["%s says a lead it paid for had a bad contact: %s." % (business, reason[0].lower() + reason[1:])],
+                    "Open the owner page", "%s/admin.html" % site(),
+                    ["Give a credit or decline on the Pros tab. A credit pays for their next lead. No money is sent back from here."],
+                    "Sent to the owner’s address. Set OWNER_EMAIL to another address to move these, or to off to stop them.")
+
+
+def bad_contact_decided(greeting, credited, cents, note, used):
+    """To the business (V66): what HueQuote decided about its report, with the owner's note if there is one."""
+    if credited:
+        paragraphs = ["Hi %s, HueQuote looked at the bad contact you reported and gave you a %s credit." % (greeting, money(cents / 100)),
+                      "It paid for the lead that was waiting for you: how to reach that homeowner is on its job page now." if used
+                      else "It pays for your next lead: the next time a homeowner chooses you, there is nothing to pay."]
+    else:
+        paragraphs = ["Hi %s, HueQuote looked at the bad contact you reported and did not give a credit for it." % greeting]
+    if note:
+        paragraphs.append("The note from HueQuote: %s" % note)
+    return _message("About the bad contact you reported", "About the bad contact you reported", paragraphs, "Open my dashboard", "%s/" % site(), [],
+                    "You got this email because a bad contact was reported on huequote.com with this account.")
 
 
 def join_asked(business, trade, zips, again):

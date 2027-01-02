@@ -47,6 +47,25 @@
         <p class="fine" id="feeTest" style="color:inherit" hidden>Test mode. No real money is taken.</p>
       </div>
       <p class="fine" id="feeDone" style="color:inherit" hidden></p>
+      <!-- a bad contact (V66): on a lead that was paid for, the business can say the contact was bad, once, for 14 days. HueQuote looks at it and may give a credit. -->
+      <div id="reportBox" hidden>
+        <button class="btn text" type="button" id="reportOpen" style="margin-top:4px">Report a bad contact</button>
+        <div id="reportForm" hidden>
+          <p id="reportWhy" style="margin:12px 0"></p>
+          <div class="stack">
+            <button class="btn plain" type="button" data-reason="unreachable" aria-pressed="false">The phone or email does not work</button>
+            <button class="btn plain" type="button" data-reason="not_real" aria-pressed="false">It was not a real request</button>
+            <button class="btn plain" type="button" data-reason="other" aria-pressed="false">Something else</button>
+          </div>
+          <label class="field" style="margin-top:14px">What happened <small>A few words help HueQuote check.</small><textarea id="reportNote" maxlength="400"></textarea></label>
+          <p class="msg" id="reportMsg" role="alert" hidden></p>
+          <div class="stack" style="margin-top:12px">
+            <button class="btn" type="button" id="reportSend" disabled>Send the report</button>
+            <button class="btn text" type="button" id="reportNo">Not now</button>
+          </div>
+        </div>
+        <p class="fine" id="reportState" style="color:inherit" hidden></p>
+      </div>
       <p class="fine" style="color:inherit">The agreement for this job is between you and the customer.</p>
     </div>
 
@@ -253,14 +272,25 @@ function render() {
       $('feeText').textContent = 'It is ' + money(fee.cents / 100) + ' to see how to reach ' + v.first_name + '. Pay by ' + by + '. After that ' + v.first_name + ' can choose another pro.';
       $('feePay').textContent = 'Pay ' + money(fee.cents / 100) + ' and see how to reach ' + v.first_name; $('feeTest').hidden = !fee.test;
     }
-    const done = fee.state === 'paid' ? 'You paid ' + money(fee.cents / 100) + ' for this lead.' : fee.state === 'free' && fee.next ? 'This first lead is free. After it, a lead is ' + money(fee.next / 100) + ' when a homeowner chooses you.' : '';
+    const done = fee.state === 'paid' ? 'You paid ' + money(fee.cents / 100) + ' for this lead.' : fee.state === 'credit' ? 'Your credit paid for this lead.'
+      : fee.state === 'free' && fee.next ? 'This first lead is free. After it, a lead is ' + money(fee.next / 100) + ' when a homeowner chooses you.' : '';
     $('feeDone').textContent = done; $('feeDone').hidden = !done;
+    // a bad contact (V66): the way to report one while there is time, and where a report stands
+    const rep = fee.state === 'paid' ? fee.report : null, open = fee.state === 'paid' && !rep && !!fee.report_by, day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    $('reportBox').hidden = !(rep || open);
+    if (!open) $('reportForm').hidden = true;
+    $('reportOpen').hidden = !open || !$('reportForm').hidden;
+    if (open) $('reportWhy').textContent = 'What was wrong? HueQuote looks at each report and emails you. If it agrees, you get a credit that pays for your next lead. You can report this one until ' + day(fee.report_by) + '.';
+    const said = !rep ? '' : rep.state === 'asked' ? 'You reported a bad contact on ' + day(rep.asked) + '. HueQuote will look at it and email you.'
+      : rep.state === 'credited' ? 'HueQuote gave you a credit for this lead. It pays for your next one.' + (rep.answer ? ' Their note: ' + rep.answer : '')
+      : 'HueQuote looked at your report and did not give a credit.' + (rep.answer ? ' Their note: ' + rep.answer : '');
+    $('reportState').textContent = said; $('reportState').hidden = !said;
     return;
   }
   // said before anyone replies: what a lead costs if this customer chooses them
   const ahead = fee.state === 'ahead';
   $('feeAhead').hidden = !ahead;
-  if (ahead) $('feeAhead').textContent = 'Replying is free. ' + (fee.first ? 'Your first lead is free too. After it, a lead is ' + money(fee.cents / 100) + ' when a homeowner chooses you.'
+  if (ahead) $('feeAhead').textContent = 'Replying is free. ' + (fee.credit ? 'You have a credit: if ' + v.first_name + ' chooses you, it pays for this lead.' : fee.first ? 'Your first lead is free too. After it, a lead is ' + money(fee.cents / 100) + ' when a homeowner chooses you.'
     : 'If ' + v.first_name + ' chooses you, it is ' + money(fee.cents / 100) + ' to see how to reach them, and you have ' + fee.hours + ' hours to decide.') + (fee.test ? ' Test mode: no real money is taken.' : '');
   $('replyTitle').textContent = v.reply.answer ? 'Your reply: ' + replyText(v.reply) : 'Your reply';
   $('privacy').textContent = v.reply.answer
@@ -300,6 +330,21 @@ $('feePay').onclick = async () => {
     try { const m = payKept(), keys = Object.keys(m); for (const k of keys.slice(0, Math.max(0, keys.length - 5))) delete m[k]; m[d.ref] = token; localStorage.setItem('hqLeadPay', JSON.stringify(m)); } catch (e) { /* without it, the job is opened again from the dashboard or the email */ }
     location.href = d.url;
   } catch (err) { feeSay(err.message); if (err.status === 409) load(); $('feePay').disabled = false; }
+};
+// A bad contact (V66): what was wrong, a few words, and off it goes to HueQuote.
+let reason = '';
+const reportSay = (text) => { $('reportMsg').textContent = text || ''; $('reportMsg').hidden = !text; };
+const reportPaint = () => { document.querySelectorAll('[data-reason]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.reason === reason))); $('reportSend').disabled = !reason; };
+$('reportOpen').onclick = () => { $('reportForm').hidden = false; $('reportOpen').hidden = true; reportSay(''); reportPaint(); };
+$('reportNo').onclick = () => { $('reportForm').hidden = true; $('reportOpen').hidden = false; };
+document.querySelectorAll('[data-reason]').forEach((b) => { b.onclick = () => { reason = b.dataset.reason; reportSay(''); reportPaint(); if (reason === 'other') $('reportNote').focus(); }; });
+$('reportSend').onclick = async () => {
+  const note = $('reportNote').value.trim();
+  if (reason === 'other' && !note) { reportSay('Say what was wrong, in a few words.'); return; }
+  $('reportSend').disabled = true; reportSay('');
+  try { const d = await call('/report', { reason, note }); view = d.pick; $('reportForm').hidden = true; render(); }
+  catch (err) { reportSay(err.message); if (err.status === 409) { $('reportForm').hidden = true; load(); } }
+  finally { $('reportSend').disabled = !reason; }
 };
 async function backFromPaying() {
   // Stripe is asked whether it was paid. A payment can take a moment to show there, so a few looks before saying it has not.

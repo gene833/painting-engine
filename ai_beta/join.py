@@ -109,6 +109,9 @@ def view(conn, u):
     fee = {"fee": fee} if fee else {}
     if row is None:
         return {"state": "none", **fee}
+    have = M.fees.credits(conn, row.painter_id) if fee else 0      # V66: credits for bad contacts that have not paid for a lead yet
+    if have:
+        fee["credits"] = have
     state, form = row.state, row.form
     if state == "listed":
         p = pro_of(conn, row)
@@ -146,7 +149,7 @@ def lead(k, fee=None):
            "price": k.price, "replied": M.stamp(k.replied_at), "why": None, "rooms": [], "estimate": None}
     if where == "chosen" and fee is not None:
         due = M.fees is not None and M.fees.held(fee)
-        out["fee"] = {"state": "due", "cents": fee.cents, "by": M.stamp(fee.due_by)} if due else {"state": fee.state if fee.state in ("free", "paid") else "off", "cents": fee.cents}
+        out["fee"] = {"state": "due", "cents": fee.cents, "by": M.stamp(fee.due_by)} if due else {"state": fee.state if fee.state in ("free", "paid", "credit") else "off", "cents": fee.cents}
     if late:
         out["why"] = M.fees.LATE
     elif where == "closed":

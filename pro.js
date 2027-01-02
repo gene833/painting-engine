@@ -559,6 +559,8 @@
   // The lead fee (V65): what a lead costs once a homeowner chooses the business, said on the Leads card and the join form before it joins. Absent with the fee off.
   const cash = (cents) => money(cents / 100), when = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const feeWords = (l) => (l && l.fee ? ' A lead is ' + cash(l.fee.cents) + ' when a homeowner chooses you. Your first is free.' : '');
+  // (V66) credits for bad contacts that have not paid for a lead yet
+  const creditWords = (l) => (l && l.fee && l.credits ? (l.credits === 1 ? ' You have a ' + cash(l.fee.cents) + ' credit: it pays for your next lead.' : ' You have ' + l.credits + ' credits: they pay for your next ' + l.credits + ' leads.') : '');
   let allLeads = false;
   function leadCard(x) {
     const shut = x.state === 'closed', card = el('div', 'req lead ' + x.state + (shut ? ' gone' : '')), head = el('div', 'reqhead'), line = el('div', 'reqline'), text = el('span');
@@ -595,8 +597,8 @@
     const words = {
       none: ['Get listed for leads', 'Homeowners near you who need your trade can pick you for their job. Joining is free.' + feeWords(l), 'Get listed'],
       asked: ['Waiting for approval', place(f) + '. HueQuote checks each business before listing it. We will email you at ' + Acct.user.email + '.', 'Change'],
-      listed: ['Listed for leads', place(f) + '. Homeowners there can pick you. When one does, we email you the job.', 'Change'],
-      paused: ['Listing paused', place(f) + '. Homeowners do not see you until you resume.', 'Change'],
+      listed: ['Listed for leads', place(f) + '. Homeowners there can pick you. When one does, we email you the job.' + creditWords(l), 'Change'],
+      paused: ['Listing paused', place(f) + '. Homeowners do not see you until you resume.' + creditWords(l), 'Change'],
       declined: ['Not listed', 'HueQuote did not approve the listing' + (l.note ? ': ' + l.note : '.') + ' You can change it and ask again.', 'Change and ask again'],
       off: ['Listing is off', 'HueQuote has taken this listing off. Write to hello@huequote.com to ask about it.', ''],
     }[state] || ['', '', ''];
