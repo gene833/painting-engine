@@ -424,6 +424,14 @@ owner could put a pro on the list homeowners pick from.
   from before V62 that a browser still holds shows no Leads card.
 - Checks: `tests/test_join.py`, and `tests/browser_join.py` (business, owner page, what a homeowner is offered).
 
+**Leads in the dashboard (V64).** A listed business sees, under its Leads card, the requests homeowners sent to it:
+first name and town, when, the rooms of a whole-project request, the AI estimate, and where each stands (New, You
+replied, Chose you, Closed with the reason). "Open and reply" opens the business's own job page in a new tab, the same
+link its job email carries; back on the dashboard the list is read again at once. New ones come first, then chosen,
+then waiting, then closed; five show, or every open one up to twelve, with "Show all". The account's own reads carry
+`leads` (`join.py`, forty at most, newest first); reading the list does not mark a job opened, and nothing in it says
+how to reach the customer. No money in this pass. Checks: `tests/test_join.py`, `tests/browser_leads.py`.
+
 **"Registered" (V63).** The tag a homeowner sees on a pro that has a registration number said "NJ registered". Pros can
 now join from any state, so it says "Registered".
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
