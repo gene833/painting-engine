@@ -385,7 +385,13 @@ def list_requests(conn, user_id):
     is not listed."""
     live = sa.or_(M.jobs.c.status == "matched", sa.and_(M.jobs.c.status == "open", M.jobs.c.expires_at > M.now()))
     found = conn.execute(sa.select(M.jobs).where(M.jobs.c.user_id == user_id, live).order_by(M.jobs.c.id.desc()).limit(MAX_SHOWN)).all()
-    return [request_view(job, M.pick_rows(conn, job.id)) for job in found]
+    out = []
+    for job in found:
+        rows = M.pick_rows(conn, job.id)
+        out.append(request_view(job, rows))
+        if M.fees is not None:      # V65: a chosen pro who has yet to pick the job up, and one who did not in time
+            M.fees.in_projects(conn, job, rows, out[-1])
+    return out
 
 
 def list_projects(conn, user_id):
@@ -511,6 +517,8 @@ def check_code():
 @bp.get("/api/account/me")
 @guarded
 def me():
+    if M.fees is not None:
+        M.fees.sweep()
     with M.engine().begin() as conn:
         u = signed_in(conn)
         return jsonify(user=user_view(u), projects=list_projects(conn, u.id), requests=list_requests(conn, u.id), **more(conn, u))

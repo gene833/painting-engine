@@ -351,6 +351,11 @@ def painter_full(p):
             "reg_no": p.reg_no, "insured": bool(p.insured), "verified": bool(p.verified), "active": bool(p.active), "notes": p.notes, "created": stamp(p.created_at), "updated": stamp(p.updated_at)}
 
 
+# The lead fee (V65, leadfee.py) sets this to itself. With it unset, or with the fee off, everything here is as it was:
+# a chosen pro is given how to reach the customer at once, and the customer how to reach the pro.
+fees = None
+
+
 def state_of(job):
     """open, matched, cancelled or expired. A matched job does not expire."""
     if job.status == "open" and job.expires_at <= now():
@@ -636,6 +641,8 @@ def reply_of(k):
 @bp.get("/api/match/jobs/<token>")
 @guarded
 def job_status(token):
+    if fees is not None:
+        fees.sweep()
     with engine().connect() as conn:
         job = load_job(conn, token)
         rows = pick_rows(conn, job.id)
@@ -648,6 +655,9 @@ def job_status(token):
         k = next((k for k in rows if k.id == job.matched_pick), None)
         if k:
             out["matched"] = {"pick": k.id, "business": None if from_google(k) else k.business, "google": from_google(k), "contact": k.contact or "", "phone": k.p_phone or "", "email": k.p_email or "", **reply_of(k)}
+    if fees is not None:      # V65: while a chosen pro has yet to pick the job up, neither side is given the other's phone or email
+        with engine().connect() as conn:
+            fees.status(conn, job, rows, out)
     return jsonify(out)
 
 
@@ -688,6 +698,8 @@ def job_google(token):
 @guarded
 def choose(token):
     wanted = (request.get_json(silent=True) or {}).get("pick")
+    if fees is not None:
+        fees.sweep()
     with engine().begin() as conn:
         job = load_job(conn, token)
         if state_of(job) != "open":
@@ -697,9 +709,12 @@ def choose(token):
             raise Refused("Pick one of the companies you sent this to")
         if not k.answer:
             raise Refused("They have not replied yet")
+        if fees is not None and fees.lapsed(conn, k.id):
+            raise Refused("They did not pick up your job in time. Choose another.", 409)
         conn.execute(sa.update(jobs).where(jobs.c.id == job.id, jobs.c.status == "open").values(status="matched", matched_pick=k.id, matched_at=now()))
+        fee = fees.chosen(conn, job, k) if fees is not None else None      # V65: free, due, or None for a pro who pays no fee
         p = alerted(conn, k.painter_id) if mail.ready() else None      # V53: the one chosen is told; how to reach the customer stays on their job page
-        told = [dict(notices.chosen(p.contact or p.business, p.business, k.token, job.first_name, job.town, k.price), to=p.email)] if p is not None else []
+        told = [dict(notices.chosen(p.contact or p.business, p.business, k.token, job.first_name, job.town, k.price, fee), to=p.email)] if p is not None else []
     mail.send_all(told)
     return job_status(token)
 
@@ -734,12 +749,17 @@ def pick_view(k, job):
         out["photos"] = job.photo_count
     if mine:                                   # the only place a painter is ever given contact details
         out["customer"] = {"first_name": job.first_name, "town": job.town, "phone": job.phone, "email": job.email}
+    if fees is not None:                       # V65: held back until a fee that is due is paid; and the fee said before anyone replies
+        fees.gate(k, job, out)
     return out
 
 
 @bp.get("/api/match/pick/<token>")
 @guarded
 def pick_get(token):
+    if fees is not None:
+        fees.sweep()
+        fees.catch_up(token)
     with engine().begin() as conn:
         k, job = load_pick(conn, token)
         if not k.viewed_at and request.args.get("peek") != "1":
@@ -763,7 +783,7 @@ def pick_reply(token):
     note = text(j.get("note"), 500, "Note")
     with engine().begin() as conn:
         k, job = load_pick(conn, token)
-        if state_of(job) != "open":
+        if state_of(job) != "open" or (fees is not None and fees.lapsed(conn, k.id)):
             raise Refused("This request is closed, so the reply was not saved", 409)
         if answer == "accept":
             price = int(round(job.details["price"]))

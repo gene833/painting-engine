@@ -108,6 +108,7 @@ function replyCard(k, withButton) {
   }
   if (k.verified) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Verified'; b.style.alignSelf = 'flex-start'; card.append(b); }
   const a = document.createElement('span'); a.className = 'answer';
+  if (k.lapsed) { card.className = 'reply waiting'; a.textContent = 'Did not pick up your job in time.'; card.append(a); return card; }      // (V65)
   if (!k.answer) { a.textContent = k.unavailable ? 'Not available for this job.' : k.opened ? 'Opened your project. No reply yet.' : k.google ? 'Not on HueQuote yet. We are reaching out to them for you.' : 'No reply yet.'; card.append(a); return card; }
   a.textContent = answerText(k); card.append(a);
   if (k.price) { const p = document.createElement('span'); p.className = 'price'; p.textContent = money(k.price); card.append(p); }
@@ -132,6 +133,11 @@ function render() {
     const m = v.matched, live = m.google ? names[m.pick] : null, phone = m.phone || (live && live.phone) || '';
     $('matchedTitle').textContent = 'You chose ' + (m.google && !live ? 'your ' + one : nameOf(m));
     $('matchedText').textContent = (m.google && !live ? 'Your ' + one : m.contact ? m.contact + ' at ' + m.business : nameOf(m)) + ' has your details and can reach out.' + (phone || m.email ? ' You can also contact them now.' : '');
+    if (m.waiting) {
+      const by = new Date(m.waiting.by).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      $('matchedText').textContent = nameOf(m) + ' has been told and has until ' + by + ' to pick up your job. Then they can contact you, and how to reach them shows here. If they do not, you can choose another ' + one + ' on this page.';
+      $('matchedFine').textContent = 'They get the phone or email you gave when they pick up your job, and not before. The agreement for the job is between you and the ' + one + ': agree the final price, dates and details with them directly, in writing.';
+    }
     const box = $('matchedContact'); box.replaceChildren();
     const link = (label, href, text) => { const a = document.createElement('a'); a.className = 'btn plain'; a.href = href; a.textContent = label + ': ' + text; box.append(a); };
     if (phone) link('Call or text', 'tel:' + phone.replace(/\D/g, ''), phone);
@@ -147,12 +153,14 @@ function render() {
     $('closedText').textContent = v.state === 'cancelled' ? Many + ' can no longer see your project, and your contact details were removed.' : 'Requests stay open for 30 days. Your photos and contact details were removed.';
     return show('closed');
   }
-  const replied = v.picks.filter((k) => k.answer).length;
+  const replied = v.picks.filter((k) => k.answer && !k.lapsed).length, late = v.picks.filter((k) => k.lapsed);
   const g = v.picks.filter((k) => k.google).length, sent = v.picks.length - g;
-  $('title').textContent = replied ? (replied === 1 ? '1 reply so far' : replied + ' replies so far') : g ? 'Your request is in' : 'Sent to ' + (v.picks.length === 1 ? '1 ' + one : v.picks.length + ' ' + many);
+  $('title').textContent = late.length && !replied ? 'Your request is open again' : replied ? (replied === 1 ? '1 reply so far' : replied + ' replies so far') : g ? 'Your request is in' : 'Sent to ' + (v.picks.length === 1 ? '1 ' + one : v.picks.length + ' ' + many);
   $('subtitle').textContent = replied ? 'Compare them side by side. Choose one when you are ready, and only then do you swap contact details.'
     : g ? (sent ? (sent === 1 ? '1 ' + one + ' has' : sent + ' ' + many + ' have') + ' your project. ' : '') + 'We are reaching out to ' + (g === 1 ? 'the ' + one : 'the ' + g + ' ' + many) + ' from Google’s list for you. Replies will appear here.'
     : 'Replies will appear here. You do not need to do anything yet.';
+  if (late.length) $('subtitle').textContent = (late.length === 1 ? nameOf(late[0]) : 'The ' + one + ' you chose') + ' did not pick up your job in time, and did not get your phone or email. '
+    + (replied ? 'You can choose another ' + one + '.' : 'You can wait for more replies, or start a new request with other ' + many + '.');
   const host = $('replies'); host.replaceChildren(...v.picks.map((k) => replyCard(k, true)));
   $('estimate').textContent = money(v.estimate.range[0]) + ' to ' + money(v.estimate.range[1]);
   // a request for a whole project (V51): the rooms that went, each with its own estimate
@@ -171,9 +179,10 @@ function render() {
 function renderConfirm() {
   const k = picked;
   $('confirmTitle').textContent = 'Choose ' + nameOf(k) + '?';
-  $('confirmText').textContent = 'They get the phone or email you gave, and you get theirs. This closes your request with the other ' + words()[1] + '.';
+  $('confirmText').textContent = k.hold ? 'They are told right away, and have up to ' + k.hold + ' hours to pick up your job. Then they get the phone or email you gave, and you get theirs. This closes your request with the other ' + words()[1] + '.'
+    : 'They get the phone or email you gave, and you get theirs. This closes your request with the other ' + words()[1] + '.';
+  $('confirmYes').textContent = k.hold ? 'Yes, choose ' + nameOf(k) : 'Yes, share my details with ' + nameOf(k);
   const r = $('confirmReply'); r.replaceChildren(replyCard(k, false)); r.firstChild.style.border = '0'; r.firstChild.style.padding = '0';
-  $('confirmYes').textContent = 'Yes, share my details with ' + nameOf(k);
   $('confirmMsg').hidden = true;
   show('confirm');
 }
@@ -206,7 +215,7 @@ async function load(quiet) {
 }
 window.addEventListener('focus', () => { document.title = words()[3] + ' | HueQuote'; });
 if (!token) { document.querySelector('#loading h1').textContent = 'This link does not work'; $('loadText').textContent = 'The link is missing its code.'; }
-else { load(); setInterval(() => { if (view && view.state === 'open' && !document.hidden && $('confirm').hidden) load(true); }, 20000); }
+else { load(); setInterval(() => { if (view && (view.state === 'open' || (view.state === 'matched' && view.matched && view.matched.waiting)) && !document.hidden && $('confirm').hidden) load(true); }, 20000); }
 </script>
 </body>
 </html>

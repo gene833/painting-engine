@@ -11,9 +11,9 @@ from PIL import Image, ImageOps, ImageEnhance, ImageFilter
 from flask import Flask, request, jsonify, send_file, g
 
 try:
-    from . import refine, match, scan, lab, accounts, allow, proposals, pay, join
+    from . import refine, match, scan, lab, accounts, allow, proposals, pay, join, leadfee
 except ImportError:  # run as a plain script
-    import refine, match, scan, lab, accounts, allow, proposals, pay, join
+    import refine, match, scan, lab, accounts, allow, proposals, pay, join, leadfee
 
 ROOT = Path(__file__).resolve().parent.parent
 app = Flask(__name__)
@@ -124,7 +124,7 @@ def typeface(name):
 
 @app.get("/healthz")
 def health():
-    return jsonify(status="ok", version="64.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), pay=pay.status(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
+    return jsonify(status="ok", version="65.0", lab=True, matching=match.configured(), accounts=accounts.status(), free=allow.on(), pay=pay.status(), lead_fee=leadfee.word(), google_list=match.places.configured(), owner_page=len(os.getenv("ADMIN_PASSWORD", "")) >= 12, daily_limit=daily_limit(), mask_cleanup=cleanup_enabled(), segmentation_configured=bool(os.getenv("FAL_KEY") and os.getenv("BETA_ACCESS_TOKEN")), edit_configured=bool(os.getenv("OPENAI_API_KEY") and os.getenv("BETA_ACCESS_TOKEN")))
 
 def daily_limit():
     """Units of AI use allowed per UTC day. One unit is about one cent."""
@@ -982,6 +982,7 @@ proposals.init(app)      # a business account's proposals to its own customers (
 allow.init(app)
 pay.init(app)            # buying more rooms and AI pictures: a pack (V58) and a monthly plan (V60), test money only in this pass
 join.init(app)           # a business account asks to be listed for leads, and the owner approves it (V62)
+leadfee.init(app)        # what a listed business pays to see how to reach a homeowner who chose it (V65), test money only
 
 # Room scan (its own module): one look at all the photos to size the room up for the estimate.
 scan.init(app, lambda: allow.check("scan") is None, reserve)

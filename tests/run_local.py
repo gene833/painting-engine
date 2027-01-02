@@ -169,5 +169,17 @@ if os.environ.get("PAY") == "on":
                 "<body style='font:17px system-ui;margin:40px 24px'><p style='color:#777'>STAND-IN PAYMENT PAGE (this machine only)</p><h1 id=what style='font-size:20px'>HueQuote pack</h1>"
                 "<p id=total>$%.2f</p><form method=post><button id=pay style='font:inherit;padding:14px 22px'>Pay</button></form><p><a id=back href='%s'>Back</a></p>" % (s["amount_total"] / 100, s["cancel_url"]))
 
+    # The lead fee (V65): its 48 hours cannot be waited out in a test, so on this machine only a fee can be made older.
+    @A.app.route("/standin/later/<int:hours>", methods=["POST"])
+    def _later(hours):
+        import datetime as _dt
+        from ai_beta import leadfee as _fee, match as _match
+        d = _dt.timedelta(hours=hours)
+        with _match.engine().begin() as conn:
+            for r in conn.execute(_fee.fees.select()).all():
+                conn.execute(_fee.fees.update().where(_fee.fees.c.id == r.id).values(chosen_at=r.chosen_at - d, due_by=r.due_by - d if r.due_by else None, started_at=r.started_at - d if r.started_at else None,
+                                                                                    checked_at=r.checked_at - d if r.checked_at else None))
+        return {"later": hours}
+
 if __name__ == "__main__":
     A.app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "8765")), threaded=True)

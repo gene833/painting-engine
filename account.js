@@ -115,7 +115,8 @@ const Acct = (() => {
   const day = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   function requestCard(q) {
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
-    const [one, many] = TRADE[q.trade] || TRADE.painter, n = q.picks.length, replied = q.picks.filter((k) => k.answer).length, chosen = q.state === 'matched' ? q.picks.find((k) => k.chosen) : null;
+    // (V65: a pro who did not pick the job up in time is not a reply to compare; one chosen who has yet to pick it up is "waiting")
+    const [one, many] = TRADE[q.trade] || TRADE.painter, n = q.picks.length, replied = q.picks.filter((k) => k.answer && !k.lapsed).length, chosen = q.state === 'matched' ? q.picks.find((k) => k.chosen) : null;
     const nameOf = (k) => k.business || 'A ' + one + ' from Google’s list';
     const card = el('div', 'req'), head = el('div', 'reqhead');
     head.append(el('strong', '', chosen ? 'You chose ' + (chosen.business || 'a ' + one + ' from Google’s list')
@@ -126,14 +127,15 @@ const Acct = (() => {
     for (const k of chosen ? [chosen] : q.picks) {
       const line = el('div', 'reqline'), text = el('span');
       text.append(el('em', '', nameOf(k)));
-      text.append(el('small', '', k.answer === 'accept' ? 'Will do it at the estimate' : k.answer === 'counter' ? 'Would do it for' : k.answer === 'visit' ? 'Needs to see it first'
+      text.append(el('small', '', k.lapsed ? 'Did not pick up your job in time' : k.answer === 'accept' ? 'Will do it at the estimate' : k.answer === 'counter' ? 'Would do it for' : k.answer === 'visit' ? 'Needs to see it first'
         : k.google ? 'Not on HueQuote yet. We are reaching out to them for you.' : 'No reply yet'));
-      if (k.note) text.append(el('small', '', '“' + (k.note.length > 160 ? k.note.slice(0, 157).trim() + '…' : k.note) + '”'));
+      if (k.note && !k.lapsed) text.append(el('small', '', '“' + (k.note.length > 160 ? k.note.slice(0, 157).trim() + '…' : k.note) + '”'));
+      if (chosen && q.waiting) text.append(el('small', '', 'They have been told and will contact you.'));
       line.append(text);
-      if (k.answer && k.price) line.append(el('b', '', money(k.price)));
+      if (k.answer && k.price && !k.lapsed) line.append(el('b', '', money(k.price)));
       card.append(line);
     }
-    const go = el('a', 'chip main reqgo', chosen ? 'See how to reach them' : replied ? 'Compare and choose' : 'Open the request');
+    const go = el('a', 'chip main reqgo', chosen ? (q.waiting ? 'See where it stands' : 'See how to reach them') : replied ? 'Compare and choose' : 'Open the request');
     go.href = 'status.html#' + q.token; go.target = '_blank'; go.rel = 'noopener';      // in its own tab: a room that is open stays as it is
     card.append(go);
     return card;

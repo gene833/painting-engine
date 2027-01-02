@@ -93,15 +93,36 @@ def new_job(greeting, business, link, first, town, trade, rooms, price, until):
                     "You got this email because %s asked for job alerts from HueQuote. To stop them, reply to this email." % business)
 
 
-def chosen(greeting, business, link, first, town, price):
-    """To a pro who asked for job alerts, when the customer chooses them. How to reach the customer is on the job page, not here."""
+def chosen(greeting, business, link, first, town, price, fee=None):
+    """To a pro who asked for job alerts, when the customer chooses them. How to reach the customer is on the job page, not here.
+    V65: with a fee due, what it is and how long there is to pay it; with the first one free, that it is, and what comes after."""
     subject = "%s in %s chose you" % (first, town)
+    how = "How to reach them is on your job page now."
+    if fee and fee.get("state") == "due":
+        how = "It is %s to see how to reach them, on your job page. You have %d hours. After that they can choose another pro." % (money(fee["cents"] / 100), fee["hours"])
+    elif fee and fee.get("state") == "free":
+        how += " This first lead is free. After it, a lead is %s when a homeowner chooses you." % money(fee["cents"] / 100)
     return _message(subject, subject,
                     ["Hi %s, %s in %s chose %s%s." % (greeting, first, town, business, " at %s" % money(price) if price else ""),
-                     "How to reach them is on your job page now."],
+                     how],
                     "Open the job", "%s/job.html#%s" % (site(), link),
                     ["The job agreement is between you and the customer."],
                     "You got this email because %s asked for job alerts from HueQuote. To stop them, reply to this email." % business)
+
+
+def picked_up(first, token, business, one):
+    """To the customer (V65), when the pro they chose has picked the job up: the pro has their details now, and theirs are on the request page."""
+    heading = "%s has your details" % business
+    return _message(heading, heading, ["Hi %s, %s picked up your job and can contact you now." % (first, business), "How to reach them is on your request page."],
+                    "See how to reach them", "%s/status.html#%s" % (site(), token), ["The job agreement is between you and them."], ASKED)
+
+
+def not_picked_up(first, token, business, one):
+    """To the customer (V65), when the pro they chose did not pick the job up in time: the request is open again."""
+    heading = "Choose another %s" % one
+    return _message(heading, heading, ["Hi %s, %s did not pick up your job in time, so your request is open again." % (first, business),
+                                       "They did not get your phone or email. You can choose another %s, or wait for more replies." % one],
+                    "Open my request", "%s/status.html#%s" % (site(), token), ["Nobody calls you until you choose."], ASKED)
 
 
 def join_asked(business, trade, zips, again):

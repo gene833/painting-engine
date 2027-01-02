@@ -556,6 +556,9 @@
   // Each opens its job page (the one its job email links to), where the business replies as before. The ones to
   // act on come first: new, then chosen, then waiting on the customer, then closed. (A page from before V64 has no list.)
   const LEADS = JOIN && !!$('leadList') && !!$('leadNone') && !!$('leadAll'), RANK = { new: 0, chosen: 1, replied: 2, closed: 3 };
+  // The lead fee (V65): what a lead costs once a homeowner chooses the business, said on the Leads card and the join form before it joins. Absent with the fee off.
+  const cash = (cents) => money(cents / 100), when = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const feeWords = (l) => (l && l.fee ? ' A lead is ' + cash(l.fee.cents) + ' when a homeowner chooses you. Your first is free.' : '');
   let allLeads = false;
   function leadCard(x) {
     const shut = x.state === 'closed', card = el('div', 'req lead ' + x.state + (shut ? ' gone' : '')), head = el('div', 'reqhead'), line = el('div', 'reqline'), text = el('span');
@@ -564,7 +567,7 @@
     const words = {
       new: ['New', x.opened ? 'You opened it ' + day(x.opened) + '. No reply yet.' : 'Reply with your price, or ask to see it first.'],
       replied: ['You replied ' + day(x.replied || x.sent), (x.answer === 'visit' ? 'You asked to see it first. ' : x.answer === 'accept' ? 'You took the estimate. ' : '') + 'Waiting for ' + x.first_name + ' to choose.'],
-      chosen: [x.first_name + ' chose you', 'Their phone and email are on the job.'],
+      chosen: [x.first_name + ' chose you', x.fee && x.fee.state === 'due' ? cash(x.fee.cents) + ' to see how to reach them. Pay by ' + when(x.fee.by) + '.' : 'Their phone and email are on the job.'],      // (V65: a lead fee that is due)
       closed: ['Closed', x.why || 'This request is closed.'],
     }[x.state] || ['', ''];
     text.append(el('em', '', words[0]), el('small', '', words[1])); line.append(text);
@@ -590,7 +593,7 @@
     if (!l) return;
     const f = l.form || {}, state = l.state;
     const words = {
-      none: ['Get listed for leads', 'Homeowners near you who need your trade can pick you for their job. Joining is free.', 'Get listed'],
+      none: ['Get listed for leads', 'Homeowners near you who need your trade can pick you for their job. Joining is free.' + feeWords(l), 'Get listed'],
       asked: ['Waiting for approval', place(f) + '. HueQuote checks each business before listing it. We will email you at ' + Acct.user.email + '.', 'Change'],
       listed: ['Listed for leads', place(f) + '. Homeowners there can pick you. When one does, we email you the job.', 'Change'],
       paused: ['Listing paused', place(f) + '. Homeowners do not see you until you resume.', 'Change'],
@@ -611,8 +614,8 @@
     Acct.close();
     const l = Acct.listing || { state: 'none' }, f = l.form || {}, b = business(), fresh = l.state === 'none';
     $('joinTitle').textContent = fresh || l.state === 'declined' ? 'Get listed for leads' : 'Your listing';
-    $('joinWhy').textContent = fresh || l.state === 'declined' ? 'Homeowners near you who need your trade can pick you for their job. Joining is free. HueQuote checks each business before listing it.'
-      : l.state === 'asked' ? 'HueQuote is looking at this. You can still change it.' : 'Your area and how to reach you change as soon as you save.';
+    $('joinWhy').textContent = fresh || l.state === 'declined' ? 'Homeowners near you who need your trade can pick you for their job. Joining is free.' + feeWords(l) + ' HueQuote checks each business before listing it.'
+      : l.state === 'asked' ? 'HueQuote is looking at this. You can still change it.' : 'Your area and how to reach you change as soon as you save.' + (l.fee ? ' Replying to a lead is free. A lead is ' + cash(l.fee.cents) + ' when a homeowner chooses you.' : '');
     $('joinName').value = f.business || b.name || ''; $('joinZips').value = (f.zips || []).join(', '); $('joinTowns').value = (f.towns || []).join(', ');
     $('joinReg').value = f.reg_no || b.reg || ''; $('joinContact').value = f.contact || (fresh ? Acct.user.name || '' : ''); $('joinPhone').value = f.phone || (fresh ? b.phone || '' : '');
     $('joinEmail').value = f.email || (fresh ? b.email || Acct.user.email : '');

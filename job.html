@@ -39,6 +39,14 @@
     <div class="note" id="chosen" hidden>
       <strong id="chosenTitle"></strong>
       <div id="chosenContact" class="stack" style="margin-top:10px"></div>
+      <!-- the lead fee (V65): what to pay, by when, and the way to Stripe's payment page. Shown in place of the contact until it is paid. -->
+      <div id="feeBox" hidden>
+        <p id="feeText" style="margin:8px 0 12px"></p>
+        <button class="btn" type="button" id="feePay"></button>
+        <p class="msg" id="feeMsg" role="alert" hidden></p>
+        <p class="fine" id="feeTest" style="color:inherit" hidden>Test mode. No real money is taken.</p>
+      </div>
+      <p class="fine" id="feeDone" style="color:inherit" hidden></p>
       <p class="fine" style="color:inherit">The agreement for this job is between you and the customer.</p>
     </div>
 
@@ -77,6 +85,7 @@
       <p class="msg" id="msg" role="alert" hidden></p>
       <button class="btn" type="button" id="send" disabled>Send reply</button>
       <p class="fine" id="privacy"></p>
+      <p class="fine" id="feeAhead" hidden></p>
     </div>
   </section>
 </main>
@@ -84,7 +93,12 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : 'https://painting-engine-production.up.railway.app';
-const token = (location.hash || '').replace(/^#/, '');
+// Back from Stripe's payment page for a lead fee (V65), the address carries our own reference for the payment and not
+// this job's private link, which is never sent to Stripe: this browser remembered which job it was for.
+const QUERY = new URLSearchParams(location.search), payRef = (QUERY.get('paid') || QUERY.get('notpaid') || '').slice(0, 40), payLeft = QUERY.has('notpaid');
+const payKept = () => { try { const m = JSON.parse(localStorage.getItem('hqLeadPay') || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } };
+const token = (location.hash || '').replace(/^#/, '') || (payRef && typeof payKept()[payRef] === 'string' ? payKept()[payRef] : '');
+if (payRef) { try { history.replaceState(null, '', location.pathname + (token ? '#' + token : '')); } catch (e) { /* the address stays as it is */ } }
 const money = (n) => Math.round(n).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const ANSWER_TEXT = { accept: 'I’ll do it at this price', counter: 'I’d do it for', visit: 'I need to see it first' };
 // The job goes to one kind of pro: painters for paint, flooring companies for a floor, a general contractor for both.
@@ -224,16 +238,30 @@ function render() {
   $('priceLabel').textContent = project ? 'Your price for the whole project, in dollars' : 'Your price for this job, in dollars';
   $('aAccept').textContent = 'I’ll do ' + (project ? 'all of it' : 'it') + ' at this price (' + money(j.price) + ')';
   // chosen: contact details appear, and the reply is final
-  const chosen = v.state === 'chosen';
+  const chosen = v.state === 'chosen', fee = v.fee || {}, due = chosen && fee.state === 'due';
   $('chosen').hidden = !chosen;
   $('replyBlock').hidden = chosen;
   if (chosen) {
-    $('chosenTitle').textContent = v.first_name + ' chose you. Here is how to reach them.';
-    const box = $('chosenContact'); box.replaceChildren();
+    $('chosenTitle').textContent = v.first_name + (due ? ' chose you.' : ' chose you. Here is how to reach them.');
+    const box = $('chosenContact'); box.replaceChildren(); box.hidden = due;
     if (v.customer.phone) box.append(contactLink('Call or text', 'tel:' + v.customer.phone.replace(/\D/g, ''), v.customer.phone));
     if (v.customer.email) box.append(contactLink('Email', 'mailto:' + v.customer.email, v.customer.email));
+    // the lead fee (V65): due, with the way to pay it; or a line on what this one cost
+    $('feeBox').hidden = !due;
+    if (due) {
+      const by = new Date(fee.by).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      $('feeText').textContent = 'It is ' + money(fee.cents / 100) + ' to see how to reach ' + v.first_name + '. Pay by ' + by + '. After that ' + v.first_name + ' can choose another pro.';
+      $('feePay').textContent = 'Pay ' + money(fee.cents / 100) + ' and see how to reach ' + v.first_name; $('feeTest').hidden = !fee.test;
+    }
+    const done = fee.state === 'paid' ? 'You paid ' + money(fee.cents / 100) + ' for this lead.' : fee.state === 'free' && fee.next ? 'This first lead is free. After it, a lead is ' + money(fee.next / 100) + ' when a homeowner chooses you.' : '';
+    $('feeDone').textContent = done; $('feeDone').hidden = !done;
     return;
   }
+  // said before anyone replies: what a lead costs if this customer chooses them
+  const ahead = fee.state === 'ahead';
+  $('feeAhead').hidden = !ahead;
+  if (ahead) $('feeAhead').textContent = 'Replying is free. ' + (fee.first ? 'Your first lead is free too. After it, a lead is ' + money(fee.cents / 100) + ' when a homeowner chooses you.'
+    : 'If ' + v.first_name + ' chooses you, it is ' + money(fee.cents / 100) + ' to see how to reach them, and you have ' + fee.hours + ' hours to decide.') + (fee.test ? ' Test mode: no real money is taken.' : '');
   $('replyTitle').textContent = v.reply.answer ? 'Your reply: ' + replyText(v.reply) : 'Your reply';
   $('privacy').textContent = v.reply.answer
     ? 'Reply sent. You can change it until ' + v.first_name + ' chooses a ' + T[0] + '. If they choose you, their phone or email shows up on this page.'
@@ -260,6 +288,30 @@ $('send').onclick = async () => {
   catch (err) { $('msg').textContent = err.message; $('msg').hidden = false; if (err.status === 409) load(); }
   finally { $('send').disabled = !answer; }
 };
+// The lead fee (V65): to Stripe's own payment page, and back.
+const payPage = (url) => String(url).indexOf('https://checkout.stripe.com/') === 0 || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && String(url).indexOf(location.origin + '/') === 0);      // Stripe's own page (or, on a developer's machine only, the stand-in for it)
+const feeSay = (text) => { $('feeMsg').textContent = text || ''; $('feeMsg').hidden = !text; };
+$('feePay').onclick = async () => {
+  $('feePay').disabled = true; feeSay('');
+  try {
+    const d = await call('/unlock', {});
+    if (d.paid && d.pick) { view = d.pick; render(); return; }      // it was paid already, in another tab
+    if (!payPage(d.url)) throw Error('The payment page could not be opened. Try again in a moment.');
+    try { const m = payKept(), keys = Object.keys(m); for (const k of keys.slice(0, Math.max(0, keys.length - 5))) delete m[k]; m[d.ref] = token; localStorage.setItem('hqLeadPay', JSON.stringify(m)); } catch (e) { /* without it, the job is opened again from the dashboard or the email */ }
+    location.href = d.url;
+  } catch (err) { feeSay(err.message); if (err.status === 409) load(); $('feePay').disabled = false; }
+};
+async function backFromPaying() {
+  // Stripe is asked whether it was paid. A payment can take a moment to show there, so a few looks before saying it has not.
+  for (let n = 0; n < 6; n++) {
+    let d;
+    try { d = await call('/unlocked', { ref: payRef, left: payLeft }); } catch (err) { await load(); return; }
+    view = d.pick; render();
+    if (d.fee !== 'due' || payLeft) { if (d.fee === 'due') feeSay('Not paid. Nothing was taken.'); return; }
+    feeSay('Checking your payment…'); await new Promise((r) => setTimeout(r, 2000));
+  }
+  feeSay('Your payment has not shown up yet. If you paid, open this page again in a minute.');
+}
 async function load(quiet) {
   try { const next = await call(quiet ? '?peek=1' : ''); if (quiet && view && next.state === view.state) return; view = next; render(); }
   catch (err) {
@@ -269,8 +321,9 @@ async function load(quiet) {
     $('loadText').textContent = err.status === 404 ? 'Check that you have the whole link. If it was sent a while ago, the request may have been removed.' : err.message;
   }
 }
-if (!token) { document.querySelector('#loading h1').textContent = 'This link does not work'; $('loadText').textContent = 'The link is missing its code. Open it again from the message you were sent.'; }
-else { load(); timer = setInterval(() => { if (view && view.state === 'open' && !document.hidden) load(true); }, 30000); }
+if (!token && payRef) { document.querySelector('#loading h1').textContent = 'Open the job again'; $('loadText').textContent = 'Open it from your dashboard or from the email we sent. If you paid, it is counted.'; }
+else if (!token) { document.querySelector('#loading h1').textContent = 'This link does not work'; $('loadText').textContent = 'The link is missing its code. Open it again from the message you were sent.'; }
+else { (payRef ? backFromPaying() : load()); timer = setInterval(() => { if (view && view.state === 'open' && !document.hidden) load(true); }, 30000); }
 </script>
 </body>
 </html>

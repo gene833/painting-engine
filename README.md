@@ -432,6 +432,28 @@ then waiting, then closed; five show, or every open one up to twelve, with "Show
 `leads` (`join.py`, forty at most, newest first); reading the list does not mark a job opened, and nothing in it says
 how to reach the customer. No money in this pass. Checks: `tests/test_join.py`, `tests/browser_leads.py`.
 
+**The lead fee (V65), test money only.** A business that joined with its own account pays to see how to reach a
+homeowner who chose it. Replying is free; the first time it is chosen is free; after that it is $30, paid on Stripe's
+payment page within 48 hours of being chosen.
+
+- Until it is paid, neither side is given the other's phone or email. The business's job page says what to pay and by
+  when; the homeowner's page says the business has been told and until when. Paid: both are given how to reach each
+  other, and the homeowner is emailed.
+- Not paid in 48 hours: the request is open again (for a week at least), the homeowner is emailed, and that reply is
+  closed for this request and cannot be chosen again.
+- The fee is said before it is owed: on the Leads card and the join form, on the job page before replying, and in the
+  "chose you" email. The homeowner's confirm step says when a business has up to 48 hours.
+- Nobody else pays: pros from Google's list and pros the owner added by hand are as before. With the fee off (no
+  sandbox `STRIPE_KEY`, or `LEAD_FEE=off`) everything is as before V65, and a fee that was due is not asked for.
+- `ai_beta/leadfee.py` (`lead_fees` table; `POST /api/match/pick/<token>/unlock` and `.../unlocked`); `match.py` calls
+  it through `match.fees` at five points (a request is read, a pro is chosen, a job page is read or replied to).
+  `/healthz` says `lead_fee: test` or `off`. No webhook and no clock: Stripe is asked when the business comes back,
+  when its job page opens and before a fee lapses; fees whose time is up are dealt with when anyone next reads a
+  request, a job page or an account.
+- The job's private link is never sent to Stripe: the business comes back to `job.html?paid=<our reference>` and its
+  browser remembers which job that was.
+- Checks: `tests/test_leadfee.py`, `tests/browser_leadfee.py` (with `PAY=on`).
+
 **"Registered" (V63).** The tag a homeowner sees on a pro that has a registration number said "NJ registered". Pros can
 now join from any state, so it says "Registered".
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
