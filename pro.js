@@ -62,7 +62,7 @@
 
   // ---------------------------------------------------------------- pop-ups: one at a time, the page still behind them
   const CAN = !!$('propPop');      // (a page from before V55 that a browser still holds has no proposal step: it is left as it was)
-  const POPS = ['ratesPop', 'linePop', 'sizePop', 'bizPop', 'propPop'].filter((p) => $(p));
+  const POPS = ['ratesPop', 'linePop', 'sizePop', 'bizPop', 'propPop', 'joinPop'].filter((p) => $(p));
   function show(id) { for (const p of POPS) $(p).hidden = p !== id; HTML.classList.add('popping'); }
   function hide() { let was = false; for (const p of POPS) { was = was || !$(p).hidden; $(p).hidden = true; } if (was) HTML.classList.remove('popping'); return was; }
   for (const p of POPS) {
@@ -521,6 +521,7 @@
     $('dashActs').hidden = $('dashBody').hidden = !on();
     if (!on()) { $('dashName').textContent = 'Opening your dashboard'; return; }
     $('dashName').textContent = business().name || 'Your business';
+    leads();
     // what needs you
     const list = needs();
     $('needList').replaceChildren(...list.slice(0, 6).map(needRow)); $('needList').hidden = !list.length; $('needNone').hidden = !!list.length;
@@ -543,6 +544,83 @@
     $('dashAllProjs').hidden = !projs.length; $('dashAllProjs').textContent = projs.length > FEW ? 'All ' + projs.length + ' projects' : 'Manage projects';
   }
   // What the account holds is read again when the dashboard comes back into view, so an opening shows without a reload.
+  // ---------------------------------------------------------------- leads (V62)
+  // A business account can ask to be listed: homeowners near it who need its trade can then pick it for their job.
+  // HueQuote's owner approves each business first. The card on the dashboard says where the listing stands; the form
+  // asks for it or changes it. (A page from before V62 that a browser still holds has neither: it is left as it was.)
+  const JOIN = DASH && !!$('joinPop') && !!$('dashLeads');
+  const TRADE = { painter: 'Painting', flooring: 'Flooring', general: 'General contractor' };
+  const place = (f) => { const z = f.zips || []; return (TRADE[f.trade] || 'Painting') + ' in ' + z.slice(0, 3).join(', ') + (z.length > 3 ? ' and ' + (z.length - 3) + ' more' : ''); };
+  let joinPick = { trade: '', insured: null }, joinBusy = false;
+  function leads() {
+    if (!JOIN) return;
+    const l = typeof Acct === 'object' ? Acct.listing : null; $('dashLeads').hidden = !l;
+    if (!l) return;
+    const f = l.form || {}, state = l.state;
+    const words = {
+      none: ['Get listed for leads', 'Homeowners near you who need your trade can pick you for their job. Joining is free.', 'Get listed'],
+      asked: ['Waiting for approval', place(f) + '. HueQuote checks each business before listing it. We will email you at ' + Acct.user.email + '.', 'Change'],
+      listed: ['Listed for leads', place(f) + '. Homeowners there can pick you. When one does, we email you the job.', 'Change'],
+      paused: ['Listing paused', place(f) + '. Homeowners do not see you until you resume.', 'Change'],
+      declined: ['Not listed', 'HueQuote did not approve the listing' + (l.note ? ': ' + l.note : '.') + ' You can change it and ask again.', 'Change and ask again'],
+      off: ['Listing is off', 'HueQuote has taken this listing off. Write to hello@huequote.com to ask about it.', ''],
+    }[state] || ['', '', ''];
+    $('leadLine').textContent = words[0]; $('leadFine').textContent = words[1];
+    $('leadJoin').textContent = words[2]; $('leadJoin').hidden = !words[2]; $('leadJoin').classList.toggle('main', state === 'none' || state === 'declined');      // the one thing to do is the filled button
+    $('leadPause').hidden = !(state === 'listed' || state === 'paused'); $('leadPause').textContent = state === 'paused' ? 'Resume' : 'Pause'; $('leadPause').disabled = joinBusy;
+  }
+  function joinChanged() {      // a listed business is told before it sends a change that needs a yes again
+    const l = Acct.listing, f = l && l.form;
+    $('joinAgain').hidden = !(l && (l.state === 'listed' || l.state === 'paused') && f && ($('joinName').value.replace(/\s+/g, ' ').trim() !== f.business || joinPick.trade !== f.trade || $('joinReg').value.replace(/\s+/g, ' ').trim() !== f.reg_no));
+  }
+  function openJoin() {
+    if (!JOIN || !on()) return;
+    Acct.close();
+    const l = Acct.listing || { state: 'none' }, f = l.form || {}, b = business(), fresh = l.state === 'none';
+    $('joinTitle').textContent = fresh || l.state === 'declined' ? 'Get listed for leads' : 'Your listing';
+    $('joinWhy').textContent = fresh || l.state === 'declined' ? 'Homeowners near you who need your trade can pick you for their job. Joining is free. HueQuote checks each business before listing it.'
+      : l.state === 'asked' ? 'HueQuote is looking at this. You can still change it.' : 'Your area and how to reach you change as soon as you save.';
+    $('joinName').value = f.business || b.name || ''; $('joinZips').value = (f.zips || []).join(', '); $('joinTowns').value = (f.towns || []).join(', ');
+    $('joinReg').value = f.reg_no || b.reg || ''; $('joinContact').value = f.contact || (fresh ? Acct.user.name || '' : ''); $('joinPhone').value = f.phone || (fresh ? b.phone || '' : '');
+    $('joinEmail').value = f.email || (fresh ? b.email || Acct.user.email : '');
+    joinPick = { trade: f.trade || '', insured: fresh ? null : !!f.insured }; press('joinTrade', 'trade', joinPick.trade); press('joinInsured', 'insured', joinPick.insured === null ? '' : joinPick.insured ? 'yes' : 'no');
+    $('joinSave').textContent = l.state === 'listed' || l.state === 'paused' ? 'Save' : 'Ask to be listed'; $('joinSave').disabled = false;
+    say('joinMsg', ''); joinChanged(); show('joinPop'); $('joinBox').scrollTop = 0; $('joinBox').focus({ preventScroll: true }); fit($('joinZips'));
+  }
+  if (JOIN) {
+    $('leadJoin').onclick = openJoin;
+    $('leadPause').onclick = async () => {
+      if (joinBusy) return;
+      joinBusy = true; leads();
+      try { const l = await Acct.pauseListing(Acct.listing.state !== 'paused'); flash(l.state === 'paused' ? 'Paused. Homeowners do not see you until you resume.' : 'You are listed again.', 6000); }
+      catch (e) { flash(e.message, 7000); }
+      joinBusy = false; leads();
+    };
+    $('joinTrade').onclick = (e) => { const b = e.target.closest('[data-trade]'); if (b) { joinPick.trade = b.dataset.trade; press('joinTrade', 'trade', joinPick.trade); joinChanged(); } };
+    $('joinInsured').onclick = (e) => { const b = e.target.closest('[data-insured]'); if (b) { joinPick.insured = b.dataset.insured === 'yes'; press('joinInsured', 'insured', b.dataset.insured); } };
+    $('joinName').oninput = $('joinReg').oninput = joinChanged;
+    $('joinZips').oninput = () => fit($('joinZips'));
+    $('joinForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (joinBusy) return;
+      const one = (id) => $(id).value.replace(/\s+/g, ' ').trim();
+      // the plain things first, in words; the server checks each of them again
+      if (!one('joinName')) return say('joinMsg', 'Add your business name.');
+      if (!joinPick.trade) return say('joinMsg', 'Choose your trade.');
+      if (!/\d{5}/.test($('joinZips').value)) return say('joinMsg', 'Add the zip codes you cover.');
+      if (!one('joinReg')) return say('joinMsg', 'Add your registration or license number.');
+      if (joinPick.insured === null) return say('joinMsg', 'Say whether you are insured.');
+      if (!one('joinPhone') && !one('joinEmail')) return say('joinMsg', 'Add a phone number or an email address.');
+      const was = (Acct.listing || {}).state;
+      joinBusy = true; $('joinSave').disabled = true; say('joinMsg', '');
+      try {
+        const l = await Acct.setListing({ business: one('joinName'), trade: joinPick.trade, zips: $('joinZips').value, towns: $('joinTowns').value, reg_no: one('joinReg'), insured: joinPick.insured, contact: one('joinContact'), phone: one('joinPhone'), email: one('joinEmail') });
+        hide(); flash(l.state === 'asked' ? (was === 'listed' || was === 'paused' ? 'Sent to HueQuote. You are off the list until it is approved again.' : 'Thanks. We will email you when HueQuote has looked.') : 'Saved.', 7000);
+      } catch (err) { say('joinMsg', err.message); }
+      joinBusy = false; $('joinSave').disabled = false; leads();
+    };
+  }
+
   function renew() { if (!DASH || !on() || $('intro').hidden || Date.now() - fresh < 30000) return; fresh = Date.now(); Acct.refresh().catch(() => {}); }
   if (DASH) {
     $('dashNew').onclick = () => $('library').click();      // as the door's own button: on a phone this offers the camera or the photo library

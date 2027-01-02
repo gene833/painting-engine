@@ -104,6 +104,37 @@ def chosen(greeting, business, link, first, town, price):
                     "You got this email because %s asked for job alerts from HueQuote. To stop them, reply to this email." % business)
 
 
+def join_asked(business, trade, zips, again):
+    """To the owner (V62): a business account asked to be listed for leads. No way to reach it is in the email: that is on the owner page."""
+    some = ", ".join(zips[:6]) + (" and %d more" % (len(zips) - 6) if len(zips) > 6 else "")
+    return _message("A pro asked to be listed: %s" % business, "A pro asked to be listed",
+                    ["%s, a %s, asked to be listed for leads%s." % (business, trade, " again, with changes" if again else ""), "They cover %s: %s." % (count(len(zips), "zip code", "zip codes"), some)],
+                    "Open the owner page", "%s/admin.html" % site(),
+                    ["Approve or decline on the Pros tab. Only a business you approve is shown to homeowners. The registration number is yours to check."],
+                    "Sent to the owner’s address. Set OWNER_EMAIL to another address to move these, or to off to stop them.")
+
+
+def join_listed(greeting, business, trade, certificate=False):
+    """To the business (V62): it was approved. If it said it is insured, how to have that shown to homeowners."""
+    return _message("%s is listed on HueQuote" % business, "You are listed",
+                    ["Hi %s, %s is now listed on HueQuote as a %s." % (greeting, business, trade),
+                     "Homeowners in the zip codes you cover can pick you for their job. When one does, we email you the job at this address."]
+                    + (["You told us you are insured. To have “Insurance on file” shown to homeowners, reply to this email with your certificate of insurance."] if certificate else []),
+                    "Open my dashboard", "%s/" % site(),
+                    ["You can pause your listing or change your area from your dashboard at any time."],
+                    "You got this email because a listing was asked for on huequote.com with this account.")
+
+
+def join_declined(greeting, business, note):
+    """To the business (V62): it was not approved, with the owner's note if there is one."""
+    paragraphs = ["Hi %s, %s was not listed on HueQuote this time." % (greeting, business)]
+    if note:
+        paragraphs.append("The note from HueQuote: %s" % note)
+    paragraphs.append("You can change what you sent and ask again from your dashboard.")
+    return _message("About your HueQuote listing", "About your listing", paragraphs, "Open my dashboard", "%s/" % site(), [],
+                    "You got this email because a listing was asked for on huequote.com with this account.")
+
+
 def outreach(first, town, zip_code, n, one, many):
     """To the owner, when a request names pros from Google's list who have not joined: they are not written to, so it is the owner's to pass on."""
     subject = "Outreach: %s to reach for %s in %s" % (count(n, one, many), first, town)

@@ -398,6 +398,31 @@ sold through the payment pages, as the app knows it: packs sold, plans on now (s
 ended, first months paid, the sum taken in, payment pages not finished, and what was bought as packs and is not used
 yet. Counts and sums only (`GET /api/match/admin/pay`, with the owner's password). Renewals after the first month and
 refunds are not followed by the app: Stripe's dashboard is the record of the money.
+
+**Pros join (V62).** A business account can ask to be listed for leads, and the owner approves it. Until now only the
+owner could put a pro on the list homeowners pick from.
+
+- On the business dashboard the first card is **Leads**. "Get listed" opens one form: business name, trade (painting,
+  flooring or general contractor), the zip codes covered, towns (optional), registration or license number, insured
+  yes or no, and a name, phone and email. Name, phone and registration number start from My business. No card and no
+  charge.
+- The owner is emailed ("A pro asked to be listed", at most once an hour for one business, with no phone, email or
+  number in it) and sees the ask on the owner page, Pros tab, under **Asked to join**, with Approve and Decline (a
+  note can go with a decline). The business is emailed either way.
+- Approve makes the business one of the owner's pros (a row in `painters`: Verified, job alerts by email), so matching,
+  what homeowners see and the job emails are exactly as for a pro the owner added by hand. Nothing in `match.py`
+  changed but the list of tables.
+- "Insurance on file" is the owner's tick on the pro's row, as before. A business saying yes does not tick it (the
+  approval email asks it to reply with its certificate); a business saying no takes the tick off.
+- A listed business can pause and resume, and change its area and contact details, at once. A new business name, trade
+  or registration number goes back to the owner, and the business is off the list until approved again.
+- The owner can take any pro off the list as before (Verified or Active off); the business then sees "Listing is off".
+  Making the account a home account pauses the listing. Deleting the account takes the business off the list and
+  clears how to reach it; its name stays on requests it answered.
+- `ai_beta/join.py` (`listings` table; `POST /api/account/listing`, `POST /api/account/listing/pause`,
+  `GET /api/match/admin/joins`, `POST /api/match/admin/joins/<id>`); the account's own reads carry `listing`. A page
+  from before V62 that a browser still holds shows no Leads card.
+- Checks: `tests/test_join.py`, and `tests/browser_join.py` (business, owner page, what a homeowner is offered).
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`
   and `.../parts/<name>`): read by the link alone, with no sign-in and no access code, and not
   counted as an opening. The page knows the address before anything is drawn, so neither the door

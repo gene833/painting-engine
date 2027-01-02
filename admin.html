@@ -41,6 +41,14 @@
       <div class="row" style="justify-content:space-between;margin-top:18px"><h1 style="margin:0">Pros</h1><button class="btn small" type="button" id="addPainter">Add a pro</button></div>
       <p class="sub">Customers only see pros marked Verified, for the zip codes listed, and only the trade their job needs: painters for paint, flooring companies for a floor, general contractors for both.</p>
 
+      <!-- businesses that asked to be listed from their own account (V62): a yes makes one a Verified pro below -->
+      <div id="askBox" hidden>
+        <h3 style="margin:20px 0 0">Asked to join</h3>
+        <p class="sub" style="margin-top:6px">These businesses asked to be listed. Check the registration number yourself, then approve or decline. Only a business you approve is shown to customers, as Verified and NJ registered. Insured is their own word for it: customers see “Insurance on file” only after you tick it on the pro’s row below, once you have their certificate.</p>
+        <p class="msg" id="askMsg" role="alert" hidden></p>
+        <div id="askList"></div>
+      </div>
+
       <form class="card" id="painterForm" hidden>
         <h3 id="formTitle">Add a pro</h3>
         <p class="note" id="joinNote" hidden style="margin-top:10px"></p>
@@ -123,6 +131,8 @@ async function loadAll() {
   painters = (await call('painters')).painters;      // one call first, so a mistyped password counts once
   jobs = (await call('jobs')).jobs;
   renderPainters(); renderJobs();
+  try { joins = (await call('joins')).joins; } catch (e) { joins = []; }      // (V62) businesses waiting for a yes or no
+  renderJoins();
   // free use: how much has been given away, and how many people have run into a limit
   try {
     const f = await call('free'), n = (x, one, many) => x + ' ' + (x === 1 ? one : many);
@@ -149,6 +159,29 @@ function showTab(name) {
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
 
 // ---------------------------------------------------------------- painters
+// Businesses that asked to be listed (V62). Approve makes one a Verified pro in the table below; Decline tells them, with a note if one is written.
+let joins = [];
+function renderJoins() {
+  $('askBox').hidden = !joins.length; note('askMsg', '');
+  $('askList').replaceChildren(...joins.map((j) => {
+    const f = j.form, card = el('div', 'card'), head = el('p'); card.style.cssText = 'margin-top:12px;padding:14px 16px';
+    head.style.margin = '0'; head.append(el('strong', null, f.business), document.createTextNode(' '), el('span', 'badge grey', TRADE[f.trade][0]), document.createTextNode(' '), el('span', 'badge grey', 'Reg. ' + f.reg_no),
+      document.createTextNode(' '), el('span', 'badge grey', f.insured ? 'Says insured' : 'Says not insured'));
+    if (j.again) head.append(document.createTextNode(' '), el('span', 'badge', 'Was listed: changed'));
+    const covers = el('p', 'sub', 'Covers ' + [f.zips.join(', '), f.towns.join(', ')].filter(Boolean).join(' · ')); covers.style.margin = '8px 0 0';
+    const reach = el('p', 'sub', [f.contact, f.phone, f.email].filter(Boolean).join(' · ') + ' · account ' + j.account + ' · asked ' + new Date(j.asked).toLocaleDateString()); reach.style.margin = '4px 0 0';
+    const row = el('div', 'row'), yes = el('button', 'btn small', 'Approve'), no = el('button', 'btn plain small', 'Decline'); row.style.marginTop = '12px'; yes.type = no.type = 'button';
+    const why = el('input'); why.maxLength = 400; why.placeholder = 'A note for them (optional)'; why.hidden = true; why.style.cssText = 'flex:1 1 220px;min-width:0';
+    const decide = async (approve) => {
+      yes.disabled = no.disabled = true; note('askMsg', '');
+      try { await call('joins/' + j.id, 'POST', { approve, note: why.value }); await loadAll(); }
+      catch (err) { yes.disabled = no.disabled = false; note('askMsg', err.message); }
+    };
+    yes.onclick = () => decide(true);
+    no.onclick = () => { if (why.hidden) { why.hidden = false; no.textContent = 'Send the decline'; why.focus(); } else decide(false); };
+    row.append(yes, no, why); card.append(head, covers, reach, row); return card;
+  }));
+}
 function renderPainters() {
   const host = $('painterRows'); host.replaceChildren();
   if (!painters.length) { const tr = el('tr'), td = el('td', null, 'No pros yet. Add the first one.'); td.colSpan = 5; tr.append(td); host.append(tr); return; }
