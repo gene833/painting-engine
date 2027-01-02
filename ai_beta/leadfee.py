@@ -25,6 +25,13 @@ webhook: Stripe is asked when the business comes back, when its job page is open
 The business's private job link is never sent to Stripe: it comes back to job.html with our reference, and its
 browser remembers which job that was.
 
+A bad contact (V66). On a lead it paid for, a business can say the contact was bad: the phone or email does not
+work, the request was not real, or something else, in its own words. It has 14 days from paying, and one report a
+lead. The owner is emailed and decides on the owner page: a credit, or not, with a note if they like; the business is
+emailed either way. A credit is one lead's fee: it pays for a fee of theirs that is waiting to be paid, if there is
+one, and otherwise for the next time a homeowner chooses them, with nothing to pay and no wait for the homeowner.
+Credits are never money back: what was paid through Stripe is not touched from here.
+
 Nothing runs on a clock here. Fees that have run out are dealt with when somebody next reads a request, a job page
 or an account (sweep), which is also the moment anyone could see the difference.
 """
@@ -49,6 +56,9 @@ GRACE = datetime.timedelta(minutes=30)       # a payment page opened this recent
 STARTS = 12                                  # payment pages that can be opened for one fee
 LATER = 7                                    # days a request stays open, at least, once it is open again
 LATE = "You did not pick this job up in %d hours, so the customer can choose another pro." % HOURS
+REPORT_DAYS = 14                             # to say a paid lead's contact was bad, from the day it was paid
+REASONS = {"unreachable": "The phone or email does not work", "not_real": "It was not a real request", "other": "Something else"}
+TOLD_EVERY = 3600                            # seconds: the owner is emailed about one business's reports at most this often
 
 fees = sa.Table(
     "lead_fees", M.md,
@@ -68,6 +78,23 @@ fees = sa.Table(
     sa.Column("checked_at", sa.DateTime),
     sa.Column("paid_at", sa.DateTime),
     sa.Column("lapsed_at", sa.DateTime),
+)
+
+
+reports = sa.Table(
+    "lead_reports", M.md,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("fee_id", sa.Integer, nullable=False, unique=True, index=True),      # the paid lead it is about: one report a lead
+    sa.Column("painter_id", sa.Integer, nullable=False, index=True),
+    sa.Column("user_id", sa.Integer),                                               # the business's account (none once it is deleted)
+    sa.Column("state", sa.String(10), nullable=False),                              # asked, credited or declined
+    sa.Column("reason", sa.String(12), nullable=False),
+    sa.Column("note", sa.Text, nullable=False, default=""),                         # the business's own words
+    sa.Column("answer", sa.Text, nullable=False, default=""),                       # the owner's, when deciding
+    sa.Column("asked_at", sa.DateTime, nullable=False),
+    sa.Column("decided_at", sa.DateTime),
+    sa.Column("used_by", sa.Integer),                                               # the fee a credit paid for, once it has
+    sa.Column("used_at", sa.DateTime),
 )
 
 
@@ -114,9 +141,23 @@ def chosen(conn, job, k):
         return None
     t = M.now()
     first = conn.scalar(sa.select(sa.func.count()).select_from(fees).where(fees.c.painter_id == k.painter_id)) == 0
-    conn.execute(fees.insert().values(pick_id=k.id, job_id=job.id, painter_id=k.painter_id, user_id=row.user_id, state="free" if first else "due", cents=0 if first else FEE, chosen_at=t,
-                                      due_by=None if first else t + datetime.timedelta(hours=HOURS), starts=0))
-    return {"state": "free" if first else "due", "cents": FEE, "hours": HOURS}
+    credit = None if first else unused(conn, k.painter_id)      # V66: a credit for a bad contact pays for this one
+    state = "free" if first else "credit" if credit is not None else "due"
+    fid = conn.execute(fees.insert().values(pick_id=k.id, job_id=job.id, painter_id=k.painter_id, user_id=row.user_id, state=state, cents=FEE if state == "due" else 0, chosen_at=t,
+                                            due_by=t + datetime.timedelta(hours=HOURS) if state == "due" else None, starts=0)).inserted_primary_key[0]
+    if credit is not None:
+        conn.execute(reports.update().where(reports.c.id == credit.id).values(used_by=fid, used_at=t))
+    return {"state": state, "cents": FEE, "hours": HOURS}
+
+
+def unused(conn, painter_id):
+    """The business's oldest credit that has not paid for a lead yet, or None."""
+    return conn.execute(sa.select(reports).where(reports.c.painter_id == painter_id, reports.c.state == "credited", reports.c.used_by.is_(None)).order_by(reports.c.id).limit(1)).first()
+
+
+def credits(conn, painter_id):
+    """How many credits the business has left."""
+    return conn.scalar(sa.select(sa.func.count()).select_from(reports).where(reports.c.painter_id == painter_id, reports.c.state == "credited", reports.c.used_by.is_(None))) if painter_id else 0
 
 
 # ---------------------------------------------------------------- what each side is shown
@@ -127,9 +168,11 @@ def gate(k, job, out):
         row = conn.execute(sa.select(fees).where(fees.c.pick_id == k.id)).first()
         ahead = row is None and out["state"] == "open" and on() and listed(conn, k.painter_id) is not None
         first = ahead and conn.scalar(sa.select(sa.func.count()).select_from(fees).where(fees.c.painter_id == k.painter_id)) == 0
+        said = conn.execute(sa.select(reports).where(reports.c.fee_id == row.id)).first() if row is not None and row.state == "paid" else None
+        have = credits(conn, k.painter_id) if ahead and not first else 0
     if row is None:
         if ahead:
-            out["fee"] = {"state": "ahead", "cents": FEE, "hours": HOURS, "first": bool(first), "test": True}
+            out["fee"] = {"state": "ahead", "cents": FEE, "hours": HOURS, "first": bool(first), "test": True, **({"credit": True} if have else {})}
     elif row.state == "lapsed":
         out.update(state="closed", why=LATE, job=None, photos=0, customer=None, fee={"state": "lapsed"})
     elif out["state"] == "chosen":
@@ -137,7 +180,10 @@ def gate(k, job, out):
             out["customer"] = {"first_name": job.first_name, "town": job.town, "phone": "", "email": ""}
             out["fee"] = {"state": "due", "cents": row.cents, "by": M.stamp(row.due_by), "hours": HOURS, "test": True}
         else:
-            out["fee"] = {"state": row.state if row.state in ("free", "paid") else "off", "cents": row.cents, "next": FEE if on() else None}
+            out["fee"] = {"state": row.state if row.state in ("free", "paid", "credit") else "off", "cents": row.cents, "next": FEE if on() else None}
+            if row.state == "paid":      # V66: a bad contact can be reported for 14 days, once; and where a report stands
+                out["fee"]["report"] = report_view(said)
+                out["fee"]["report_by"] = M.stamp(row.paid_at + datetime.timedelta(days=REPORT_DAYS)) if said is None and can_report(row) else None
 
 
 def status(conn, job, rows, out):
@@ -147,7 +193,8 @@ def status(conn, job, rows, out):
     for k, p in zip(rows, out["picks"]):
         if mine.get(k.id) is not None and mine[k.id].state == "lapsed":
             p["lapsed"] = True
-        elif out["state"] == "open" and k.answer and on() and listed(conn, k.painter_id) is not None and conn.scalar(sa.select(sa.func.count()).select_from(fees).where(fees.c.painter_id == k.painter_id)):
+        elif (out["state"] == "open" and k.answer and on() and listed(conn, k.painter_id) is not None and conn.scalar(sa.select(sa.func.count()).select_from(fees).where(fees.c.painter_id == k.painter_id))
+              and unused(conn, k.painter_id) is None):
             p["hold"] = HOURS      # chosen, this one has up to 48 hours to pick the job up: the page says so before the homeowner confirms (and nothing about a fee)
     m = out.get("matched")
     row = mine.get(m["pick"]) if m else None
@@ -341,12 +388,110 @@ def unlocked(token):
     return answer(token, fee=row.state)
 
 
+# ---------------------------------------------------------------- a bad contact (V66)
+def can_report(row):
+    return row is not None and row.state == "paid" and row.paid_at is not None and M.now() - row.paid_at <= datetime.timedelta(days=REPORT_DAYS)
+
+
+def report_view(r):
+    """A report as the business's job page shows it."""
+    return None if r is None else {"state": r.state, "reason": r.reason, "note": r.note, "asked": M.stamp(r.asked_at), "answer": r.answer if r.state != "asked" else "", "decided": M.stamp(r.decided_at)}
+
+
+@bp.post("/api/match/pick/<token>/report")
+@M.guarded
+def report(token):
+    """The business says the contact it paid for was bad. The owner is told, and decides."""
+    j = request.get_json(silent=True) or {}
+    reason, note = j.get("reason"), M.text(j.get("note"), 400, "The note")
+    if reason not in REASONS:
+        raise Refused("Choose what was wrong")
+    if reason == "other" and not note:
+        raise Refused("Say what was wrong, in a few words")
+    told = []
+    with M.engine().begin() as conn:
+        k, job = M.load_pick(conn, token)
+        row = conn.execute(sa.select(fees).where(fees.c.pick_id == k.id)).first()
+        if row is None or row.state != "paid":
+            raise Refused("Only a lead you paid for can be reported", 409)
+        if conn.execute(sa.select(reports.c.id).where(reports.c.fee_id == row.id)).first() is not None:
+            raise Refused("This lead was reported already", 409)
+        if not can_report(row):
+            raise Refused("A bad contact can be reported for %d days after paying. That time has passed." % REPORT_DAYS, 409)
+        t = M.now()
+        recent = conn.scalar(sa.select(sa.func.count()).select_from(reports).where(reports.c.painter_id == row.painter_id, reports.c.asked_at > t - datetime.timedelta(seconds=TOLD_EVERY)))
+        conn.execute(reports.insert().values(fee_id=row.id, painter_id=row.painter_id, user_id=row.user_id, state="asked", reason=reason, note=note, answer="", asked_at=t))
+        p = conn.execute(sa.select(M.painters.c.business).where(M.painters.c.id == row.painter_id)).first()
+        if not recent and mail.ready() and M.owner_address() not in ("", "off"):
+            told = [dict(notices.bad_contact_asked(p.business if p else "A pro", REASONS[reason]), to=M.owner_address())]
+    mail.send_all(told)
+    return answer(token)
+
+
+def report_row(conn, r):
+    """A report as the owner page shows it: who says what about which lead, with how to reach the homeowner, so the owner can check."""
+    fee = conn.execute(sa.select(fees).where(fees.c.id == r.fee_id)).first()
+    job = conn.execute(sa.select(M.jobs).where(M.jobs.c.id == fee.job_id)).first() if fee is not None else None
+    p = conn.execute(sa.select(M.painters.c.business).where(M.painters.c.id == r.painter_id)).first()
+    return {"id": r.id, "state": r.state, "business": p.business if p else "", "reason": REASONS.get(r.reason, r.reason), "note": r.note, "asked": M.stamp(r.asked_at), "answer": r.answer, "decided": M.stamp(r.decided_at),
+            "used": r.used_by is not None, "cents": fee.cents if fee is not None else 0, "paid": M.stamp(fee.paid_at) if fee is not None else None,
+            "customer": {"first_name": job.first_name, "town": job.town, "phone": job.phone, "email": job.email} if job is not None else None}
+
+
+@bp.get("/api/match/admin/fees")
+@M.guarded
+def owner_view():
+    """For the owner page: lead fees as the app knows them (counts and sums; Stripe's dashboard is the record of the money), the bad contacts waiting for a yes or no, and the last few decided."""
+    M.admin_ok()
+    with M.engine().begin() as conn:
+        by = {state: (n, int(cents)) for state, n, cents in conn.execute(sa.select(fees.c.state, sa.func.count(), sa.func.coalesce(sa.func.sum(fees.c.cents), 0)).group_by(fees.c.state)).all()}
+        said = {state: n for state, n in conn.execute(sa.select(reports.c.state, sa.func.count()).group_by(reports.c.state)).all()}
+        left = conn.scalar(sa.select(sa.func.count()).select_from(reports).where(reports.c.state == "credited", reports.c.used_by.is_(None)))
+        waiting = [report_row(conn, r) for r in conn.execute(sa.select(reports).where(reports.c.state == "asked").order_by(reports.c.asked_at).limit(100)).all()]
+        decided = [report_row(conn, r) for r in conn.execute(sa.select(reports).where(reports.c.state != "asked").order_by(reports.c.decided_at.desc()).limit(10)).all()]
+    n = lambda state: by.get(state, (0, 0))[0]
+    return jsonify(state=word(), fee=FEE, hours=HOURS, days=REPORT_DAYS, free=n("free"), paid={"n": n("paid"), "cents": by.get("paid", (0, 0))[1]}, due=n("due"), lapsed=n("lapsed"), credit=n("credit"),
+                   reports={"asked": said.get("asked", 0), "credited": said.get("credited", 0), "declined": said.get("declined", 0), "unused": left}, waiting=waiting, decided=decided)
+
+
+@bp.post("/api/match/admin/reports/<int:rid>")
+@M.guarded
+def decide(rid):
+    """The owner decides a report: a credit, or not. A credit pays at once for a fee of that business that is waiting to be paid (and has no payment page open); otherwise it waits for the next lead."""
+    M.admin_ok()
+    j = request.get_json(silent=True) or {}
+    yes, note = j.get("credit") is True, M.text(j.get("note"), 400, "The note")
+    told = []
+    with M.engine().begin() as conn:
+        r = conn.execute(sa.select(reports).where(reports.c.id == rid)).first()
+        if r is None or r.state != "asked":
+            raise Refused("That report is no longer waiting", 409)
+        t = M.now()
+        conn.execute(reports.update().where(reports.c.id == r.id).values(state="credited" if yes else "declined", answer=note, decided_at=t))
+        used = False
+        if yes and on():
+            due = conn.execute(sa.select(fees).where(fees.c.painter_id == r.painter_id, fees.c.state == "due", fees.c.stripe_id.is_(None), fees.c.due_by > t).order_by(fees.c.id).limit(1)).first()
+            if due is not None and conn.execute(fees.update().where(fees.c.id == due.id, fees.c.state == "due", fees.c.stripe_id.is_(None)).values(state="credit", cents=0, paid_at=t, due_by=None)).rowcount:
+                conn.execute(reports.update().where(reports.c.id == r.id).values(used_by=due.id, used_at=t))
+                told += tell_customer(conn, due, notices.picked_up)      # that homeowner was waiting on it
+                used = True
+        u = conn.execute(sa.select(J.AC.users.c.email, J.AC.users.c.name).where(J.AC.users.c.id == r.user_id)).first() if r.user_id else None
+        p = conn.execute(sa.select(M.painters).where(M.painters.c.id == r.painter_id)).first()
+        if u is not None and mail.ready():
+            told.append(dict(notices.bad_contact_decided((p.contact if p else "") or u.name or (p.business if p else "there"), yes, FEE, note, used), to=u.email))
+        out = report_row(conn, conn.execute(sa.select(reports).where(reports.c.id == rid)).first())
+    mail.send_all(told)
+    return jsonify(report=out)
+
+
 # ---------------------------------------------------------------- when the account goes
 def account_gone(conn, user_id):
     """The business deleted its account. What it paid stays on record, without the account. A fee that was due has its
     time cut to now, so it lapses at the next read and the homeowner is not left waiting two days for nobody."""
     conn.execute(fees.update().where(fees.c.user_id == user_id, fees.c.state == "due").values(due_by=M.now()))
     conn.execute(fees.update().where(fees.c.user_id == user_id).values(user_id=None))
+    conn.execute(reports.update().where(reports.c.user_id == user_id, reports.c.state == "asked").values(state="declined", answer="The account was deleted.", decided_at=M.now()))      # (V66) nobody is left to credit
+    conn.execute(reports.update().where(reports.c.user_id == user_id).values(user_id=None, note=""))
 
 
 J.AC.on_account_gone.append(account_gone)

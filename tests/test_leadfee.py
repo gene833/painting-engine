@@ -156,7 +156,7 @@ def test_after_the_first_the_contact_is_held_on_both_sides_until_the_fee_is_paid
     for private in ("Dana", "East Windsor", "555", link, token, "cedar", "Cedar"):
         assert private not in str(asked), private
     # paid: both are given how to reach each other, and the homeowner is emailed
-    got = back.get_json(); assert back.status_code == 200 and got["fee"] == "paid" and got["pick"]["customer"]["phone"] == "(609) 555-0142" and got["pick"]["fee"] == {"state": "paid", "cents": 3000, "next": 3000}
+    got = back.get_json(); assert back.status_code == 200 and got["fee"] == "paid" and got["pick"]["customer"]["phone"] == "(609) 555-0142" and {k: got["pick"]["fee"][k] for k in ("state", "cents", "next")} == {"state": "paid", "cents": 3000, "next": 3000}
     assert job(c, link)["customer"]["email"] == "dana@example.com" and status(c, token)["matched"]["phone"] == "(609) 555-0110" and "waiting" not in status(c, token)["matched"]
     (mail,) = outbox; assert (mail["to"], mail["subject"]) == ("dana@example.com", "Cedar Lane Painting has your details")
     assert "Hi Dana, Cedar Lane Painting picked up your job and can contact you now." in mail["text"] and SITE + "/status.html#" + token in mail["text"] and "555-01" not in mail["text"] + mail["html"] and "cedarlane.test" not in mail["text"] + mail["html"]
@@ -348,3 +348,132 @@ def test_the_pages_are_wired_for_it():
     assert "<strong>What a lead costs.</strong>" in terms and "it is $30 to see how to reach them, whatever the size of the job" in terms and "no real money is taken yet" in terms
     assert "<strong>A lead you pay for.</strong>" in privacy and "Some businesses have up to 48 hours to pick up your job after you choose them" in privacy
     assert "leadfee.init(app)" in read("ai_beta/app.py") and "lead_fee=leadfee.word()" in read("ai_beta/app.py")
+    # V66: the report form on the job page, credits on the Leads card, and the owner's numbers and reports
+    for part in ('<div id="reportBox" hidden>', 'data-reason="unreachable"', 'data-reason="not_real"', 'data-reason="other"', "call('/report', { reason, note })", "fee.state === 'credit' ? 'Your credit paid for this lead.'"):
+        assert part in job, part
+    admin = read("admin.html")
+    assert 'id="feeLine"' in admin and 'id="badBox" hidden' in admin and "call('fees')" in admin and "call('reports/' + r.id, 'POST', { credit, note: why.value })" in admin and "refunds are made in Stripe" in admin
+    assert "const creditWords = (l) =>" in pro and "<strong>A bad contact.</strong>" in terms and "A credit is not money and is not paid out." in terms and "If you report a bad contact" in privacy
+
+
+# ---------------------------------------------------------------- a bad contact (V66)
+def paid_lead(c, stripe, pid, first="Dana"):
+    """A lead the business paid for: the homeowner's link and the business's job link."""
+    token, (link,) = sent(c, [pid], first=first); choose(c, token)
+    d, back = pay_for(c, stripe, link); assert back.get_json()["fee"] == "paid"
+    return token, link
+
+
+def say(c, link, reason="unreachable", note="The number is disconnected."):
+    return c.post("/api/match/pick/%s/report" % link, json={"reason": reason, "note": note})
+
+
+def owner_fees(c):
+    return c.get("/api/match/admin/fees", headers=OWNER).get_json()
+
+
+def settle_report(c, rid, credit, note=""):
+    return c.post("/api/match/admin/reports/%d" % rid, json={"credit": credit, "note": note}, headers=OWNER)
+
+
+def test_a_bad_contact_is_reported_and_a_credit_pays_for_the_next_lead(c, stripe, outbox):
+    me, pid = listed(c); choose(c, sent(c, [pid], first="Ana")[0])
+    token, link = paid_lead(c, stripe, pid)
+    v = job(c, link)["fee"]; assert v["report"] is None and v["report_by"].endswith("Z")                   # a paid lead can be reported, for 14 days
+    outbox.clear(); r = say(c, link); assert r.status_code == 200
+    f = r.get_json()["pick"]["fee"]; assert f["report"]["state"] == "asked" and f["report"]["reason"] == "unreachable" and f["report"]["note"] == "The number is disconnected." and f["report_by"] is None
+    # the owner is emailed, with nothing of the homeowner and not the business's own words; and sees it on the owner page, with how to reach the homeowner
+    (mail,) = outbox; assert (mail["to"], mail["subject"]) == ("hello@huequote.test", "A pro reported a bad contact: Cedar Lane Painting")
+    assert "Cedar Lane Painting says a lead it paid for had a bad contact: the phone or email does not work." in mail["text"] and SITE + "/admin.html" in mail["text"]
+    for hidden in ("Dana", "555-01", "disconnected", "dana@"):
+        assert hidden not in mail["text"] + mail["html"], hidden
+    o = owner_fees(c); (w,) = o["waiting"]
+    assert (w["business"], w["reason"], w["note"], w["cents"], w["state"]) == ("Cedar Lane Painting", "The phone or email does not work", "The number is disconnected.", 3000, "asked")
+    assert w["customer"] == {"first_name": "Dana", "town": "East Windsor", "phone": "(609) 555-0142", "email": "dana@example.com"} and o["reports"] == {"asked": 1, "credited": 0, "declined": 0, "unused": 0}
+    assert say(c, link).status_code == 409                                                                # one report a lead
+    # a credit: the business is emailed, its listing says it has one, and its job page says so
+    outbox.clear(); r = settle_report(c, w["id"], True, "Sorry about that one."); assert r.status_code == 200 and r.get_json()["report"]["state"] == "credited"
+    (mail,) = outbox; assert (mail["to"], mail["subject"]) == ("sam@cedarlane.test", "About the bad contact you reported")
+    assert "Hi Sam Cedar, HueQuote looked at the bad contact you reported and gave you a $30 credit." in mail["text"] and "It pays for your next lead: the next time a homeowner chooses you, there is nothing to pay." in mail["text"]
+    assert "The note from HueQuote: Sorry about that one." in mail["text"]
+    assert c.get("/api/account/me", headers=me).get_json()["listing"]["credits"] == 1
+    f = job(c, link)["fee"]; assert f["report"]["state"] == "credited" and f["report"]["answer"] == "Sorry about that one." and f["state"] == "paid"      # what was paid is not touched
+    assert settle_report(c, w["id"], True).status_code == 409 and owner_fees(c)["reports"] == {"asked": 0, "credited": 1, "declined": 0, "unused": 1}
+    # the next time it is chosen, the credit pays: nothing is held, nothing is asked for, and the email says so
+    t2, (l2,) = sent(c, [pid], first="Lee"); assert job(c, l2)["fee"] == {"state": "ahead", "cents": 3000, "hours": 48, "first": False, "test": True, "credit": True}
+    assert "hold" not in status(c, t2)["picks"][0]                                                        # with a credit there is no wait, so the homeowner is not told of one
+    outbox.clear(); n = len(stripe.sessions); assert choose(c, t2).status_code == 200
+    v = job(c, l2); assert v["customer"]["phone"] == "(609) 555-0142" and v["fee"] == {"state": "credit", "cents": 0, "next": 3000} and status(c, t2)["matched"]["phone"] == "(609) 555-0110"
+    (mail,) = [x for x in outbox if x["to"] == "office@cedarlane.test"]; assert "How to reach them is on your job page now. Your credit paid for this lead." in mail["text"]
+    assert c.post("/api/match/pick/%s/unlock" % l2).status_code == 409 and len(stripe.sessions) == n
+    assert "credits" not in c.get("/api/account/me", headers=me).get_json()["listing"] and c.get("/api/account/me", headers=me).get_json()["leads"][0]["fee"] == {"state": "credit", "cents": 0}
+    o = owner_fees(c); assert o["reports"]["unused"] == 0 and o["credit"] == 1 and o["decided"][0]["used"] is True
+    # used once: the one after is due again
+    t3, (l3,) = sent(c, [pid], first="Noor"); assert "credit" not in job(c, l3)["fee"] and status(c, t3)["picks"][0]["hold"] == 48; choose(c, t3); assert job(c, l3)["fee"]["state"] == "due"
+
+
+def test_a_report_the_owner_declines_and_what_cannot_be_reported(c, stripe, outbox):
+    me, pid = listed(c); t0, (free_link,) = sent(c, [pid], first="Ana"); choose(c, t0)
+    token, link = paid_lead(c, stripe, pid)
+    # what was wrong has to be said
+    for body, words in (({"reason": "bored"}, "Choose what was wrong"), ({}, "Choose what was wrong"), ({"reason": "other", "note": " "}, "Say what was wrong, in a few words"), ({"reason": "not_real", "note": "x" * 401}, "The note is too long")):
+        r = c.post("/api/match/pick/%s/report" % link, json=body); assert r.status_code == 422 and r.get_json() == {"error": words}, body
+    assert say(c, link, "not_real", "").status_code == 200                                                # a note is optional, but for "something else"
+    outbox.clear(); (w,) = owner_fees(c)["waiting"]; assert settle_report(c, w["id"], False, "They picked up when we called.").get_json()["report"]["state"] == "declined"
+    (mail,) = outbox; assert "HueQuote looked at the bad contact you reported and did not give a credit for it." in mail["text"] and "The note from HueQuote: They picked up when we called." in mail["text"]
+    f = job(c, link)["fee"]; assert f["report"]["state"] == "declined" and f["report"]["answer"] == "They picked up when we called." and "credits" not in c.get("/api/account/me", headers=me).get_json()["listing"]
+    assert owner_fees(c)["reports"] == {"asked": 0, "credited": 0, "declined": 1, "unused": 0}
+    # only a lead that was paid for: not the free one, not one that is due, not one that lapsed, not one with no fee; and not with somebody else's link
+    assert "report_by" not in job(c, free_link)["fee"] and say(c, free_link).status_code == 409
+    t2, (l2,) = sent(c, [pid], first="Lee"); assert say(c, l2).status_code == 409; choose(c, t2); assert say(c, l2).status_code == 409
+    later(49); status(c, t2); assert say(c, l2).status_code == 409
+    other = by_hand(c); t3, (l3,) = sent(c, [other]); choose(c, t3); assert say(c, l3).status_code == 409 and say(c, "x" * 32).status_code == 404
+    # and only for 14 days after paying
+    t4, l4 = paid_lead(c, stripe, pid, first="Noor")
+    with M.engine().begin() as conn:
+        conn.execute(F.fees.update().where(F.fees.c.state == "paid").values(paid_at=M.now() - datetime.timedelta(days=14, minutes=1)))
+    assert job(c, l4)["fee"]["report_by"] is None; r = say(c, l4); assert r.status_code == 409 and r.get_json()["error"] == "A bad contact can be reported for 14 days after paying. That time has passed."
+    # the owner's side needs the owner's password
+    assert c.get("/api/match/admin/fees").status_code == 401 and c.post("/api/match/admin/reports/1", json={"credit": True}).status_code == 401 and settle_report(c, 999, True).status_code == 409
+
+
+def test_a_credit_pays_at_once_for_a_fee_that_is_waiting(c, stripe, outbox):
+    me, pid = listed(c); choose(c, sent(c, [pid], first="Ana")[0])
+    token, link = paid_lead(c, stripe, pid); say(c, link)
+    t2, (l2,) = sent(c, [pid], first="Lee"); choose(c, t2); assert job(c, l2)["customer"]["phone"] == "" and status(c, t2)["matched"]["phone"] == ""      # a second lead is waiting to be paid
+    outbox.clear(); (w,) = owner_fees(c)["waiting"]; assert settle_report(c, w["id"], True).status_code == 200
+    v = job(c, l2); assert v["customer"]["phone"] == "(609) 555-0142" and v["fee"]["state"] == "credit" and status(c, t2)["matched"]["phone"] == "(609) 555-0110"
+    assert sorted(m["subject"] for m in outbox) == ["About the bad contact you reported", "Cedar Lane Painting has your details"]      # the business, and the homeowner who was waiting
+    (mail,) = [m for m in outbox if m["to"] == "sam@cedarlane.test"]; assert "It paid for the lead that was waiting for you: how to reach that homeowner is on its job page now." in mail["text"]
+    assert "credits" not in c.get("/api/account/me", headers=me).get_json()["listing"] and owner_fees(c)["reports"]["unused"] == 0
+    later(100); assert status(c, t2)["state"] == "matched"                                                # it does not lapse afterwards
+    # with a payment page open for the waiting one, the credit is kept for the next lead instead
+    t3, l3 = paid_lead(c, stripe, pid, first="Noor"); say(c, l3)
+    t4, (l4,) = sent(c, [pid], first="Bo"); choose(c, t4); c.post("/api/match/pick/%s/unlock" % l4)
+    settle_report(c, owner_fees(c)["waiting"][0]["id"], True)
+    assert job(c, l4)["fee"]["state"] == "due" and c.get("/api/account/me", headers=me).get_json()["listing"]["credits"] == 1
+
+
+def test_the_owners_numbers_for_lead_fees(c, stripe, outbox):
+    assert owner_fees(c) == {"state": "test", "fee": 3000, "hours": 48, "days": 14, "free": 0, "paid": {"n": 0, "cents": 0}, "due": 0, "lapsed": 0, "credit": 0,
+                             "reports": {"asked": 0, "credited": 0, "declined": 0, "unused": 0}, "waiting": [], "decided": []}
+    me, pid = listed(c); choose(c, sent(c, [pid], first="Ana")[0])
+    paid_lead(c, stripe, pid); paid_lead(c, stripe, pid, first="Lee")
+    t, (l,) = sent(c, [pid], first="Noor"); choose(c, t); later(49); status(c, t)                          # one that lapsed
+    t, (l,) = sent(c, [pid], first="Bo"); choose(c, t)                                                    # one waiting
+    o = owner_fees(c); assert (o["free"], o["paid"], o["due"], o["lapsed"], o["credit"]) == (1, {"n": 2, "cents": 6000}, 1, 1, 0)
+
+
+def test_reports_go_with_the_account(c, stripe, outbox):
+    me, pid = listed(c); choose(c, sent(c, [pid], first="Ana")[0])
+    token, link = paid_lead(c, stripe, pid); say(c, link)
+    assert c.post("/api/account/delete", json={"confirm": "sam@cedarlane.test"}, headers=me).status_code == 200
+    o = owner_fees(c); assert o["waiting"] == [] and o["reports"]["declined"] == 1 and o["decided"][0]["note"] == "" and o["decided"][0]["answer"] == "The account was deleted."
+
+
+def test_a_database_from_before_v66_gains_the_reports_table(c, stripe):
+    me, pid = listed(c); choose(c, sent(c, [pid], first="Ana")[0]); token, link = paid_lead(c, stripe, pid)
+    with M.engine().begin() as conn:
+        conn.execute(sa.text("DROP TABLE lead_reports"))
+    M._engine = None
+    assert "lead_reports" in sa.inspect(M.engine()).get_table_names() and job(c, link)["fee"]["report"] is None and say(c, link).status_code == 200

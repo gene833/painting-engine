@@ -454,6 +454,22 @@ payment page within 48 hours of being chosen.
   browser remembers which job that was.
 - Checks: `tests/test_leadfee.py`, `tests/browser_leadfee.py` (with `PAY=on`).
 
+**A bad contact, and the owner's lead-fee numbers (V66).** On a lead it paid for, a business can report a bad
+contact from the job page: what was wrong (the phone or email does not work, it was not a real request, or something
+else) and a few words. One report a lead, within 14 days of paying. The owner is emailed and decides on the owner page
+(Pros tab, "Bad contacts reported", with the homeowner's phone and email there to check): give a credit, or decline,
+with a note if they like; the business is emailed either way.
+
+- A credit is one lead's fee. It pays at once for a fee of that business that is waiting to be paid (unless a payment
+  page is open for it), and otherwise for the next time a homeowner chooses it: nothing to pay, no wait for the
+  homeowner, and the homeowner's confirm step says nothing of 48 hours. Credits are never money back: what was paid
+  through Stripe is not touched from here.
+- The Leads card says how many credits are left; the job page says where a report stands.
+- The owner page has a line of lead-fee numbers under the sales line (`GET /api/match/admin/fees`): free, paid and the
+  sum, paid by a credit, waiting, not paid in time; reports waiting, credits given and unused, declined.
+- `leadfee.py`: `lead_reports` table; `POST /api/match/pick/<token>/report`, `POST /api/match/admin/reports/<id>`.
+- Checks: `tests/test_leadfee.py`, `tests/browser_leadfee.py`.
+
 **"Registered" (V63).** The tag a homeowner sees on a pro that has a registration number said "NJ registered". Pros can
 now join from any state, so it says "Registered".
 - *The way in* (`proposal.html` links to `./#p=<token>.<room>`; `GET /api/proposal/<token>/room/<n>`

@@ -36,6 +36,7 @@
     <p class="msg" id="panelMsg" role="alert" hidden></p>
     <p class="sub" id="freeLine" style="margin-top:14px" hidden></p>
     <p class="sub" id="payLine" style="margin-top:8px" hidden></p>
+    <p class="sub" id="feeLine" style="margin-top:8px" hidden></p>
 
     <div id="tab-painters">
       <div class="row" style="justify-content:space-between;margin-top:18px"><h1 style="margin:0">Pros</h1><button class="btn small" type="button" id="addPainter">Add a pro</button></div>
@@ -47,6 +48,14 @@
         <p class="sub" style="margin-top:6px">These businesses asked to be listed. Check the registration number yourself, then approve or decline. Only a business you approve is shown to customers, as Verified and Registered. Insured is their own word for it: customers see “Insurance on file” only after you tick it on the pro’s row below, once you have their certificate.</p>
         <p class="msg" id="askMsg" role="alert" hidden></p>
         <div id="askList"></div>
+      </div>
+
+      <!-- bad contacts (V66): a business says a lead it paid for had a bad contact. A credit pays for its next lead; no money goes back from here. -->
+      <div id="badBox" hidden>
+        <h3 style="margin:20px 0 0">Bad contacts reported</h3>
+        <p class="sub" style="margin-top:6px">A pro says a lead it paid for had a bad contact. You can check with the customer, whose phone and email are shown here to you only. A credit pays for that pro’s next lead, or for one that is waiting to be paid. No money is sent back from here: refunds are made in Stripe.</p>
+        <p class="msg" id="badMsg" role="alert" hidden></p>
+        <div id="badList"></div>
       </div>
 
       <form class="card" id="painterForm" hidden>
@@ -133,6 +142,8 @@ async function loadAll() {
   renderPainters(); renderJobs();
   try { joins = (await call('joins')).joins; } catch (e) { joins = []; }      // (V62) businesses waiting for a yes or no
   renderJoins();
+  try { fees = await call('fees'); } catch (e) { fees = null; }               // (V66) lead fees, and bad contacts waiting for a yes or no
+  renderFees();
   // free use: how much has been given away, and how many people have run into a limit
   try {
     const f = await call('free'), n = (x, one, many) => x + ' ' + (x === 1 ? one : many);
@@ -171,7 +182,7 @@ function renderJoins() {
     const covers = el('p', 'sub', 'Covers ' + [f.zips.join(', '), f.towns.join(', ')].filter(Boolean).join(' · ')); covers.style.margin = '8px 0 0';
     const reach = el('p', 'sub', [f.contact, f.phone, f.email].filter(Boolean).join(' · ') + ' · account ' + j.account + ' · asked ' + new Date(j.asked).toLocaleDateString()); reach.style.margin = '4px 0 0';
     const row = el('div', 'row'), yes = el('button', 'btn small', 'Approve'), no = el('button', 'btn plain small', 'Decline'); row.style.marginTop = '12px'; yes.type = no.type = 'button';
-    const why = el('input'); why.maxLength = 400; why.placeholder = 'A note for them (optional)'; why.hidden = true; why.style.cssText = 'flex:1 1 220px;min-width:0';
+    const why = el('input'); why.maxLength = 400; why.placeholder = 'A note for them (optional)'; why.hidden = true; why.style.cssText = 'flex:1 1 220px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-size:14px';
     const decide = async (approve) => {
       yes.disabled = no.disabled = true; note('askMsg', '');
       try { await call('joins/' + j.id, 'POST', { approve, note: why.value }); await loadAll(); }
@@ -180,6 +191,31 @@ function renderJoins() {
     yes.onclick = () => decide(true);
     no.onclick = () => { if (why.hidden) { why.hidden = false; no.textContent = 'Send the decline'; why.focus(); } else decide(false); };
     row.append(yes, no, why); card.append(head, covers, reach, row); return card;
+  }));
+}
+// Lead fees and bad contacts (V66). The line of numbers is what the app knows: Stripe's dashboard is the record of the money.
+let fees = null;
+function renderFees() {
+  const f = fees, usd = (c) => '$' + (c % 100 ? (c / 100).toFixed(2) : c / 100), n = (x, one, many) => x + ' ' + (x === 1 ? one : many);
+  $('feeLine').hidden = !f; $('badBox').hidden = !f || !f.waiting.length; note('badMsg', '');
+  if (!f) return;
+  $('feeLine').textContent = (f.state === 'test' ? 'Lead fees are ON with test money: ' + usd(f.fee) + ' when a customer chooses a pro who joined, ' + f.hours + ' hours to pay, the first one free.' : 'Lead fees are OFF (no Stripe test key, or LEAD_FEE is off).')
+    + ' Chosen so far: ' + f.free + ' free, ' + f.paid.n + ' paid (' + usd(f.paid.cents) + '), ' + f.credit + ' paid by a credit, ' + f.due + ' waiting to be paid, ' + f.lapsed + ' not paid in time.'
+    + ' Bad contacts: ' + f.reports.asked + ' waiting for you, ' + n(f.reports.credited, 'credit', 'credits') + ' given (' + f.reports.unused + ' not used yet), ' + f.reports.declined + ' declined.';
+  $('badList').replaceChildren(...f.waiting.map((r) => {
+    const card = el('div', 'card'), head = el('p'), c = r.customer || {}; card.style.cssText = 'margin-top:12px;padding:14px 16px'; head.style.margin = '0';
+    head.append(el('strong', null, r.business), document.createTextNode(' '), el('span', 'badge grey', r.reason), document.createTextNode(' '), el('span', 'badge grey', 'Paid ' + usd(r.cents)));
+    const what = el('p', 'sub', r.note ? '“' + r.note + '”' : 'No note.'); what.style.margin = '8px 0 0';
+    const who = el('p', 'sub', 'The lead: ' + [c.first_name ? c.first_name + ' in ' + c.town : '', c.phone, c.email].filter(Boolean).join(' · ') + ' · paid ' + (r.paid ? new Date(r.paid).toLocaleDateString() : '') + ' · reported ' + new Date(r.asked).toLocaleDateString()); who.style.margin = '4px 0 0';
+    const row = el('div', 'row'), yes = el('button', 'btn small', 'Give a ' + usd(f.fee) + ' credit'), no = el('button', 'btn plain small', 'Decline'), why = el('input'); row.style.marginTop = '12px'; yes.type = no.type = 'button';
+    why.maxLength = 400; why.placeholder = 'A note for them (optional)'; why.style.cssText = 'flex:1 1 220px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font:inherit;font-size:14px';
+    const decide = async (credit) => {
+      yes.disabled = no.disabled = true; note('badMsg', '');
+      try { await call('reports/' + r.id, 'POST', { credit, note: why.value }); await loadAll(); }
+      catch (err) { yes.disabled = no.disabled = false; note('badMsg', err.message); }
+    };
+    yes.onclick = () => decide(true); no.onclick = () => decide(false);
+    row.append(yes, no, why); card.append(head, what, who, row); return card;
   }));
 }
 function renderPainters() {
